@@ -2,7 +2,7 @@
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
   python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
-  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound)
+  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
 """
@@ -394,7 +394,43 @@ async def t_sound(p, base):
     H.CLEANCOPIES = True
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound}
+async def t_styles(p, base):
+    """The Arzaghi styles: the registry fills the Settings picker, a choice applies at once, survives a reload and
+    carries to the studio; an unknown stored id falls back to the default."""
+    reg = json.load(open(os.path.join(H.REPO, "design", "styles.json")))
+    ids = [s["id"] for s in reg["styles"]]
+    b, pg, errs = await H.page(p, 390, 844, True)
+    await pg.goto(f"{base}/index.html"); await pg.wait_for_timeout(400)
+    C(await pg.evaluate("document.documentElement.dataset.theme") == reg["default"], "styles: opens in the default style")
+    await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
+    got = await pg.eval_on_selector_all("#sStyle button", "e => e.map(x => x.dataset.theme)")
+    C(got == ids, "styles: Settings lists every registered style in registry order", got)
+    await pg.screenshot(path=f"{H.OUT}/styles_picker_phone.png")
+    for sid in ids:
+        await pg.click(f"#sStyle button[data-theme={sid}]"); await pg.wait_for_timeout(50)
+        st = await pg.evaluate("() => ({t: document.documentElement.dataset.theme, g: getComputedStyle(document.body).getPropertyValue('--ground').trim(), m: document.querySelector('meta[name=theme-color]').content})")
+        C(st["t"] == sid and st["g"] and st["m"].lower() == st["g"].lower(), f"styles: {sid} applies at once, with the status bar colour", st)
+        await pg.click("#sDone"); await pg.wait_for_timeout(700)
+        await pg.screenshot(path=f"{H.OUT}/styles_{sid}_record_phone.png")
+        await pg.click("#tabs button[data-t=library]"); await pg.wait_for_selector("#libBody .item", timeout=15000); await pg.wait_for_timeout(700)
+        await pg.screenshot(path=f"{H.OUT}/styles_{sid}_library_phone.png")
+        await pg.click("#tabs button[data-t=record]"); await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
+    await pg.click(f"#sStyle button[data-theme=mission]"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.theme") == "mission", "styles: the choice survives a reload")
+    await pg.evaluate("localStorage.setItem('arz.style', 'gone')"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.theme") == reg["default"], "styles: an unregistered stored style falls back to the default")
+    C(not errs, "styles: no page errors in the recorder", errs); await b.close()
+    for sid in ids:
+        for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+            b, pg, errs = await H.page(p, w, h, mob)
+            await pg.add_init_script(f"localStorage.setItem('arz.style', '{sid}')")
+            await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(STUDIO, timeout=30000); await pg.wait_for_timeout(900)
+            C(await pg.evaluate("document.documentElement.dataset.theme") == sid, f"styles: studio follows {sid} ({name})")
+            await pg.screenshot(path=f"{H.OUT}/styles_{sid}_studio_{name}.png")
+            C(not errs, f"styles: no page errors in the studio, {sid} {name}", errs); await b.close()
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles}
 
 
 async def main(names):

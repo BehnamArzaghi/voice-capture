@@ -14,6 +14,8 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `studio.html` | Caption studio: Look, Voice (themes), Motion, Words and Thumbnail tabs; word sheet; term sheet |
 | `engine.js` | Caption engine (video frames, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
 | `shared.js` | `VCDrive`: Drive helpers used by both pages |
+| `arzaghi.css`, `arzaghi.js` | App style layer from the Arzaghi design system: five styles (Typewriter, Manuscript, Poster, Mission, Night), picked in Settings, remembered per device. **Generated** by `tools/build_styles.py` from `design/tokens.json` and `design/styles.json` |
+| `design/` | Copies of the Arzaghi design-system tokens and style registry (artifact https://claude.ai/artifact/ViXiudKbELAJ25QwuaUy7G) |
 | `sw.js` | Service worker. **Bump `CACHE` (vc-shell-vN) whenever a shipped file changes** |
 | `tools/notes.py` | Pipeline commands: prepare, apply, retime, clean, glossary, tag, publish, render, thumb (see its docstring) |
 | `tools/vc.py` | Analysis, alignment and rendering (headless Chrome running `engine.js`) |
@@ -35,6 +37,11 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Keep commit messages short. In the body, say what changed for Behnam.
 - End the message with the attribution lines the session asks for (Co-Authored-By and Claude-Session).
 - After a change to shipped files: bump `sw.js`, run the tests, push. Tell him to pull to refresh in the app.
+
+## Styles (Arzaghi design system)
+- Page CSS uses role tokens only (`--ground`, `--surface`, `--ink`, `--muted`, `--accent`, `--field`/`--on-field`, `--radius`, `--control-radius`, `--rule`, `--font-display`/`--font-body`/`--font-label`) or the aliases built from them (`--paper`, `--card`, `--ink2`, `--ink3`, `--line`, `--fill`, `--hi`, status `--ok`/`--warn`/`--err`/`--info` and their `-bg`). No hex colours, font names or style names in page CSS or JS.
+- Adding or retuning a style: update `design/*.json` from the design-system artifact, run `python3 tools/build_styles.py`, bump `sw.js`, run `python3 tests/run_tests.py styles`. No page code changes.
+- The app style is separate from caption looks (`engine.js` presets), which belong to each recording.
 
 ## Data contracts (keep backward compatible)
 - `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, data}`. `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.

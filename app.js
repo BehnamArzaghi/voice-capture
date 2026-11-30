@@ -535,6 +535,8 @@
     let storage = "";
     try { const e = await navigator.storage.estimate(); storage = `Using ${fmtSize(e.usage || 0)} of this phone's storage for recordings.`; } catch (e) {}
     $("sheetBody").innerHTML = `<h3>Settings</h3>
+      <div class="field"><label>Style</label><div id="sStyle"></div>
+        <div class="help">For this device. Captions keep their own look.</div></div>
       <div class="field"><label>Google Drive</label>
         <div class="help" style="margin:0 0 8px">${signed ? `Connected${email ? " as " + esc(email) : ""}.` : email ? `Signed out of ${esc(email)} (sign-ins last an hour; the app renews them quietly).` : "Not connected."}</div>
         <button class="btn ${signed ? "" : "primary"}" id="sAuth">${signed ? "Disconnect" : "Connect Google Drive"}</button></div>
@@ -551,6 +553,7 @@
       <div class="field"><label for="sCid">Google client ID</label><input type="text" id="sCid" value="${esc(c.clientId)}" placeholder="….apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
       <button class="btn primary" id="sDone">Done</button>
       <div class="small">${esc(storage)} Recordings are written to the phone every few seconds while you record, so a crash or a closed app loses at most the last few seconds.</div>`;
+    if (window.ArzStyle) ArzStyle.picker($("sStyle"));
     $("sheet").classList.add("on"); $("sheetBg").classList.add("on");
     $("sheetBody").querySelectorAll(".seg").forEach((g) => g.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
