@@ -25,6 +25,8 @@ CLEANCOPIES = True  # whether Drive has noise-reduced copies of the recording
 CLEANDESC = True    # whether those copies carry the noise reading in their descriptions (else it comes from library.json)
 BIG = None          # bytes of a large imported recording in a folder inside the inbox (the Library splits it into Parts)
 PARTUPS = []        # metadata of every part the Library uploads
+BIGNAME = "Imported memo.m4a"  # name of the large imported recording (BIG)
+RANGES = []         # Range headers the Library sent for it
 CLEANPARTS = False  # whether the full copy is stored as byte parts (as a long recording's is), with an older incomplete set beside it
 # the Library's recordings: (id, captions title or None = not processed yet, duration, put the summary in the description?)
 LIB = [(AID, json.load(open(CAPS)).get("title"), round(json.load(open(CAPS))["duration"]), True),
@@ -75,7 +77,7 @@ async def drive(route):
                 else [{"id": "CLEANFULL", "name": AID + ".full.m4a", "description": desc("full")}]
             return await files(full + [{"id": "CLEANLIGHT", "name": AID + ".light.m4a", "description": desc("light")}] if CLEANCOPIES else [])
         if "mimeType contains 'audio/'" in q:
-            big = [{"id": "BIGREC", "name": "Imported memo.m4a", "createdTime": "2026-01-02T16:07:00Z", "size": str(len(BIG))}] \
+            big = [{"id": "BIGREC", "name": BIGNAME, "createdTime": "2026-01-02T16:07:00Z", "size": str(len(BIG))}] \
                 if BIG and "'BIGFOLDER' in parents" in q else []
             return await files(big + [{"id": i, "name": (t or "2026-01-01 Walk") + ".m4a", "createdTime": "2026-01-01T16:07:00Z",
                                        "appProperties": {"durationSec": str(d)}} for i, t, d, _ in LIB])
@@ -86,7 +88,13 @@ async def drive(route):
             return await files(fs)
         return await files([])
     GETS.append(p.path)
-    if BIG and p.path.endswith("/BIGREC"): return await route.fulfill(body=BIG, content_type="audio/x-m4a")
+    if BIG and p.path.endswith("/BIGREC"):
+        rg = route.request.headers.get("range")
+        if rg:  # bytes=a-b, inclusive
+            RANGES.append(rg); a, b = (int(x) for x in rg.split("=")[1].split("-"))
+            return await route.fulfill(status=206, body=BIG[a:b + 1], content_type="application/octet-stream",
+                                       headers={"Content-Range": f"bytes {a}-{min(b, len(BIG) - 1)}/{len(BIG)}"})
+        return await route.fulfill(body=BIG, content_type="audio/x-m4a")
     if "/PART" in p.path:  # byte thirds of the fixture audio
         data = open(AUDIO, "rb").read(); n = -(-len(data) // 3); i = int(p.path[-1]) - 1
         return await route.fulfill(body=data[i * n:(i + 1) * n], content_type="application/octet-stream")

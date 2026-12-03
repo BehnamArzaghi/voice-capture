@@ -63,6 +63,32 @@ async def t_library(p, base):
     C(len(H.PARTUPS) == n, "library: parts already in Drive are not uploaded again")
     C(not errs, "library: no page errors while splitting", errs); await b.close()
     H.BIG = None; H.PARTUPS.clear()
+    # a large WAV (field recorder): read in ranges and uploaded as a 16 kHz mono copy, which joins back exactly
+    import numpy as np, struct, wave, io
+    sr, dur = 48000, 6.0; t = np.arange(int(sr * dur)) / sr
+    left = .5 * np.sin(2 * np.pi * 440 * t) + .3 * np.sin(2 * np.pi * 12000 * t); right = .5 * np.sin(2 * np.pi * 440 * t)
+    pcm = (np.stack([left, right], 1) * 8388607).astype("<i4")
+    b24 = np.frombuffer(pcm.tobytes(), np.uint8).reshape(-1, 4)[:, :3].tobytes()
+    fmt = struct.pack("<HHIIHH", 1, 2, sr, sr * 6, 6, 24); bext = b"x" * 603  # an odd-length chunk before the data, padded
+    body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"bext" + struct.pack("<I", len(bext)) + bext + b"\0" + b"data" + struct.pack("<I", len(b24)) + b24
+    H.BIG = b"RIFF" + struct.pack("<I", len(body)) + body; H.BIGNAME = "Field recorder.WAV"; H.PARTUPS.clear(); H.RANGES.clear()
+    b, pg, errs = await H.page(p, 390, 844, True)
+    await pg.add_init_script("window.VC_CONFIG = {partLimit: 80000, wavRead: 300000}")
+    await pg.goto(f"{base}/index.html#library"); await pg.wait_for_selector("#bigCard", timeout=15000); await pg.wait_for_timeout(300)
+    C("16 kHz" in await pg.inner_text("#bigCard"), "library wav: the card says a WAV is copied as 16 kHz mono")
+    await pg.click("[data-lib=split]"); await pg.wait_for_function("!document.getElementById('bigCard')", timeout=30000)
+    ups = sorted(H.PARTUPS, key=lambda x: int(x["appProperties"]["part"])); out = b"".join(x["body"] for x in ups)
+    C(len(H.RANGES) > 3, "library wav: read in ranges, not as one download", len(H.RANGES))
+    C(ups and all(x["appProperties"].get("copy") == "wav16k" for x in ups) and hashlib.sha256(out).hexdigest() == ups[0]["appProperties"]["sha256"],
+      "library wav: parts of the copy carry its SHA-256", [(x["name"], x["size"]) for x in ups])
+    w = wave.open(io.BytesIO(out)); n = w.getnframes(); y = np.frombuffer(w.readframes(n), "<i2") / 32768
+    C(w.getframerate() == 16000 and w.getnchannels() == 1 and w.getsampwidth() == 2 and n == 96000, "library wav: the copy is 16 kHz mono 16-bit, same length", (w.getframerate(), w.getnchannels(), n))
+    mid = y[2000:-2000]; sp = np.abs(np.fft.rfft(mid * np.hanning(len(mid)))); f = np.fft.rfftfreq(len(mid), 1 / 16000)
+    ref = .5 * np.sin(2 * np.pi * 440 * np.arange(n) / 16000)[2000:-2000]
+    C(np.max(np.abs(mid - ref)) < .01, "library wav: the voice band comes through intact (channels averaged)", float(np.max(np.abs(mid - ref))))
+    C(sp[(f > 3000)].max() < sp[np.argmin(np.abs(f - 440))] * 1e-3, "library wav: the 12 kHz tone is filtered out, not folded down to 4 kHz")
+    C(not errs, "library wav: no page errors", errs); await b.close()
+    H.BIG = None; H.BIGNAME = "Imported memo.m4a"; H.PARTUPS.clear()
 
 
 async def t_looks(p, base):

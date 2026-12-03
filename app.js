@@ -592,11 +592,110 @@
     if (!r.ok) throw new Error(await why(r, "part upload"));
     return r.json();
   }
-  async function splitForClaude(f, show) {
-    const r = await api("GET", `https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
+  // A WAV (a field recorder, say) is uncompressed: often hundreds of MB, too much for a phone to hold and dozens of pieces for
+  // Claude. It is read from Drive in ranges and turned into a 16 kHz mono WAV, which is all transcription needs and about a
+  // sixth of the size; the pieces are of that copy. The original stays in Drive untouched.
+  const WAV_RATE = 16000, WAV_READ = CFG.wavRead || 8 * 1024 * 1024;
+  const isWav = (f) => /\.wav$/i.test(f.name || "") || /audio\/(x-)?wav|audio\/wave/i.test(f.mimeType || "");
+  async function getRange(id, a, b) {  // bytes a..b-1 of a Drive file
+    const r = await api("GET", `https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers: { Range: `bytes=${a}-${b - 1}` } });
     if (!r.ok) throw new Error(await why(r, "download"));
-    const blob = await r.blob(), buf = await blob.arrayBuffer(), sha = hex(await crypto.subtle.digest("SHA-256", buf));
-    const n = Math.ceil(blob.size / PART_LIMIT), size = Math.ceil(blob.size / n), folder = await ensurePartsFolder();
+    const buf = await r.arrayBuffer();
+    if (r.status === 200 && buf.byteLength > b - a) return buf.slice(a, b);  // a server that ignores Range sends the whole file
+    return buf;
+  }
+  async function wavLayout(f) {  // the fmt chunk and where the samples are; other chunks (bext, iXML, ...) are skipped
+    const size = +f.size; let off = 12, fmt = null;
+    const head = new DataView(await getRange(f.id, 0, 12));
+    const tag = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+    if (tag(head, 0) !== "RIFF" || tag(head, 8) !== "WAVE") throw new Error("not a RIFF WAVE file");
+    while (off + 8 <= size) {
+      const ch = new DataView(await getRange(f.id, off, Math.min(size, off + 48)));
+      const id = tag(ch, 0), len = ch.getUint32(4, true);
+      if (id === "fmt ") {
+        let code = ch.getUint16(8, true);
+        const bits = ch.getUint16(22, true);
+        if (code === 0xfffe && len >= 40) code = ch.getUint16(32, true);  // WAVE_FORMAT_EXTENSIBLE: the subformat's first two bytes
+        fmt = { code, channels: ch.getUint16(10, true), rate: ch.getUint32(12, true), align: ch.getUint16(20, true), bits };
+      } else if (id === "data") {
+        if (!fmt) throw new Error("WAV data before its format");
+        if (!(fmt.code === 1 && [8, 16, 24, 32].includes(fmt.bits)) && !(fmt.code === 3 && [32, 64].includes(fmt.bits)))
+          throw new Error(`WAV sample format ${fmt.code}/${fmt.bits}-bit isn't supported`);
+        const bytes = Math.min(len, size - off - 8);  // some recorders leave the length unset (0 or 0xFFFFFFFF) while recording
+        return Object.assign(fmt, { start: off + 8, frames: Math.floor((len && len !== 0xffffffff ? bytes : size - off - 8) / fmt.align) });
+      }
+      off += 8 + len + (len & 1);
+    }
+    throw new Error("no audio data in the WAV");
+  }
+  function toMono(buf, L) {  // interleaved samples -> one float channel, the channels averaged
+    const dv = new DataView(buf), n = Math.floor(buf.byteLength / L.align), out = new Float32Array(n);
+    const C = L.channels, B = L.bits / 8, g = 1 / C;
+    for (let i = 0, o = 0; i < n; i++) {
+      let s = 0;
+      for (let c = 0; c < C; c++, o += B) {
+        if (L.code === 3) s += B === 4 ? dv.getFloat32(o, true) : dv.getFloat64(o, true);
+        else if (B === 2) s += dv.getInt16(o, true) / 32768;
+        else if (B === 3) s += ((dv.getUint8(o) | (dv.getUint8(o + 1) << 8) | (dv.getUint8(o + 2) << 16)) << 8 >> 8) / 8388608;
+        else if (B === 4) s += dv.getInt32(o, true) / 2147483648;
+        else s += (dv.getUint8(o) - 128) / 128;
+      }
+      out[i] = s * g;
+    }
+    return out;
+  }
+  async function wavTo16k(f, say) {  // the whole recording as a 16 kHz mono 16-bit WAV (bytes)
+    const L = await wavLayout(f), r = L.rate / WAV_RATE;
+    const N = Math.max(0, Math.floor((L.frames - 1) / r) + 1);
+    // windowed-sinc low-pass at 7.2 kHz (below the new Nyquist), tabulated at 1/RES of an input sample
+    const fc = Math.min(0.5, 0.45 / r), W = Math.ceil(8 / (2 * fc)), RES = 64, tab = new Float32Array(W * RES + 2);
+    for (let j = 0; j < tab.length; j++) {
+      const d = j / RES, x = 2 * fc * d;
+      tab[j] = d > W ? 0 : 2 * fc * (x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1) * 0.5 * (1 + Math.cos(Math.PI * d / W));
+    }
+    const out = new Uint8Array(44 + N * 2), dv = new DataView(out.buffer);
+    const put = (o, t) => { for (let i = 0; i < 4; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+    put(0, "RIFF"); dv.setUint32(4, 36 + N * 2, true); put(8, "WAVE"); put(12, "fmt "); dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, WAV_RATE, true); dv.setUint32(28, WAV_RATE * 2, true);
+    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); put(36, "data"); dv.setUint32(40, N * 2, true);
+    const pcm = new Int16Array(out.buffer, 44, N);
+    const step = Math.max(L.align, Math.floor(WAV_READ / L.align) * L.align), total = L.frames * L.align;
+    let buf = new Float32Array(0), base = 0, n = 0;
+    for (let got = 0; n < N;) {
+      const last = got >= total;
+      if (!last) {
+        const chunk = toMono(await getRange(f.id, L.start + got, L.start + Math.min(total, got + step)), L);
+        got = Math.min(total, got + step);
+        const nb = new Float32Array(buf.length + chunk.length); nb.set(buf); nb.set(chunk, buf.length); buf = nb;
+        say(`converting ${Math.round(100 * got / total)}%`);
+      }
+      const have = base + buf.length, done = got >= total;
+      for (; n < N; n++) {
+        const x = n * r, hi = Math.floor(x + W);
+        if (hi >= have && !done) break;
+        let s = 0, ws = 0;
+        for (let k = Math.max(0, Math.ceil(x - W)), e = Math.min(hi, L.frames - 1); k <= e; k++) {
+          const w = tab[Math.round(Math.abs(k - x) * RES)]; s += w * buf[k - base]; ws += w;
+        }
+        const v = ws ? s / ws : 0;
+        pcm[n] = v >= 1 ? 32767 : v <= -1 ? -32768 : Math.round(v * 32767);
+      }
+      const drop = Math.max(0, Math.floor(n * r - W) - 1 - base);
+      if (drop) { buf = buf.slice(drop); base += drop; }
+      if (last && n < N) throw new Error("WAV conversion stopped short");
+    }
+    return out;
+  }
+  async function splitForClaude(f, show) {
+    let bytes, wav = isWav(f) && +f.size > PART_LIMIT;
+    if (wav) bytes = await wavTo16k(f, (t) => show(-1, 0, t));
+    else {
+      const r = await api("GET", `https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
+      if (!r.ok) throw new Error(await why(r, "download"));
+      bytes = new Uint8Array(await r.arrayBuffer());
+    }
+    const sha = hex(await crypto.subtle.digest("SHA-256", bytes));
+    const n = Math.ceil(bytes.length / PART_LIMIT), size = Math.ceil(bytes.length / n), folder = await ensurePartsFolder();
     const have = new Set((await D.list(`'${folder}' in parents and appProperties has { key='partOf' and value='${f.id}' } and trashed = false`, "id,appProperties"))
       .filter((x) => x.appProperties && x.appProperties.sha256 === sha && +x.appProperties.parts === n).map((x) => x.appProperties.part));
     const base = f.name.replace(/\.[^.]+$/, "");
@@ -605,9 +704,11 @@
       if (have.has(String(i + 1))) continue;
       await uploadPiece({
         name: `${base} · part ${i + 1} of ${n}.bin`, parents: [folder], mimeType: "application/octet-stream",
-        description: `Byte part ${i + 1} of ${n} of “${f.name}” (Drive file ${f.id}). The original is the parts joined in order, byte for byte. SHA-256 of the original: ${sha}`,
-        appProperties: { app: "voice-capture", partOf: f.id, part: String(i + 1), parts: String(n), headerBytes: "0", bytes: "1", sha256: sha },
-      }, new Blob([blob.slice(i * size, (i + 1) * size)], { type: "application/octet-stream" }));
+        description: (wav
+          ? `Byte part ${i + 1} of ${n} of a 16 kHz mono WAV copy of “${f.name}” (Drive file ${f.id}), made for transcription. The copy is the parts joined in order, byte for byte. SHA-256 of the copy: `
+          : `Byte part ${i + 1} of ${n} of “${f.name}” (Drive file ${f.id}). The original is the parts joined in order, byte for byte. SHA-256 of the original: `) + sha,
+        appProperties: Object.assign({ app: "voice-capture", partOf: f.id, part: String(i + 1), parts: String(n), headerBytes: "0", bytes: "1", sha256: sha }, wav ? { copy: "wav16k" } : {}),
+      }, new Blob([bytes.subarray(i * size, (i + 1) * size)], { type: "application/octet-stream" }));
     }
   }
   const Lib = {
@@ -619,7 +720,7 @@
       try {
         for (let k = 0; k < list.length; k++) {
           const f = list[k], name = f.name.replace(/\.[^.]+$/, "");
-          await splitForClaude(f, (i, n) => { if (el()) el().textContent = `${k + 1} of ${list.length} · “${name}” · piece ${i + 1} of ${n}`; });
+          await splitForClaude(f, (i, n, t) => { if (el()) el().textContent = `${k + 1} of ${list.length} · “${name}” · ${t || `piece ${i + 1} of ${n}`}`; });
         }
         this.splitting = false; await this.load();
         notice(`Ready. Say “process my voice notes” in Claude to transcribe ${list.length > 1 ? "them" : "it"}.`);
@@ -686,8 +787,9 @@
       if (!audio.length) { host.innerHTML = `<div class="empty">Nothing in “${esc(conf().folderName)}” yet.</div>`; return; }
       const waiting = audio.filter((f) => !caps[f.id]).length, big = audio.filter((f) => this.tooBig(f, caps));
       this.big = big;
-      const mb = Math.round(big.reduce((t, f) => t + +f.size, 0) / 1e6);
-      host.innerHTML = (big.length ? `<div class="lib-card" id="bigCard"><b>${big.length} recording${big.length > 1 ? "s are" : " is"} too large for Claude to download.</b> Claude's Drive connection takes files up to 10 MB. The app can copy ${big.length > 1 ? "them" : "it"} into pieces under 9 MB in “Parts”, which Claude joins back together. This downloads and uploads about ${mb * 2} MB; Wi-Fi is better. The originals stay as they are.<div class="meta" id="bigProgress"></div>${this.splitting ? "" : `<button class="btn primary" data-lib="split">Prepare for Claude</button>`}</div>` : "") +
+      const mb = Math.round(big.reduce((t, f) => t + +f.size, 0) / 1e6), up = Math.round(big.reduce((t, f) => t + (isWav(f) ? 0 : +f.size), 0) / 1e6);
+      const nwav = big.filter(isWav).length;
+      host.innerHTML = (big.length ? `<div class="lib-card" id="bigCard"><b>${big.length} recording${big.length > 1 ? "s are" : " is"} too large for Claude to download.</b> Claude's Drive connection takes files up to 10 MB. The app can copy ${big.length > 1 ? "them" : "it"} into pieces under 9 MB in “Parts”, which Claude joins back together. ${nwav ? `A WAV is copied as 16 kHz mono, which is all transcription needs and much smaller. ` : ""}This downloads about ${mb} MB and uploads ${up ? `about ${up} MB` : ""}${up && nwav ? " plus " : ""}${nwav ? "about 2 MB per minute of WAV" : ""}; Wi-Fi is better. The originals stay as they are.<div class="meta" id="bigProgress"></div>${this.splitting ? "" : `<button class="btn primary" data-lib="split">Prepare for Claude</button>`}</div>` : "") +
         (waiting ? `<div class="lib-note">${waiting} recording${waiting > 1 ? "s" : ""} waiting for Claude. Say “process my voice notes” in Claude to transcribe ${waiting > 1 ? "them" : "it"}, make captions and add ${waiting > 1 ? "them" : "it"} to Notion.</div>` : "") +
         audio.map((f) => {
           const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};

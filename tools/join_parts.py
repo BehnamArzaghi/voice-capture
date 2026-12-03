@@ -11,6 +11,9 @@ description (pass it with --sha256); a mismatch exits with an error.
 
 Byte parts ("<name> · part 2 of 3.bin", made by the Library for imported recordings that
 aren't fragmented MP4) are plain slices: they are joined in the order their names give.
+For a large WAV the Library uploads parts of a 16 kHz mono WAV copy instead (appProperties
+copy "wav16k"); joined, they are that copy, and its SHA-256 is the one in the descriptions.
+Name the output .wav then.
 """
 import argparse, hashlib, re, struct, sys
 
