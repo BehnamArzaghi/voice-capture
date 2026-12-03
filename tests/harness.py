@@ -29,6 +29,7 @@ BIGNAME = "Imported memo.m4a"  # name of the large imported recording (BIG)
 RANGES = []         # Range headers the Library sent for it
 BIGEXTRA = False    # a second recording over the limit beside BIG (never downloaded)
 CLEANPARTS = False  # whether the full copy is stored as byte parts (as a long recording's is), with an older incomplete set beside it
+LISTENPARTS = False  # the plain listening copy stored as byte parts (<id>.m4a.p1of3 ...), as for a long recording
 # the Library's recordings: (id, captions title or None = not processed yet, duration, put the summary in the description?)
 LIB = [(AID, json.load(open(CAPS)).get("title"), round(json.load(open(CAPS))["duration"]), True),
        ("LIBONLY000000000000000000000000", "Summary only in library.json", 300, False),
@@ -76,7 +77,8 @@ async def drive(route):
             full = ([{"id": f"PART{i}", "name": f"{AID}.full.m4a.p{i}of3", "description": desc("full")} for i in (2, 1, 3)]
                     + [{"id": "OLDPART", "name": f"{AID}.full.m4a.p1of2", "description": desc("full")}]) if CLEANPARTS \
                 else [{"id": "CLEANFULL", "name": AID + ".full.m4a", "description": desc("full")}]
-            return await files(full + [{"id": "CLEANLIGHT", "name": AID + ".light.m4a", "description": desc("light")}] if CLEANCOPIES else [])
+            lp = [{"id": f"LPART{i}", "name": f"{AID}.m4a.p{i}of3"} for i in (3, 1, 2)] if LISTENPARTS else []
+            return await files((full + [{"id": "CLEANLIGHT", "name": AID + ".light.m4a", "description": desc("light")}] if CLEANCOPIES else []) + lp)
         if "mimeType contains 'audio/'" in q:
             big = [{"id": "BIGREC", "name": BIGNAME, "createdTime": "2026-01-02T16:07:00Z", "size": str(len(BIG))}] \
                 if BIG and "'BIGFOLDER' in parents" in q else []
@@ -97,7 +99,7 @@ async def drive(route):
             return await route.fulfill(status=206, body=BIG[a:b + 1], content_type="application/octet-stream",
                                        headers={"Content-Range": f"bytes {a}-{min(b, len(BIG) - 1)}/{len(BIG)}"})
         return await route.fulfill(body=BIG, content_type="audio/x-m4a")
-    if "/PART" in p.path:  # byte thirds of the fixture audio
+    if "/PART" in p.path or "/LPART" in p.path:  # byte thirds of the fixture audio
         data = open(AUDIO, "rb").read(); n = -(-len(data) // 3); i = int(p.path[-1]) - 1
         return await route.fulfill(body=data[i * n:(i + 1) * n], content_type="application/octet-stream")
     for key, path, typ in (("/CAPFILE", CAPS, "application/json"), ("/GLOSS", GLOSSF, "application/json"), ("/EDITS", EDITS, "application/json"),

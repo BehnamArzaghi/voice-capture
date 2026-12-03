@@ -417,6 +417,15 @@ async def t_sound(p, base):
       "sound: only the complete set of parts is downloaded", H.GETS)
     C(not errs, "sound: no page errors with parts", errs); await b.close()
     H.CLEANPARTS = False
+    H.LISTENPARTS = True; H.GETS.clear()  # a long recording's plain listening copy, in parts, stands in for the original
+    b, pg, errs = await open_studio(p, base); await pg.wait_for_timeout(600)
+    await pg.click("#tabs [data-t=voice]"); await pg.click("#denoise [data-v=off]"); await pg.wait_for_timeout(900)
+    st = await pg.evaluate("() => ({l: __studio.soundLevel, d: document.getElementById('au').duration})")
+    C(st["l"] == "off" and abs((st["d"] or 0) - ref) < 1.5 and sorted(x[-6:] for x in H.GETS if "/LPART" in x) == ["LPART1", "LPART2", "LPART3"]
+      and not any(x.endswith("/" + H.AID) for x in H.GETS), "sound: Original plays the listening copy joined from parts, not the original file", [st, H.GETS])
+    C(await pg.eval_on_selector_all("#denoise .rec", "e => e.map(x => x.dataset.v)") == ["full"], "sound: listening-copy parts don't change the recommended level")
+    C(not errs, "sound: no page errors with listening-copy parts", errs); await b.close()
+    H.LISTENPARTS = False
     H.CLEANCOPIES = False
     b, pg, errs = await open_studio(p, base)
     await pg.click("#tabs [data-t=voice]"); await pg.wait_for_timeout(300)

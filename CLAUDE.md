@@ -52,7 +52,7 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
   - `params.thEdits` maps a word index to a theme name, with `""` for no theme. Older edits use numeric indices.
   - `params.thOff` lists hidden themes. Like `edits` and `thEdits`, it belongs to the recording and is never saved in a look.
 - `Studio/<id>.thumbnail.png`: the thumbnail, saved from the Thumbnail tab.
-- `Listening copies/<id>.light.m4a`, `<id>.full.m4a`: noise-reduced copies (`notes.py clean`, or made by `prepare`). Each description holds `{snr, rec, level}`, and `library.json` items repeat `noise`. `params.denoise` is "auto" (= rec), "off", "light" or "full". It belongs to the recording (in `KEEP`), and renders use it (`render_audio`). Copies over 3 MB are uploaded as byte parts `<name>.p1ofN` (`publish` splits them; the studio joins a complete set, and a whole file wins).
+- `Listening copies/<id>.light.m4a`, `<id>.full.m4a`: noise-reduced copies (`notes.py clean`, or made by `prepare`). Each description holds `{snr, rec, level}`, and `library.json` items repeat `noise`. `params.denoise` is "auto" (= rec), "off", "light" or "full". It belongs to the recording (in `KEEP`), and renders use it (`render_audio`). Copies over 3 MB are uploaded as byte parts `<name>.p1ofN` (`publish` splits them; the studio joins a complete set, and a whole file wins). When `listen.m4a` is over 3 MB, `publish --listening` also takes a copy named `<id>.m4a`; its parts (`<id>.m4a.p1ofN`) are what the studio's Original plays, so it never downloads a large original.
 - `Studio/looks.json`: saved looks.
 
 ## Where things live

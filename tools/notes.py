@@ -487,8 +487,9 @@ def cmd_publish(a):
         cj = os.path.join(os.path.dirname(os.path.abspath(x)), "clean.json")
         info = json.load(open(cj)) if os.path.exists(cj) else {}
         name = os.path.basename(x)
-        listening.append((x, name, json.dumps(dict(info, level=name.rsplit(".", 2)[-2]), separators=(",", ":"))))
         aid = name.split(".")[0]
+        level = "off" if name == f"{aid}.m4a" else name.rsplit(".", 2)[-2]  # <id>.m4a: the plain listening copy (the studio's Original)
+        listening.append((x, name, json.dumps(dict(info, level=level), separators=(",", ":"))))
         if aid in lib["items"] and info:
             lib["items"][aid]["noise"] = {"snr": info.get("snr"), "rec": info.get("rec")}
     lib["updatedAt"] = int(time.time() * 1000)
@@ -585,7 +586,7 @@ def main():
     tg = sp.add_parser("tag"); tg.add_argument("captions"); tg.add_argument("glossary"); tg.add_argument("--vocab")
     pb = sp.add_parser("publish"); pb.add_argument("captions", nargs="*"); pb.add_argument("--extra", nargs="*", help="other files for Captions (glossary.json, vocabulary.txt)")
     pb.add_argument("--library", help="current library.json (downloaded from Captions)")
-    pb.add_argument("--listening", nargs="*", help="noise-reduced copies (<id>.light.m4a, <id>.full.m4a) for Listening copies"); pb.add_argument("--drive-dir", help="local Google Drive for desktop copy of Voice Notes Inbox")
+    pb.add_argument("--listening", nargs="*", help="noise-reduced copies (<id>.light.m4a, <id>.full.m4a) for Listening copies, and <id>.m4a (a copy of listen.m4a) when it is too large for one upload"); pb.add_argument("--drive-dir", help="local Google Drive for desktop copy of Voice Notes Inbox")
     a = ap.parse_args()
     if a.cmd == "setup":
         sh(sys.executable, VC, "setup")
