@@ -27,6 +27,7 @@ BIG = None          # bytes of a large imported recording in a folder inside the
 PARTUPS = []        # metadata of every part the Library uploads
 BIGNAME = "Imported memo.m4a"  # name of the large imported recording (BIG)
 RANGES = []         # Range headers the Library sent for it
+BIGEXTRA = False    # a second recording over the limit beside BIG (never downloaded)
 CLEANPARTS = False  # whether the full copy is stored as byte parts (as a long recording's is), with an older incomplete set beside it
 # the Library's recordings: (id, captions title or None = not processed yet, duration, put the summary in the description?)
 LIB = [(AID, json.load(open(CAPS)).get("title"), round(json.load(open(CAPS))["duration"]), True),
@@ -79,6 +80,7 @@ async def drive(route):
         if "mimeType contains 'audio/'" in q:
             big = [{"id": "BIGREC", "name": BIGNAME, "createdTime": "2026-01-02T16:07:00Z", "size": str(len(BIG))}] \
                 if BIG and "'BIGFOLDER' in parents" in q else []
+            if big and BIGEXTRA: big.append({"id": "BIGREC2", "name": "Another long one.m4a", "createdTime": "2026-01-03T10:00:00Z", "size": str(len(BIG))})
             return await files(big + [{"id": i, "name": (t or "2026-01-01 Walk") + ".m4a", "createdTime": "2026-01-01T16:07:00Z",
                                        "appProperties": {"durationSec": str(d)}} for i, t, d, _ in LIB])
         if "'CAPS' in parents" in q:

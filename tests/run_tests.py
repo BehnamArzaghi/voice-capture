@@ -71,12 +71,18 @@ async def t_library(p, base):
     b24 = np.frombuffer(pcm.tobytes(), np.uint8).reshape(-1, 4)[:, :3].tobytes()
     fmt = struct.pack("<HHIIHH", 1, 2, sr, sr * 6, 6, 24); bext = b"x" * 603  # an odd-length chunk before the data, padded
     body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"bext" + struct.pack("<I", len(bext)) + bext + b"\0" + b"data" + struct.pack("<I", len(b24)) + b24
-    H.BIG = b"RIFF" + struct.pack("<I", len(body)) + body; H.BIGNAME = "Field recorder.WAV"; H.PARTUPS.clear(); H.RANGES.clear()
+    H.BIG = b"RIFF" + struct.pack("<I", len(body)) + body; H.BIGNAME = "Field recorder.WAV"; H.PARTUPS.clear(); H.RANGES.clear(); H.BIGEXTRA = True
     b, pg, errs = await H.page(p, 390, 844, True)
     await pg.add_init_script("window.VC_CONFIG = {partLimit: 80000, wavRead: 300000}")
     await pg.goto(f"{base}/index.html#library"); await pg.wait_for_selector("#bigCard", timeout=15000); await pg.wait_for_timeout(300)
     C("16 kHz" in await pg.inner_text("#bigCard"), "library wav: the card says a WAV is copied as 16 kHz mono")
-    await pg.click("[data-lib=split]"); await pg.wait_for_function("!document.getElementById('bigCard')", timeout=30000)
+    C("Prepare all 2" in await pg.inner_text("#bigCard") and await pg.eval_on_selector_all("[data-lib=prep]", "e => e.length") == 2,
+      "library: with two recordings too large, the card prepares all and each has its own button")
+    await pg.screenshot(path=f"{H.OUT}/library_big_two.png")
+    await pg.click("[data-aid=BIGREC] [data-lib=prep]")
+    await pg.wait_for_function("document.querySelector('[data-aid=BIGREC]') && !document.querySelector('[data-aid=BIGREC] .badge.b-err')", timeout=30000)
+    C(all(x["appProperties"]["partOf"] == "BIGREC" for x in H.PARTUPS) and await pg.query_selector("[data-aid=BIGREC2] [data-lib=prep]"),
+      "library: one recording's button prepares only that one; the other stays too large, with its button")
     ups = sorted(H.PARTUPS, key=lambda x: int(x["appProperties"]["part"])); out = b"".join(x["body"] for x in ups)
     C(len(H.RANGES) > 3, "library wav: read in ranges, not as one download", len(H.RANGES))
     C(ups and all(x["appProperties"].get("copy") == "wav16k" for x in ups) and hashlib.sha256(out).hexdigest() == ups[0]["appProperties"]["sha256"],
@@ -88,7 +94,7 @@ async def t_library(p, base):
     C(np.max(np.abs(mid - ref)) < .01, "library wav: the voice band comes through intact (channels averaged)", float(np.max(np.abs(mid - ref))))
     C(sp[(f > 3000)].max() < sp[np.argmin(np.abs(f - 440))] * 1e-3, "library wav: the 12 kHz tone is filtered out, not folded down to 4 kHz")
     C(not errs, "library wav: no page errors", errs); await b.close()
-    H.BIG = None; H.BIGNAME = "Imported memo.m4a"; H.PARTUPS.clear()
+    H.BIG = None; H.BIGNAME = "Imported memo.m4a"; H.PARTUPS.clear(); H.BIGEXTRA = False
 
 
 async def t_looks(p, base):

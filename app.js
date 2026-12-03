@@ -713,10 +713,10 @@
   }
   const Lib = {
     splitting: false,
-    async split() {
+    async split(only) {  // every recording that is too large, or just the one with Drive id `only`
       if (this.splitting) return; this.splitting = true;
-      const list = this.big || [], el = () => $("bigProgress"), btn = document.querySelector("[data-lib=split]");
-      if (btn) btn.remove();
+      const list = (this.big || []).filter((f) => !only || f.id === only), el = () => $("bigProgress");
+      document.querySelectorAll("[data-lib=split], [data-lib=prep]").forEach((b) => b.remove());
       try {
         for (let k = 0; k < list.length; k++) {
           const f = list[k], name = f.name.replace(/\.[^.]+$/, "");
@@ -727,7 +727,7 @@
       } catch (e) {
         this.splitting = false;
         if (el()) el().textContent = "Stopped: " + (e.message || e) + ". Tap again to carry on; finished pieces are kept.";
-        const card = $("bigCard"); if (card && !card.querySelector("[data-lib=split]")) card.insertAdjacentHTML("beforeend", `<button class="btn primary" data-lib="split">Carry on</button>`);
+        const card = $("bigCard"); if (card && !card.querySelector("[data-lib=split]")) card.insertAdjacentHTML("beforeend", `<button class="btn primary" data-lib="split"${only ? ` data-only="${esc(only)}"` : ""}>Carry on</button>`);
       }
     },
     loading: false,
@@ -789,7 +789,7 @@
       this.big = big;
       const mb = Math.round(big.reduce((t, f) => t + +f.size, 0) / 1e6), up = Math.round(big.reduce((t, f) => t + (isWav(f) ? 0 : +f.size), 0) / 1e6);
       const nwav = big.filter(isWav).length;
-      host.innerHTML = (big.length ? `<div class="lib-card" id="bigCard"><b>${big.length} recording${big.length > 1 ? "s are" : " is"} too large for Claude to download.</b> Claude's Drive connection takes files up to 10 MB. The app can copy ${big.length > 1 ? "them" : "it"} into pieces under 9 MB in “Parts”, which Claude joins back together. ${nwav ? `A WAV is copied as 16 kHz mono, which is all transcription needs and much smaller. ` : ""}This downloads about ${mb} MB and uploads ${up ? `about ${up} MB` : ""}${up && nwav ? " plus " : ""}${nwav ? "about 2 MB per minute of WAV" : ""}; Wi-Fi is better. The originals stay as they are.<div class="meta" id="bigProgress"></div>${this.splitting ? "" : `<button class="btn primary" data-lib="split">Prepare for Claude</button>`}</div>` : "") +
+      host.innerHTML = (big.length ? `<div class="lib-card" id="bigCard"><b>${big.length} recording${big.length > 1 ? "s are" : " is"} too large for Claude to download.</b> Claude's Drive connection takes files up to 10 MB. The app can copy ${big.length > 1 ? "them" : "it"} into pieces under 9 MB in “Parts”, which Claude joins back together. ${nwav ? `A WAV is copied as 16 kHz mono, which is all transcription needs and much smaller. ` : ""}This downloads about ${mb} MB and uploads ${up ? `about ${up} MB` : ""}${up && nwav ? " plus " : ""}${nwav ? "about 2 MB per minute of WAV" : ""}; Wi-Fi is better. The originals stay as they are.<div class="meta" id="bigProgress"></div>${this.splitting ? "" : `<button class="btn primary" data-lib="split">${big.length > 1 ? `Prepare all ${big.length}` : "Prepare for Claude"}</button>`}${big.length > 1 && !this.splitting ? `<div class="meta">Or prepare one at a time with the button on each recording below.</div>` : ""}</div>` : "") +
         (waiting ? `<div class="lib-note">${waiting} recording${waiting > 1 ? "s" : ""} waiting for Claude. Say “process my voice notes” in Claude to transcribe ${waiting > 1 ? "them" : "it"}, make captions and add ${waiting > 1 ? "them" : "it"} to Notion.</div>` : "") +
         audio.map((f) => {
           const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};
@@ -797,10 +797,11 @@
           const badge = this.tooBig(f, caps) ? `<span class="badge b-err">Too large</span>` : !c ? `<span class="badge b-wait">Waiting for Claude</span>` : asked ? `<span class="badge b-go">Render requested</span>` : cm.videoId ? `<span class="badge b-video">Video ready</span>` : `<span class="badge b-ready">Ready to tune</span>`;
           const dur = (f.appProperties && +f.appProperties.durationSec) || cm.duration || 0;
           const name = (cm.title || f.name.replace(/\.[^.]+$/, ""));
-          const notes = [when(Date.parse(f.createdTime)), dur ? fmtDur(dur) : "", pending ? `${em.fixes} correction${em.fixes > 1 ? "s" : ""} for Claude` : ""].filter(Boolean).join(" · ");
+          const tb = this.tooBig(f, caps);
+          const notes = [when(Date.parse(f.createdTime)), dur ? fmtDur(dur) : "", tb ? `${Math.round(+f.size / 1e6)} MB` : "", pending ? `${em.fixes} correction${em.fixes > 1 ? "s" : ""} for Claude` : ""].filter(Boolean).join(" · ");
           return `<div class="item${c ? " tap" : ""}" data-aid="${f.id}" data-ready="${c ? 1 : 0}"><div class="top"><div class="name">${esc(name)}</div>${badge}</div>
             <div class="meta">${esc(notes)}</div>
-            <div class="acts">${c ? `<button data-lib="open">Open studio</button>` : ""}${cm.notion ? `<a href="${esc(cm.notion)}" target="_blank" rel="noopener">Notion</a>` : ""}${cm.videoId ? `<a href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">Video</a>` : ""}<a href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">Audio</a></div></div>`;
+            <div class="acts">${tb && !this.splitting ? `<button data-lib="prep">Prepare for Claude</button>` : ""}${c ? `<button data-lib="open">Open studio</button>` : ""}${cm.notion ? `<a href="${esc(cm.notion)}" target="_blank" rel="noopener">Notion</a>` : ""}${cm.videoId ? `<a href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">Video</a>` : ""}<a href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">Audio</a></div></div>`;
         }).join("");
     },
   };
@@ -809,7 +810,8 @@
     if (e.target.closest("a")) return;
     if (b && b.dataset.lib === "connect") { S.set("tab", "library"); Auth.signIn(false); return; }
     if (b && b.dataset.lib === "retry") { Lib.load(); return; }
-    if (b && b.dataset.lib === "split") { Lib.split(); return; }
+    if (b && b.dataset.lib === "split") { Lib.split(b.dataset.only); return; }
+    if (b && b.dataset.lib === "prep" && it) { Lib.split(it.dataset.aid); return; }
     if (it && it.dataset.ready === "1") location.href = "studio.html?id=" + encodeURIComponent(it.dataset.aid);
   });
   $("libRefresh").onclick = () => Lib.load();
