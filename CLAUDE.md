@@ -20,7 +20,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `log.css`, `log.js` | LOG's look for every page: house look plus eight style options (Typewriter, Manuscript, Poster, Mission, Night, Score, Ticker, Plain) and two idioms (pixel, rounded), picked in Settings, remembered per device (`log.style`, `log.idiom`). Keeps the old `window.ArzStyle` API |
 | `arzaghi.css`, `arzaghi.js` | The retired Arzaghi app styles. **Generated** by `tools/build_styles.py`; no page loads them now. Kept so they can come back |
 | `design/` | Copies of the Arzaghi design-system tokens and style registry (artifact https://claude.ai/artifact/ViXiudKbELAJ25QwuaUy7G) |
-| `sw.js` | Service worker. **Bump `CACHE` (vc-shell-vN) whenever a shipped file changes** |
+| `sw.js` | Service worker, network first with revalidation. **Run `python3 tools/bump.py` whenever a shipped file changes**: it raises `CACHE` (vc-shell-vN) and the `?v=N` on every local script and stylesheet in `index.html` and `studio.html`, so phones holding older files fetch the new ones |
 | `tools/notes.py` | Pipeline commands: prepare, apply, retime, clean, glossary, tag, publish, render, thumb (see its docstring) |
 | `tools/vc.py` | Analysis, alignment and rendering (headless Chrome running `engine.js`) |
 | `tools/notion_batch.py` | Many Notion updates in one command (needs `NOTION_TOKEN`; desktop runs) |
@@ -40,11 +40,11 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Push straight to `main`; GitHub Pages deploys in about a minute. In Claude's cloud workspace, use `git -c push.negotiate=true push origin HEAD:main`.
 - Keep commit messages short. In the body, say what changed for Behnam.
 - End the message with the attribution lines the session asks for (Co-Authored-By and Claude-Session).
-- After a change to shipped files: bump `sw.js`, run the tests, push. Tell him to pull to refresh in the app.
+- After a change to shipped files: `python3 tools/bump.py`, run the tests, push. Tell him to pull to refresh in the app.
 
 ## Styles (LOG's look)
 - Every page loads `log.js` (in `<head>`, before first paint) and `log.css`, and has `class="lg"` on `<body>` (the studio's view is `#tx`). `log.js` sets LOG's variables (`--paper --card --ink --ink2 --ink3 --line --acc --accsoft --acclit --on-acc --sans --serif --radius-arz`) and the pixel-frame images (`--px-btn --px-pop --px-accb --px-inv`); `log.css` maps every older page variable (`--ground`, `--surface`, `--accent`, `--fill`, `--hi`, status colours, radii, fonts) onto them, so page CSS keeps its tokens.
-- The style values live in `log.js` (`THEMES`), copied from Behnam's LOG artifact. Adding or retuning one: change it there, bump `sw.js`, run `python3 tests/run_tests.py styles`.
+- The style values live in `log.js` (`THEMES`), copied from Behnam's LOG artifact. Adding or retuning one: change it there, run `python3 tools/bump.py`, run `python3 tests/run_tests.py styles`.
 - `data-log` (style) and `data-idiom` (`game` = pixel frames, `studio` = rounded lines) sit on `<html>`. Page CSS may branch on the idiom, never on a style name.
 - The app style is separate from caption looks (`engine.js` presets), which belong to each recording.
 
