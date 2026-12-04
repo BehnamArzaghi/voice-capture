@@ -40,7 +40,24 @@ FONT_FILES = {  # family -> path in github.com/google/fonts (variable TTFs)
     "Inter": "ofl/inter/Inter[opsz,wght].ttf",
     "DM Sans": "ofl/dmsans/DMSans[opsz,wght].ttf",
     "Bricolage Grotesque": "ofl/bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf",
+    # Via Voce voices: static files, one per weight/style -> (path, weight, style)
+    "IM Fell English": [("ofl/imfellenglish/IMFeENrm28P.ttf", 400, "normal"), ("ofl/imfellenglish/IMFeENit28P.ttf", 400, "italic")],
+    "IBM Plex Mono": [("ofl/ibmplexmono/IBMPlexMono-Regular.ttf", 400, "normal"), ("ofl/ibmplexmono/IBMPlexMono-Medium.ttf", 500, "normal"),
+                      ("ofl/ibmplexmono/IBMPlexMono-SemiBold.ttf", 600, "normal"), ("ofl/ibmplexmono/IBMPlexMono-Italic.ttf", 400, "italic")],
+    "Special Elite": [("apache/specialelite/SpecialElite-Regular.ttf", 400, "normal")],
+    "Silkscreen": [("ofl/silkscreen/Silkscreen-Regular.ttf", 400, "normal"), ("ofl/silkscreen/Silkscreen-Bold.ttf", 700, "normal")],
+    "Syne Tactile": [("ofl/synetactile/SyneTactile-Regular.ttf", 400, "normal")],
 }
+
+
+def font_faces():
+    """(family, path in google/fonts, css weight, style) for every font file the renderer loads."""
+    for fam, v in FONT_FILES.items():
+        if isinstance(v, str):
+            yield fam, v, "100 1000", "normal"
+        else:
+            for path, w, st in v:
+                yield fam, path, str(w), st
 FONT_DIR = os.path.expanduser("~/.cache/voicecap/fonts")
 CHROME_CANDIDATES = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
 
@@ -59,9 +76,9 @@ def chrome_path():
 
 def setup_fonts_and_browser():
     os.makedirs(FONT_DIR, exist_ok=True)
-    for fam, path in FONT_FILES.items():
+    for fam, path, _, _ in font_faces():
         dest = os.path.join(FONT_DIR, os.path.basename(path))
-        if os.path.exists(dest) and os.path.getsize(dest) > 20000:
+        if os.path.exists(dest) and os.path.getsize(dest) > 8000:
             continue
         url = f"https://raw.githubusercontent.com/google/fonts/{FONT_SHA}/" + path.replace("[", "%5B").replace("]", "%5D")
         sh(["curl", "-sSf", "-o", dest, url])
@@ -1162,9 +1179,15 @@ def player(out, params=None, title="Voice captions"):
 
 RENDER_JS = r"""
 let scene, cv, ctx, MEAS, QP = 24;
-async function vcInit(data, P) {
+async function vcFonts() {
   const fams = Object.keys(VC.FONTS);
-  await Promise.all(fams.flatMap((f) => [100, 400, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`))));
+  await Promise.all(fams.flatMap((f) => [100, 400, 500, 600, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`)))
+    .concat(fams.filter((f) => VC.FONTS[f].italic).map((f) => document.fonts.load(`italic 400 40px "${f}"`))));
+  await document.fonts.ready;
+}
+async function vcInit(data, P, mediaMap) {
+  await vcFonts();
+  if (window.VV && mediaMap) VV.media.frames = mediaMap;
   const m = new OffscreenCanvas(8, 8).getContext("2d");
   MEAS = (t, fam, w, em) => { if (!t) return 0; m.font = `${w} ${em}px "${fam}"`; return m.measureText(t).width; };
   scene = VC.buildScene(data, P, MEAS);
@@ -1180,6 +1203,7 @@ async function vcChunk(f0, n, fps, bitrate) {
   const useQ = (await VideoEncoder.isConfigSupported(qcfg)).supported;
   enc.configure(useQ ? qcfg : Object.assign({ bitrate, bitrateMode: "variable" }, base));
   for (let i = 0; i < n; i++) {
+    if (scene.vv) await VV.prepare(scene, (f0 + i) / fps);
     VC.draw(ctx, scene, (f0 + i) / fps);
     const fr = new VideoFrame(cv, { timestamp: Math.round(((f0 + i) * 1e6) / fps), duration: Math.round(1e6 / fps) });
     enc.encode(fr, useQ ? { keyFrame: i % (fps * 10) === 0, avc: { quantizer: QP } } : { keyFrame: i % (fps * 10) === 0 }); fr.close();
@@ -1192,14 +1216,13 @@ async function vcChunk(f0, n, fps, bitrate) {
   let s = ""; for (let i = 0; i < all.length; i += 0x8000) s += String.fromCharCode.apply(null, all.subarray(i, i + 0x8000));
   return btoa(s);
 }
-async function vcFrame(t) { VC.draw(ctx, scene, t); const b = await cv.convertToBlob({ type: "image/png" }); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+async function vcFrame(t) { if (scene.vv) await VV.prepare(scene, t); VC.draw(ctx, scene, t); const b = await cv.convertToBlob({ type: "image/png" }); const u = new Uint8Array(await b.arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 """
 
 
 THUMB_JS = r"""
 async function vcThumb(data, TH, P, scale) {
-  const fams = Object.keys(VC.FONTS);
-  await Promise.all(fams.flatMap((f) => [100, 400, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`))));
+  await vcFonts();
   const m = new OffscreenCanvas(8, 8).getContext("2d");
   const meas = (t, fam, w, em) => { if (!t) return 0; m.font = `${w} ${em}px "${fam}"`; return m.measureText(t).width; };
   const sc = VC.buildThumb(data, TH, P, meas);
@@ -1212,11 +1235,17 @@ async function vcThumb(data, TH, P, scale) {
 """
 
 
+def _stage_js():
+    """viavoce.tokens.js + viavoce.js (the Via Voce stage), loaded after the engine in the render page."""
+    d = os.path.dirname(ENGINE)
+    return "".join(f"<script>{open(os.path.join(d, n)).read()}</script>" for n in ("viavoce.tokens.js", "viavoce.js") if os.path.exists(os.path.join(d, n)))
+
+
 def _render_page(out, extra=""):
     faces = "\n".join(
-        f'@font-face{{font-family:"{fam}";src:url("file://{os.path.join(FONT_DIR, os.path.basename(p))}");font-weight:100 1000;}}'
-        for fam, p in FONT_FILES.items())
-    page = f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>{faces}</style></head><body><script>{open(ENGINE).read()}</script><script>{RENDER_JS}{extra}</script></body></html>"
+        f'@font-face{{font-family:"{fam}";src:url("file://{os.path.join(FONT_DIR, os.path.basename(p))}");font-weight:{w};font-style:{st};}}'
+        for fam, p, w, st in font_faces())
+    page = f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>{faces}</style></head><body><script>{open(ENGINE).read()}</script>{_stage_js()}<script>{RENDER_JS}{extra}</script></body></html>"
     path = f"{out}/render_page.html"; open(path, "w").write(page)
     return path
 
@@ -1261,13 +1290,67 @@ def thumb(out, spec, dest=None, scale=2.0, data_path=None):
     return dest
 
 
-def frames(out, params, times, prefix):
+VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
+
+
+def stage_sources(P, data):
+    """The Via Voce deck in force (the studio's, else Claude's draft) and every media item it names."""
+    if not (P.get("stage") or str(P.get("preset", "")).startswith("Via Voce")):
+        return [], []
+    deck = P.get("deck") if isinstance(P.get("deck"), list) else data.get("deck") or []
+    if not P.get("deckOn", 1):
+        deck = []
+    items = []
+    for sl in deck:
+        for m in [sl.get("media"), sl.get("speaker")] + list(sl.get("peripheral") or []):
+            if isinstance(m, dict) and m.get("src"):
+                items.append((sl, m))
+    return deck, items
+
+
+def stage_media(out, P, data, media_dir, fps=30):
+    """Map each Via Voce media source to pixels the render page can load: images as files, videos as JPEG frames
+    (decoded once with ffmpeg, so every render frame is deterministic). Files are looked up in MEDIA_DIR by Drive id
+    (drive:<id> -> <id>.*) or by name. Missing sources render as labelled placeholder plates."""
+    deck, items = stage_sources(P, data)
+    if not items:
+        return {}
+    media_dir = media_dir or f"{out}/media"
+    files = os.listdir(media_dir) if os.path.isdir(media_dir) else []
+    out_map, missing = {}, []
+    for sl, m in items:
+        src = m["src"]
+        if src in out_map:
+            continue
+        key = src.split(":", 1)[1] if ":" in src else src
+        hit = next((f for f in files if f == key or f.split(".")[0] == key or f == (m.get("name") or "")), None)
+        if not hit:
+            missing.append(m.get("name") or src); continue
+        path = os.path.join(media_dir, hit)
+        is_video = (m.get("type") or "").startswith("video") or hit.lower().endswith(VIDEO_EXT)
+        if not is_video:
+            out_map[src] = {"kind": "image", "url": "file://" + path}; continue
+        span = max(1.0, (sl.get("endMs", 0) - sl.get("startMs", 0)) / 1000 if sl.get("endMs") else 60.0) + float(m.get("start") or 0)
+        fdir = os.path.join(media_dir, "frames_" + hashlib.md5((hit + str(os.path.getmtime(path)) + str(fps)).encode()).hexdigest()[:10])
+        if not os.path.exists(fdir + "/.ok"):
+            os.makedirs(fdir, exist_ok=True)
+            sh(["ffmpeg", "-v", "error", "-y", "-t", str(min(span, 600)), "-i", path, "-vf", f"fps={fps},scale='min(1280,iw)':-2", "-q:v", "3", f"{fdir}/%05d.jpg"])
+            open(fdir + "/.ok", "w").close()
+        n = len([f for f in os.listdir(fdir) if f.endswith(".jpg")])
+        out_map[src] = {"kind": "frames", "url": "file://" + fdir + "/%05d.jpg", "fps": fps, "n": n}
+    if missing:
+        log("stage: media not found in", media_dir, "->", ", ".join(missing), "(drawn as placeholders)")
+    return out_map
+
+
+def frames(out, params, times, prefix, media_dir=None):
     """PNG stills at given times (seconds) — for checking a look without rendering video."""
     P = load_params(params); data = json.load(open(f"{out}/data.json")); page = _render_page(out)
+    mm = stage_media(out, P, data, media_dir)
 
     async def fn(pg, errors):
         await pg.goto("file://" + page)
-        info = await pg.evaluate("([d,p]) => vcInit(d,p)", [data, P])
+        info = await pg.evaluate("([d,p,m]) => vcInit(d,p,m)", [data, P, mm])
         paths = []
         for t in times:
             b = await pg.evaluate("(t) => vcFrame(t)", t)
@@ -1280,7 +1363,7 @@ def frames(out, params, times, prefix):
     return paths
 
 
-def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k", chunk=60.0, bitrate=2_500_000, audio=None):
+def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k", chunk=60.0, bitrate=2_500_000, audio=None, media_dir=None):
     """Draws every frame with the same engine as the player (headless Chrome), encodes H.264 in resumable chunks, muxes audio."""
     P = load_params(params); data = json.load(open(f"{out}/data.json"))
     total = data["duration"]
@@ -1288,8 +1371,9 @@ def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k",
     tag = "preview" if dur < total - 0.5 else "full"
     dest = dest or f"{out}/voicecap_{tag}.mp4"
     json.dump(P, open(f"{out}/params.used.json", "w"), indent=1)
+    mm = stage_media(out, P, data, media_dir, fps)
     key = hashlib.md5((json.dumps(P, sort_keys=True) + str(os.path.getmtime(f"{out}/data.json")) + f"{fps}{start}{dur}{chunk}{bitrate}"
-                       + open(ENGINE).read() + RENDER_JS).encode()).hexdigest()[:8]
+                       + open(ENGINE).read() + _stage_js() + RENDER_JS + json.dumps(mm, sort_keys=True)).encode()).hexdigest()[:8]
     cdir = f"{out}/chunks_{key}"; os.makedirs(cdir, exist_ok=True)
     nframes = int(round(dur * fps)); per = int(chunk * fps); n = max(1, math.ceil(nframes / per))
     f_start = int(round(start * fps))
@@ -1298,7 +1382,7 @@ def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k",
 
     async def fn(pg, errors):
         await pg.goto("file://" + page)
-        info = await pg.evaluate("([d,p]) => vcInit(d,p)", [data, P])
+        info = await pg.evaluate("([d,p,m]) => vcInit(d,p,m)", [data, P, mm])
         log("scene", json.dumps(info))
         if not info.get("fontOk"):
             log("warning: font did not load; check ~/.cache/voicecap/fonts")
@@ -1346,7 +1430,8 @@ def main():
     v = sp.add_parser("render"); v.add_argument("dir"); v.add_argument("--params"); v.add_argument("--start", type=float, default=0)
     v.add_argument("--dur", type=float); v.add_argument("--out"); v.add_argument("--fps", type=int, default=30); v.add_argument("--abr", default="128k")
     v.add_argument("--audio", help="sound for the video (default DIR/master.flac); notes.py passes the noise-reduced version")
-    fr = sp.add_parser("frames"); fr.add_argument("dir"); fr.add_argument("--params"); fr.add_argument("--times", required=True); fr.add_argument("--prefix", default="/tmp/vcframe")
+    v.add_argument("--media", help="folder with the Via Voce stage's images and videos (default DIR/media)")
+    fr = sp.add_parser("frames"); fr.add_argument("dir"); fr.add_argument("--params"); fr.add_argument("--times", required=True); fr.add_argument("--prefix", default="/tmp/vcframe"); fr.add_argument("--media")
     th = sp.add_parser("thumb"); th.add_argument("dir"); th.add_argument("--spec", required=True, help='{"thumb": ..., "params": ...} or a file with it')
     th.add_argument("--out"); th.add_argument("--scale", type=float, default=2.0); th.add_argument("--data", help="captions.json or data.json (default DIR/data.json)")
     pl = sp.add_parser("player"); pl.add_argument("dir"); pl.add_argument("--params"); pl.add_argument("--title", default="Voice captions")
@@ -1370,9 +1455,9 @@ def main():
         spec = json.load(open(A.file)); shutil.copy(A.file, f"{A.dir}/concepts.json") if os.path.abspath(A.file) != os.path.abspath(f"{A.dir}/concepts.json") else None
         apply_concepts(A.dir, spec)
     elif A.cmd == "render":
-        render(A.dir, A.params, A.start, A.dur, A.out, A.fps, A.abr, audio=A.audio)
+        render(A.dir, A.params, A.start, A.dur, A.out, A.fps, A.abr, audio=A.audio, media_dir=A.media)
     elif A.cmd == "frames":
-        frames(A.dir, A.params, [float(x) for x in A.times.split(",")], A.prefix)
+        frames(A.dir, A.params, [float(x) for x in A.times.split(",")], A.prefix, A.media)
     elif A.cmd == "thumb":
         thumb(A.dir, A.spec, A.out, A.scale, A.data)
     elif A.cmd == "player":

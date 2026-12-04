@@ -3,35 +3,386 @@
  "default": "typewriter",
  "note": "The style registry. Every app offers every entry here. Adding a style: add its theme to tokens.json (a value for every role colour and shadow-lift), add an entry here, then run tools/build_styles.py.txt (as a .py) to regenerate components/bundle.css. No app code changes.",
  "styles": [
-  {"id": "typewriter", "name": "Typewriter",
-   "fonts": {"display": "typewriter", "body": "typewriter", "label": "ui"},
-   "google": ["Newsreader:opsz,wght@6..72,200..800", "Inter:wght@100..900"],
-   "type": {"display": ["56px", 1.08, 420, "0"], "title": ["28px", 1.2, 500, "0"], "body": ["18px", 1.5, 380, "0"], "label": ["13px", 1.3, 500, "0"]},
-   "layout": {"align": "center", "radius": "radius-soft", "control-radius": "radius-pill", "separation": "panel", "rule": "0px", "rule-color": "neutral", "numbering": false, "measure": "34em"},
-   "motion": {"unit": "letter", "rise": "0em", "after": "live"}},
-  {"id": "manuscript", "name": "Manuscript",
-   "fonts": {"display": "manuscript", "body": "manuscript", "label": "manuscript"},
-   "google": ["EB+Garamond:ital,wght@0,400..800;1,400..800"],
-   "type": {"display": ["52px", 1.1, 500, "0"], "title": ["26px", 1.25, 500, "0"], "body": ["19px", 1.5, 400, "0"], "label": ["15px", 1.3, 400, "0"]},
-   "layout": {"align": "left", "radius": "radius-hair", "control-radius": "radius-hair", "separation": "rule", "rule": "1px", "rule-color": "neutral", "numbering": false, "measure": "32em"},
-   "motion": {"unit": "word", "rise": "0em", "after": "settle"}},
-  {"id": "poster", "name": "Poster",
-   "fonts": {"display": "poster", "body": "poster", "label": "poster"},
-   "google": ["Bricolage+Grotesque:opsz,wght@12..96,200..800"],
-   "type": {"display": ["88px", 0.95, 800, "-0.02em"], "title": ["36px", 1.0, 700, "-0.01em"], "body": ["17px", 1.4, 400, "0"], "label": ["13px", 1.3, 600, "0"]},
-   "layout": {"align": "left", "radius": "radius-none", "control-radius": "radius-none", "separation": "field", "rule": "0px", "rule-color": "neutral", "numbering": false, "measure": "26em"},
-   "motion": {"unit": "syllable", "rise": "0em", "after": "live"}},
-  {"id": "mission", "name": "Mission",
-   "fonts": {"display": "mission", "body": "mission", "label": "mission"},
-   "google": ["Inter:wght@100..900"],
-   "type": {"display": ["64px", 1.02, 700, "-0.02em"], "title": ["28px", 1.15, 700, "0"], "body": ["16px", 1.45, 400, "0"], "label": ["12px", 1.3, 500, "0"]},
-   "layout": {"align": "left", "radius": "radius-none", "control-radius": "radius-none", "separation": "rule", "rule": "1px", "rule-color": "ink", "numbering": true, "measure": "30em"},
-   "motion": {"unit": "word", "rise": "0em", "after": "live"}},
-  {"id": "night", "name": "Night",
-   "fonts": {"display": "night", "body": "night", "label": "ui"},
-   "google": ["Fraunces:opsz,wght@9..144,100..900", "Inter:wght@100..900"],
-   "type": {"display": ["60px", 1.05, 300, "0"], "title": ["28px", 1.2, 400, "0"], "body": ["18px", 1.55, 360, "0"], "label": ["13px", 1.3, 500, "0"]},
-   "layout": {"align": "center", "radius": "radius-round", "control-radius": "radius-pill", "separation": "panel", "rule": "0px", "rule-color": "neutral", "numbering": false, "measure": "34em"},
-   "motion": {"unit": "word", "rise": "0.25em", "after": "settle"}}
+  {
+   "id": "typewriter",
+   "name": "Typewriter",
+   "fonts": {
+    "display": "typewriter",
+    "body": "typewriter",
+    "label": "ui"
+   },
+   "google": [
+    "Newsreader:opsz,wght@6..72,200..800",
+    "Inter:wght@100..900"
+   ],
+   "type": {
+    "display": [
+     "56px",
+     1.08,
+     420,
+     "0"
+    ],
+    "title": [
+     "28px",
+     1.2,
+     500,
+     "0"
+    ],
+    "body": [
+     "18px",
+     1.5,
+     380,
+     "0"
+    ],
+    "label": [
+     "13px",
+     1.3,
+     500,
+     "0"
+    ]
+   },
+   "layout": {
+    "align": "center",
+    "radius": "radius-soft",
+    "control-radius": "radius-pill",
+    "separation": "panel",
+    "rule": "0px",
+    "rule-color": "neutral",
+    "numbering": false,
+    "measure": "34em"
+   },
+   "motion": {
+    "unit": "letter",
+    "rise": "0em",
+    "after": "live"
+   }
+  },
+  {
+   "id": "manuscript",
+   "name": "Manuscript",
+   "fonts": {
+    "display": "manuscript",
+    "body": "manuscript",
+    "label": "manuscript"
+   },
+   "google": [
+    "EB+Garamond:ital,wght@0,400..800;1,400..800"
+   ],
+   "type": {
+    "display": [
+     "52px",
+     1.1,
+     500,
+     "0"
+    ],
+    "title": [
+     "26px",
+     1.25,
+     500,
+     "0"
+    ],
+    "body": [
+     "19px",
+     1.5,
+     400,
+     "0"
+    ],
+    "label": [
+     "15px",
+     1.3,
+     400,
+     "0"
+    ]
+   },
+   "layout": {
+    "align": "left",
+    "radius": "radius-hair",
+    "control-radius": "radius-hair",
+    "separation": "rule",
+    "rule": "1px",
+    "rule-color": "neutral",
+    "numbering": false,
+    "measure": "32em"
+   },
+   "motion": {
+    "unit": "word",
+    "rise": "0em",
+    "after": "settle"
+   }
+  },
+  {
+   "id": "poster",
+   "name": "Poster",
+   "fonts": {
+    "display": "poster",
+    "body": "poster",
+    "label": "poster"
+   },
+   "google": [
+    "Bricolage+Grotesque:opsz,wght@12..96,200..800"
+   ],
+   "type": {
+    "display": [
+     "88px",
+     0.95,
+     800,
+     "-0.02em"
+    ],
+    "title": [
+     "36px",
+     1.0,
+     700,
+     "-0.01em"
+    ],
+    "body": [
+     "17px",
+     1.4,
+     400,
+     "0"
+    ],
+    "label": [
+     "13px",
+     1.3,
+     600,
+     "0"
+    ]
+   },
+   "layout": {
+    "align": "left",
+    "radius": "radius-none",
+    "control-radius": "radius-none",
+    "separation": "field",
+    "rule": "0px",
+    "rule-color": "neutral",
+    "numbering": false,
+    "measure": "26em"
+   },
+   "motion": {
+    "unit": "syllable",
+    "rise": "0em",
+    "after": "live"
+   }
+  },
+  {
+   "id": "mission",
+   "name": "Mission",
+   "fonts": {
+    "display": "mission",
+    "body": "mission",
+    "label": "mission"
+   },
+   "google": [
+    "Inter:wght@100..900"
+   ],
+   "type": {
+    "display": [
+     "64px",
+     1.02,
+     700,
+     "-0.02em"
+    ],
+    "title": [
+     "28px",
+     1.15,
+     700,
+     "0"
+    ],
+    "body": [
+     "16px",
+     1.45,
+     400,
+     "0"
+    ],
+    "label": [
+     "12px",
+     1.3,
+     500,
+     "0"
+    ]
+   },
+   "layout": {
+    "align": "left",
+    "radius": "radius-none",
+    "control-radius": "radius-none",
+    "separation": "rule",
+    "rule": "1px",
+    "rule-color": "ink",
+    "numbering": true,
+    "measure": "30em"
+   },
+   "motion": {
+    "unit": "word",
+    "rise": "0em",
+    "after": "live"
+   }
+  },
+  {
+   "id": "night",
+   "name": "Night",
+   "fonts": {
+    "display": "night",
+    "body": "night",
+    "label": "ui"
+   },
+   "google": [
+    "Fraunces:opsz,wght@9..144,100..900",
+    "Inter:wght@100..900"
+   ],
+   "type": {
+    "display": [
+     "60px",
+     1.05,
+     300,
+     "0"
+    ],
+    "title": [
+     "28px",
+     1.2,
+     400,
+     "0"
+    ],
+    "body": [
+     "18px",
+     1.55,
+     360,
+     "0"
+    ],
+    "label": [
+     "13px",
+     1.3,
+     500,
+     "0"
+    ]
+   },
+   "layout": {
+    "align": "center",
+    "radius": "radius-round",
+    "control-radius": "radius-pill",
+    "separation": "panel",
+    "rule": "0px",
+    "rule-color": "neutral",
+    "numbering": false,
+    "measure": "34em"
+   },
+   "motion": {
+    "unit": "word",
+    "rise": "0.25em",
+    "after": "settle"
+   }
+  },
+  {
+   "id": "nocturnal-heresy",
+   "name": "Nocturnal Heresy",
+   "fonts": {
+    "display": "fell",
+    "body": "plexmono",
+    "label": "pixel"
+   },
+   "google": [
+    "IM+Fell+English:ital@0;1",
+    "IBM+Plex+Mono:wght@400;500;600",
+    "Special+Elite",
+    "Silkscreen",
+    "Syne+Tactile"
+   ],
+   "type": {
+    "display": [
+     "56px",
+     1.02,
+     400,
+     "0"
+    ],
+    "title": [
+     "30px",
+     1.12,
+     400,
+     "0"
+    ],
+    "body": [
+     "16px",
+     1.42,
+     400,
+     "0"
+    ],
+    "label": [
+     "12px",
+     1.3,
+     400,
+     "0.08em"
+    ]
+   },
+   "layout": {
+    "align": "left",
+    "radius": "radius-none",
+    "control-radius": "radius-none",
+    "separation": "panel",
+    "rule": "2px",
+    "rule-color": "accent",
+    "numbering": false,
+    "measure": "44ch"
+   },
+   "motion": {
+    "unit": "word",
+    "rise": "0em",
+    "after": "settle"
+   }
+  },
+  {
+   "id": "parchment-riso",
+   "name": "Parchment Riso",
+   "fonts": {
+    "display": "fell",
+    "body": "plexmono",
+    "label": "pixel"
+   },
+   "google": [
+    "IM+Fell+English:ital@0;1",
+    "IBM+Plex+Mono:wght@400;500;600",
+    "Special+Elite",
+    "Silkscreen",
+    "Syne+Tactile"
+   ],
+   "type": {
+    "display": [
+     "56px",
+     1.02,
+     400,
+     "0"
+    ],
+    "title": [
+     "30px",
+     1.12,
+     400,
+     "0"
+    ],
+    "body": [
+     "16px",
+     1.42,
+     400,
+     "0"
+    ],
+    "label": [
+     "12px",
+     1.3,
+     400,
+     "0.08em"
+    ]
+   },
+   "layout": {
+    "align": "left",
+    "radius": "radius-none",
+    "control-radius": "radius-none",
+    "separation": "panel",
+    "rule": "2px",
+    "rule-color": "accent",
+    "numbering": false,
+    "measure": "44ch"
+   },
+   "motion": {
+    "unit": "word",
+    "rise": "0em",
+    "after": "settle"
+   }
+  }
  ]
 }

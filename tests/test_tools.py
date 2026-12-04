@@ -69,5 +69,26 @@ C(notion_batch.value("multi_select", ["B"], {"multi_select": [{"name": "A"}]}) =
   "notion: '+' adds to a multi-select")
 C(notion_batch.pid("https://app.notion.com/p/421f7a0a73cb81e2bffae19bdffc3d54?pvs=204") == "421f7a0a-73cb-81e2-bffa-e19bdffc3d54", "notion: ids from URLs")
 
+# Via Voce: slide drafts anchored to quotes; the stage draws the same frame every time; clips become frames for the render
+deck, probs = notes.norm_deck({"slides": [
+    {"layout": "chapter-slate", "title": "Creativity", "at": "okay so this morning"},
+    {"layout": "split-aperture", "title": "Occasions", "at": "Whitehead calls the final", "media": {"src": "drive:X", "clip": "poly-q"}},
+    {"layout": "contra-vocal-deck", "at": "Deleuze would object", "until": "any other"},
+    {"layout": "split-aperture", "at": "never said in this walk"}]}, cap["data"])
+ws = cap["data"]["words"]; wi = next(i for i, w in enumerate(ws) if "Whitehead" in w["w"])
+C(len(deck) == 3 and deck[1]["startMs"] == int((ws[wi]["s"] - 0.25) * 1000), "deck: a quote anchors a slide to where it is spoken", [(d["layout"], d["startMs"]) for d in deck])
+C(deck[0]["endMs"] == deck[1]["startMs"] and deck[2]["endMs"] < cap["data"]["duration"] * 1000, "deck: a slide ends at the next one, or where its 'until' quote ends")
+C(deck[1]["media"]["clip"] == "none" and any("not heard" in p for p in probs), "deck: unknown clips and unheard quotes are reported", probs)
+w = tempfile.mkdtemp(); D = dict(cap["data"], deck=deck + [{"id": "v", "startMs": 50000, "endMs": 60000, "layout": "full-stage-media",
+     "media": {"src": "drive:CLIP", "type": "video", "name": "clip.mp4"}}]); json.dump(D, open(f"{w}/data.json", "w"))
+os.makedirs(f"{w}/media")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2", "-pix_fmt", "yuv420p", f"{w}/media/CLIP.mp4"], check=True)
+mm = vc.stage_media(w, {"preset": "Via Voce"}, D, None)
+C(mm.get("drive:CLIP", {}).get("kind") == "frames" and mm["drive:CLIP"]["n"] == 60 and "drive:X" not in mm, "stage: a clip becomes 60 frames; a missing picture is left to its placeholder", mm)
+json.dump({"preset": "Via Voce", "vvIdiom": "game"}, open(f"{w}/p.json", "w"))
+a1 = vc.frames(w, f"{w}/p.json", [1.5, 12.0, 52.0], f"{w}/a"); a2 = vc.frames(w, f"{w}/p.json", [1.5, 12.0, 52.0], f"{w}/b")
+same = [open(x, "rb").read() == open(y, "rb").read() for x, y in zip(a1, a2)]
+C(all(same), "stage: re-rendering draws identical frames (seeded geometry, grain and clip frames)", same)
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)

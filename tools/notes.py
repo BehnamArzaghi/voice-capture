@@ -16,6 +16,8 @@
   notes.py render WORK/ID EDITS.json               render the requested video (+ .srt) with the studio's look
   notes.py clean WORK/ID AUDIO                    noise-reduced listening copies (light, full) for a recording already transcribed
   notes.py thumb WORK/ID EDITS.json [--glossary glossary.json]   the studio's thumbnail as a PNG (3840 x 2160 for 16:9)
+  notes.py deck WORK/ID DRAFT.json                 Via Voce: store Claude's slide draft (anchored to quotes) in the captions (same rev)
+  notes.py media WORK/ID EDITS.json               Via Voce: which Drive images/clips the render needs; joins downloaded byte parts
   notes.py set WORK/ID key=value ...               set captions fields before upload (listen=<Drive id of the listening copy>)
   notes.py ref FILE                                file reference for the Drive connector's create_file (no bytes through chat)
 
@@ -29,7 +31,9 @@ Drive layout (inside "Voice Notes Inbox"):
   Listening copies/ID.m4a     small copy that Notion's audio player fetches (folder shared by link)
   Listening copies/ID.light.m4a, ID.full.m4a   noise-reduced copies; description {snr, rec, level}; the studio's Sound switch plays them
                               (over 3 MB they go up as byte parts ID.full.m4a.p1of3 ..., which the studio joins)
-  Studio/ID.edits.json        written by the app: {base, params, fixes, render, glossary, thumb}
+  Studio/ID.edits.json        written by the app: {base, params, fixes, render, glossary, thumb, deckReq}
+  Studio/media/               pictures and clips placed on Via Voce slides (clips over 9 MB also as NAME.p1ofN byte parts)
+  Via Voce assets/            a library of public-domain images and clips for slides (optional)
   Studio/ID.thumbnail.png     the studio's thumbnail, when saved to Drive from the Thumbnail tab
 """
 import argparse, difflib, hashlib, json, os, re, shutil, subprocess, sys, time
@@ -244,12 +248,131 @@ def render_audio(d, params, cap):
     return dest, level
 
 
+VV_REG = os.path.join(HERE, "..", "design", "viavoce.json")
+WORD_RE = re.compile(r"[^\w']+", re.U)
+
+
+def _toks(s):
+    return [t for t in WORD_RE.sub(" ", str(s or "").lower()).split() if t]
+
+
+def _anchor(words, quote, after=0):
+    """Index of the first word of QUOTE (its first few words) in the transcript, at or after word AFTER; None if absent."""
+    q = _toks(quote)[:6]
+    if not q:
+        return None
+    seq = [(i, _toks(w.get("w"))) for i, w in enumerate(words) if not w.get("fl")]
+    flat = [(i, t) for i, ts in seq for t in ts]
+    for n in range(len(q), 1, -1):  # the longest prefix of the quote that is heard
+        for k in range(len(flat) - n + 1):
+            if flat[k][0] >= after and [t for _, t in flat[k:k + n]] == q[:n]:
+                return flat[k][0]
+    return None
+
+
+def norm_deck(draft, data):
+    """Claude's draft -> the deck the stage reads. A slide may say where it starts as "at" (a quote of the words it starts on,
+    matched in the transcript), "start" (seconds) or "startMs". Ends default to the next slide. Layout and clip names are checked
+    against design/viavoce.json."""
+    reg = json.load(open(VV_REG)) if os.path.exists(VV_REG) else {"layouts": {}, "polyominoes": {}}
+    lays, clips = set(reg["layouts"]) - {"voice"}, set(reg["polyominoes"]) | {"none"}
+    words, dur = data["words"], data.get("duration") or 0
+    slides, after, problems = [], 0, []
+    for k, s in enumerate(draft.get("slides", draft) if isinstance(draft, dict) else draft):
+        s = dict(s)
+        if s.get("startMs") is None:
+            if s.get("at"):
+                i = _anchor(words, s["at"], after)
+                if i is None:
+                    problems.append(f"slide {k + 1}: quote not heard: {s['at'][:40]!r}"); continue
+                s["startMs"] = int(max(0, words[i]["s"] - 0.25) * 1000); after = i
+            else:
+                s["startMs"] = int(float(s.get("start") or 0) * 1000)
+        if s.get("endMs") is None and s.get("until"):
+            i = _anchor(words, s["until"], after)
+            if i is not None:
+                j = i + len(_toks(s["until"])) - 1
+                s["endMs"] = int(min(dur, words[min(j, len(words) - 1)]["e"] + 0.3) * 1000)
+        if s.get("layout") not in lays:
+            problems.append(f"slide {k + 1}: layout {s.get('layout')!r} -> split-aperture"); s["layout"] = "split-aperture"
+        for key in ("media", "speaker"):
+            m = s.get(key)
+            if isinstance(m, dict) and m.get("clip") and m["clip"] not in clips:
+                problems.append(f"slide {k + 1}: clip {m['clip']!r} -> none"); m["clip"] = "none"
+        for x in ("at", "until", "start"):
+            s.pop(x, None)
+        s.setdefault("id", f"s{k + 1:02d}")
+        slides.append(s)
+    slides.sort(key=lambda s: s["startMs"])
+    for k, s in enumerate(slides):
+        nxt = slides[k + 1]["startMs"] if k + 1 < len(slides) else int(dur * 1000)
+        if not s.get("endMs") or s["endMs"] > nxt or s["endMs"] <= s["startMs"]:
+            s["endMs"] = nxt
+    return [s for s in slides if s["endMs"] > s["startMs"]], problems
+
+
+def cmd_deck(a):
+    """Store a Via Voce slide draft in the captions (data.deck, deckAt); the words and rev stay the same."""
+    d = a.dir
+    cap = json.load(open(f"{d}/captions.json"))
+    deck, problems = norm_deck(json.load(open(a.draft)), cap["data"])
+    cap["data"]["deck"] = deck
+    meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
+    meta["deckAt"] = int(time.time() * 1000)
+    write_captions(d, meta, cap["data"])
+    if os.path.exists(f"{d}/data.json"):
+        D = json.load(open(f"{d}/data.json")); D["deck"] = deck; json.dump(D, open(f"{d}/data.json", "w"), separators=(",", ":"))
+    for p in problems:
+        print("note:", p)
+    print(json.dumps({"slides": len(deck), "layouts": sorted({s["layout"] for s in deck}), "captions_ref": ref(f"{d}/captions.json"),
+                      "next": "upload captions.json to Captions (same name), then publish"}, indent=1))
+
+
+def deck_in_force(params, data):
+    if not (params.get("stage") or str(params.get("preset", "")).startswith("Via Voce")) or not params.get("deckOn", 1):
+        return []
+    return params["deck"] if isinstance(params.get("deck"), list) else data.get("deck") or []
+
+
+def cmd_media(a):
+    """List the Drive media a Via Voce render needs (into WORK/ID/media), and join any byte parts downloaded for large clips."""
+    d = a.dir
+    E = json.load(open(a.edits))
+    params = (E.get("render") or {}).get("params") or E.get("params") or {}
+    data = json.load(open(f"{d}/captions.json"))["data"]
+    mdir = f"{d}/media"; os.makedirs(mdir, exist_ok=True)
+    have = os.listdir(mdir)
+    need, seen = [], set()
+    for s in deck_in_force(params, data):
+        for m in [s.get("media"), s.get("speaker")] + list(s.get("peripheral") or []):
+            if not isinstance(m, dict) or not str(m.get("src", "")).startswith("drive:") or m["src"] in seen:
+                continue
+            seen.add(m["src"]); fid = m["src"][6:]; name = m.get("name") or fid
+            ext = os.path.splitext(name)[1] or (".mp4" if str(m.get("type", "")).startswith("video") else ".jpg")
+            if any(f.split(".")[0] == fid for f in have if not re.search(r"\.p\d+of\d+$", f)):
+                continue
+            parts = sorted((f for f in have if re.fullmatch(re.escape(name) + r"\.p(\d+)of(\d+)", f)), key=lambda f: int(re.search(r"\.p(\d+)of", f).group(1)))
+            n = int(m.get("parts") or 0)
+            if n and len(parts) == n:
+                with open(f"{mdir}/{fid}{ext}", "wb") as o:
+                    for f in parts:
+                        o.write(open(f"{mdir}/{f}", "rb").read())
+                print(f"joined {n} parts -> media/{fid}{ext}"); continue
+            need.append({"id": fid, "name": name, "save_as": f"{mdir}/{fid}{ext}"} if not n else
+                        {"parts_named": [f"{name}.p{k}of{n}" for k in range(1, n + 1)], "folder": "Studio/media", "save_in": mdir, "then": "run notes.py media again"})
+    print(json.dumps({"media_dir": mdir, "download": need, "ready": not need}, indent=1))
+
+
 def cmd_render(a):
     d = a.dir
     E = json.load(open(a.edits))
     req = E.get("render") or {}
     params = req.get("params") or E.get("params") or {}
     json.dump(params, open(f"{d}/params.json", "w"))
+    if os.path.exists(f"{d}/data.json"):  # the work copy follows the captions' Via Voce draft
+        cap0, D = json.load(open(f"{d}/captions.json")), json.load(open(f"{d}/data.json"))
+        if cap0["data"].get("deck") != D.get("deck"):
+            D["deck"] = cap0["data"].get("deck"); json.dump(D, open(f"{d}/data.json", "w"), separators=(",", ":"))
     audio, level = render_audio(d, params, json.load(open(f"{d}/captions.json")))
     sh(sys.executable, VC, "render", d, "--params", f"{d}/params.json", *(["--audio", audio] if audio else []))
     sh(sys.executable, VC, "srt", d)
@@ -580,6 +703,8 @@ def main():
     cl = sp.add_parser("clean"); cl.add_argument("dir"); cl.add_argument("audio")
     tb = sp.add_parser("thumb"); tb.add_argument("dir"); tb.add_argument("edits"); tb.add_argument("--glossary"); tb.add_argument("--out")
     rs = sp.add_parser("restore"); rs.add_argument("audio"); rs.add_argument("captions")
+    dk = sp.add_parser("deck"); dk.add_argument("dir"); dk.add_argument("draft")
+    md = sp.add_parser("media"); md.add_argument("dir"); md.add_argument("edits")
     st = sp.add_parser("set"); st.add_argument("dir"); st.add_argument("pairs", nargs="+")
     rt = sp.add_parser("retime"); rt.add_argument("audio"); rt.add_argument("captions")
     gl = sp.add_parser("glossary"); gl.add_argument("rows"); gl.add_argument("-o", "--out", default=os.path.join(WORK, "glossary.json"))
@@ -606,6 +731,10 @@ def main():
         cmd_restore(a)
     elif a.cmd == "set":
         cmd_set(a)
+    elif a.cmd == "deck":
+        cmd_deck(a)
+    elif a.cmd == "media":
+        cmd_media(a)
     elif a.cmd == "retime":
         cmd_retime(a)
     elif a.cmd == "glossary":

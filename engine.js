@@ -10,6 +10,12 @@
     "Inter": { w: [100, 900], gf: "Inter:opsz,wght@14..32,100..900", file: "Inter[opsz,wght].ttf", label: "Neutral sans" },
     "DM Sans": { w: [100, 1000], gf: "DM+Sans:opsz,wght@9..40,100..1000", file: "DMSans[opsz,wght].ttf", label: "Geometric sans" },
     "Bricolage Grotesque": { w: [200, 800], gf: "Bricolage+Grotesque:opsz,wght@12..96,200..800", file: "BricolageGrotesque[opsz,wdth,wght].ttf", label: "Expressive sans" },
+    // Via Voce voices (static families: weights outside the list are clamped, never synthesized)
+    "IM Fell English": { w: [400, 400], gf: "IM+Fell+English:ital@0;1", file: "IMFeENrm28P.ttf", label: "Broadside serif", italic: true },
+    "IBM Plex Mono": { w: [400, 600], gf: "IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400", file: "IBMPlexMono-Regular.ttf", label: "Technical mono", italic: true },
+    "Special Elite": { w: [400, 400], gf: "Special+Elite", file: "SpecialElite-Regular.ttf", label: "Inked typewriter" },
+    "Silkscreen": { w: [400, 700], gf: "Silkscreen:wght@400;700", file: "Silkscreen-Regular.ttf", label: "1-bit pixel stamp" },
+    "Syne Tactile": { w: [400, 400], gf: "Syne+Tactile", file: "SyneTactile-Regular.ttf", label: "Calligraphic marginalia" },
   };
   const PALETTES = {
     Blush: { bg: "#F4D8CD", ink: "#2B1712", neutral: "#A1857C", accent: "#D9381E" },
@@ -33,6 +39,11 @@
     fillers: "hide", edits: {}, thEdits: {}, thOff: [],
     denoise: "auto",  // the recording's sound: "auto" (the recommended level), "off", "light" or "full" (noise-reduced copies)
     cards: 0,  // 1 = a small card with a glossary term's definition at its first appearance (verified terms)
+    marks: {},  // per word: "strike" | "accent" | "tag" (also typed inline: ~~just~~, ^myth^, [DIG HERE])
+    // Via Voce stage (viavoce.js): 1 = slides, images, video, tetris and a caption plate around the captions
+    stage: 0, vvTheme: "nocturnal-heresy", vvIdiom: "studio", vvVoice: "body", upcoming: "hidden", history: 1, grain: 0.14,
+    decayFloor: 4.5, hairlines: 1, deck: null, deckOn: 1, vvSeed: "",
+    anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
   };
   const PRESETS = {
     Typewriter: {},
@@ -53,6 +64,8 @@
     const out = Object.assign(base, p);
     out.edits = Object.assign({}, p.edits || {}); out.thEdits = Object.assign({}, p.thEdits || {});
     out.thOff = Array.isArray(p.thOff) ? p.thOff.slice() : [];
+    out.marks = Object.assign({}, p.marks || {});
+    if (Array.isArray(p.deck)) out.deck = JSON.parse(JSON.stringify(p.deck));
     return out;
   }
   // ---------- color
@@ -164,7 +177,7 @@
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"];
     const S = P.size * (Math.min(W, H) / 1080);
     const F = FONTS[P.font] || FONTS.Inter, [wmin, wmax] = F.w;
-    const pal = PALETTES[P.palette] || PALETTES.Blush;
+    const pal = P.palObj || PALETTES[P.palette] || PALETTES.Blush;
     // themes: the recording's list (glossary order) plus any theme a studio edit names that the list lacks
     const themes = (data.themes || []).slice(), tcolors = (data.themeColors || []).slice();
     Object.values(P.thEdits || {}).forEach((v) => { if (typeof v === "string" && v && !themes.includes(v)) { themes.push(v); tcolors.push(null); } });
@@ -179,6 +192,7 @@
     // safe box: YouTube Shorts UI keeps clear of right rail and bottom band on 9:16
     const box = vertical ? { x0: 60, x1: 888, y0: 288, y1: 1248 } : { x0: W * (1 - P.width) / 2, x1: W * (1 + P.width) / 2, y0: H * 0.08, y1: H * 0.9 };
     if (vertical) { const cx = (box.x0 + box.x1) / 2, hw = ((box.x1 - box.x0) / 2) * clamp(P.width / 0.76, 0.6, 1); box.x0 = cx - hw; box.x1 = cx + hw; }
+    if (P.region) Object.assign(box, P.region);  // a stage hands the captions its own box (a caption plate)
     const maxW = box.x1 - box.x0;
     const placement = P.placement;
     const align = placement === "editorial" || placement === "ticker" ? "left" : placement === "page" ? P.align : P.align;
@@ -195,15 +209,20 @@
     let lastE = 0;
     data.words.forEach((d, i) => {
       if (d.fl && hideF) return;
-      const src = hideF && d.wh != null ? d.wh : d.w;
-      const text = displayText(src, P); if (!text) return;
+      let src = hideF && d.wh != null ? d.wh : d.w;
+      const mk = markOf(src); let mark = P.marks[i] || mk.mark; src = mk.text;
+      if (mark === "none") mark = null;
+      const text = displayText(mark === "tag" ? src.toUpperCase() : src, P); if (!text) return;
       const raw = src.trim(), off = P.punct ? 0 : raw.length - raw.replace(/^[^\p{L}\p{N}']+/u, "").length;
       const ed = P.edits[i];
       // pauses count a hidden filler as speech (phrasing matches the shown version); sentence breaks use the visible gap
       const vgap = Math.max(0, d.s - lastE); lastE = d.e;
       const w = { i, text, raw, s: d.s, e: d.e, gap: d.gap || 0, vgap, fn: (!!d.fn || !!d.fl) && ed !== "emph" && ed !== "normal", th: d.th, fl: !!d.fl,
         emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= thr), quiet: ed === "quiet",
-        pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p };
+        pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p, mark };
+      // a marked word may speak in another voice: accent = the italic of P.accentFont, tag = P.tagFont
+      if (mark === "accent") { w.fam = P.accentFont || P.font; w.style = (FONTS[w.fam] || {}).italic !== false ? "italic " : ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      else if (mark === "tag") { w.fam = P.tagFont || P.font; w.style = ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
       const te = themeIndex((P.thEdits || {})[i], themes);
       if (te !== undefined) { w.th = te; if (te != null) w.fn = false; }
       let color = pal.ink;
@@ -211,6 +230,7 @@
       if (w.th != null && P.semantic > 0) color = mix(pal.ink, tcol[w.th % tcol.length], P.semantic);
       else if (w.emph && P.semantic <= 0) color = mix(pal.ink, pal.accent, 0.75);
       if (w.fn || w.quiet) color = mix(color, neutral, P.recede || (w.quiet ? 0.8 : 0));
+      if (mark === "accent") { color = P.accentColor || pal.accent; w.fn = false; }
       w.color = color;
       const em = S, sp = P.stretch * Math.max(0, clamp(w.stretch, -1, 2.5)) * 0.045 * em;
       const chars = [...text];
@@ -223,8 +243,8 @@
         while (sIdx + 1 < sy.length && sy[sIdx + 1] <= kk) sIdx++;
         const onset = d.s + (lo.length ? lo[kk] / 1000 : 0);
         const sOn = d.s + (lo.length ? lo[clamp(sy[sIdx], 0, lo.length - 1)] / 1000 : 0);
-        const wt = wOf(a, w), sc = sOf(a, w), size = em * sc;
-        const cw = measure(c, P.font, wt, size);
+        const wt = w.fixW || wOf(a, w), sc = w.fixW ? 1 : sOf(a, w), size = em * sc;
+        const cw = measure(c, w.fam || P.font, (w.style || "") + wt, size);
         const ch = { c, x, cw, a, wt, size, onset, sOn, cls: lc[kk] || "V", pit: lp.length && lp[kk] ? (lp[kk] - 128) / 8 : null };
         x += cw + sp;
         return ch;
@@ -234,7 +254,7 @@
       w.width = Math.max(0, x - sp);
       words.push(w);
     });
-    const space = measure(" ", P.font, P.weight, S);
+    const space = measure(" ", P.font, (FONTS[P.font] || F).w[1] < P.weight ? (FONTS[P.font] || F).w[1] : P.weight, S);
     // ---- lines
     const lines = [];
     const newLine = (w, para) => { const L = { words: [w], width: w.width, para: !!para }; lines.push(L); return L; };
@@ -320,6 +340,7 @@
         let top;
         if (placement === "ticker") top = vertical ? box.y1 - pitchLH : H * 0.74;
         else if (placement === "editorial") top = vertical ? box.y0 + (box.y1 - box.y0) * 0.18 : H * clamp(P.position - 0.14, 0.1, 0.6);
+        else if (P.region) top = P.anchor === "bottom" ? box.y1 - n * pitchLH : (box.y0 + box.y1) / 2 - (n * pitchLH) / 2;
         else top = (vertical ? box.y0 + (box.y1 - box.y0) * P.position : H * P.position) - (n * pitchLH) / 2;
         ph.lines.forEach((L, li) => placeLine(L, top + (li + 0.75) * pitchLH, ph.ref));
         ph.top = top; ph.bottom = top + n * pitchLH;
@@ -350,7 +371,18 @@
         c.s = s; c.e = s + clamp(1.8 + c.def.split(/\s+/).length * 0.33, 4, 8); free = c.e; cards.push(c);
       }
     }
-    return { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards };
+    const scene = { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards };
+    // Via Voce: the stage builds its own caption scenes (one per caption plate) around this one
+    if (+P.stage && root.VV && !P.region) scene.vv = root.VV.build(scene, data, P, measure);
+    return scene;
+  }
+  /* inline marks typed into a word: ~~just~~ strikes it, ^myth^ sets it in the accent italic, [DIG HERE] stamps it as a tag */
+  function markOf(src) {
+    const s = String(src || ""), lead = (s.match(/^\s*/) || [""])[0], t = s.trim();
+    let m = t.match(/^~~(.+?)~~(\W*)$/u); if (m) return { text: lead + m[1] + m[2], mark: "strike" };
+    m = t.match(/^\^(.+?)\^(\W*)$/u); if (m) return { text: lead + m[1] + m[2], mark: "accent" };
+    m = t.match(/^\[(.+?)\](\W*)$/u); if (m) return { text: lead + m[1] + m[2], mark: "tag" };
+    return { text: s, mark: null };
   }
 
   // ---------- drawing
@@ -407,26 +439,35 @@
     if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= P.recede * 90;
     return Math.round(clamp(x, wmin, wmax) / 10) * 10;
   }
-  function drawWord(ctx, w, t, scene, y0, fade, boxes) {
+  function drawWord(ctx, w, t, scene, y0, fade, boxes, over) {
     const P = scene.P, S = scene.S;
     const cx = w.x + w.width / 2, cy = y0 + w.base - S * 0.3;
     let drew = false;
+    // over: a stage's say on this word right now ({color, hide}); scene.fx draws behind it (pill) and returns that say
+    const fx = over || (scene.fx ? scene.fx(ctx, w, t, y0, fade) : null);
+    if (fx && fx.hide) return;
+    const color = (fx && fx.color) || w.color;
     ctx.save();
     if (w.rot) { ctx.translate(cx, cy); ctx.rotate((-w.rot * Math.PI) / 180); ctx.translate(-cx, -cy); }
-    ctx.fillStyle = w.color; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     let lastFont = "";
+    const fam = w.fam || P.font, sty = w.style || "";
     for (const c of w.chars) {
       const st = charState(c, w, t, scene); if (!st) continue;
-      const wt = weightFor(st.a, w, scene);
-      const size = S * (1 + P.sizeAmt * (st.a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? P.recede * 0.06 : 0)) * st.sc;
-      const f = `${wt} ${size.toFixed(1)}px "${P.font}"`; if (f !== lastFont) { ctx.font = f; lastFont = f; }
+      const wt = w.fixW || weightFor(st.a, w, scene);
+      const size = w.fixW ? S * st.sc : S * (1 + P.sizeAmt * (st.a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? P.recede * 0.06 : 0)) * st.sc;
+      const f = `${sty}${wt} ${size.toFixed(1)}px "${fam}"`; if (f !== lastFont) { ctx.font = f; lastFont = f; }
       ctx.globalAlpha = st.alpha * fade;
       if (st.blur > 0.4 && typeof ctx.filter === "string") ctx.filter = `blur(${st.blur.toFixed(1)}px)`; else if (ctx.filter && ctx.filter !== "none") ctx.filter = "none";
-      if (P.glow > 0) ctx.fillStyle = st.heat > 0.01 ? mix(w.color, scene.pal.accent, st.heat) : w.color;
+      if (P.glow > 0) ctx.fillStyle = st.heat > 0.01 ? mix(color, scene.pal.accent, st.heat) : color;
       const px = w.x + c.x + c.cw / 2 + st.dx, py = y0 + w.base + c.dy + st.dy;
       if (Math.abs(st.rot) > 0.05) { ctx.save(); ctx.translate(px, py); ctx.rotate((st.rot * Math.PI) / 180); ctx.fillText(c.c, 0, 0); ctx.restore(); }
       else ctx.fillText(c.c, px, py);
       drew = true;
+    }
+    if (drew && w.mark === "strike") {  // a crisp rule through the word's x-height, in the stage's strike colour (else the accent)
+      ctx.globalAlpha = fade; ctx.fillStyle = scene.strike || scene.pal.accent;
+      const th = Math.max(2, S * 0.07); ctx.fillRect(w.x - S * 0.06, y0 + w.base - S * 0.3 - th / 2, w.width + S * 0.12, th);
     }
     ctx.restore();
     if (drew && boxes) boxes.push({ i: w.i, x: w.x, y: y0 + w.base - S * 0.85, w: w.width, h: S * 1.15 });
@@ -475,6 +516,7 @@
     ctx.restore();
   }
   function draw(ctx, scene, t) {
+    if (scene.vv && root.VV) return root.VV.draw(ctx, scene, t);
     const { W, H, P, pal, S } = scene, boxes = [];
     { const o = scene.onsets; let lo = 0, hi = o.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (o[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; } scene.cur = k; }
     ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
@@ -753,6 +795,6 @@ up out off down quite rather sometimes always never often because while though a
     return boxes;
   }
   const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, params, buildScene, draw, themeColors, themePalette, themeIndex, mix, contrast, clamp,
-    buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS };
+    buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

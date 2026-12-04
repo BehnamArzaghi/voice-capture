@@ -176,6 +176,15 @@
   .words span.insel { background:var(--hi); }
   .sheet { max-height:84vh; overflow:auto; }
   .seg button.rec::after { content:""; display:inline-block; width:6px; height:6px; border-radius:3px; background:currentColor; margin-left:7px; vertical-align:2px; opacity:.55; }
+  .slides { display:flex; flex-direction:column; gap:6px; }
+  .slide { display:grid; grid-template-columns:96px 1fr; grid-template-rows:auto auto; column-gap:10px; text-align:left; padding:10px 12px; border:1px solid var(--line); border-radius:var(--r-card); background:var(--card); color:var(--ink); cursor:pointer; font:400 13px var(--f-ui); }
+  .slide .tc { grid-row:1 / span 2; font:500 13px var(--f-ui); color:var(--ink2); font-variant-numeric:tabular-nums; align-self:center; }
+  .slide b { font:600 13px var(--f-ui); }
+  .slide .lb { color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .slide.cur { border-color:var(--field); }
+  .slide.sel { outline:2px solid var(--ink); outline-offset:1px; }
+  .assets { display:flex; flex-wrap:wrap; gap:8px; }
+  .mname { flex:1; align-self:center; font:500 14px var(--f-ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sheet.on ~ .toast { bottom:auto; top:calc(14px + env(safe-area-inset-top)); }  /* keep messages clear of an open sheet */
   /* Thumbnail tab: the stage shows the still image; the transport gives way to a size line; the footer saves the image */
   .thumbinfo { display:none; font:500 12px/1.4 var(--f-ui); color:var(--ink2); text-align:center; padding:10px 0 0; }
@@ -237,7 +246,7 @@
  </div>
  <div class="right" id="right">
   <nav class="tabs" id="tabs">
-    <button data-t="look" class="on">Look</button><button data-t="voice">Voice</button><button data-t="motion">Motion</button><button data-t="words">Words</button><button data-t="thumb">Thumbnail</button>
+    <button data-t="look" class="on">Look</button><button data-t="voice">Voice</button><button data-t="motion">Motion</button><button data-t="words">Words</button><button data-t="thumb">Thumbnail</button><button data-t="stage">Stage</button>
   </nav>
   <section class="panel on" id="p-look">
     <h2>Looks</h2><div class="presets" id="presets"></div>
@@ -289,6 +298,22 @@
     <h2>Words</h2><p class="muted" style="margin:-2px 0 8px">Tap a word here or on the image to change its emphasis or theme. Underlined words are heard in the recording.</p>
     <div class="words twords" id="tWords"></div>
   </section>
+  <section class="panel" id="p-stage">
+    <h2>Via Voce stage</h2><p class="muted" style="margin:-2px 0 8px">Slides, pictures and clips around the captions, on a hard-edged caption plate. The video renders exactly what plays here.</p>
+    <div class="seg" id="stageOn"></div>
+    <div id="stageOpts">
+      <h2>Ground</h2><div class="seg" id="vvTheme"></div>
+      <h2>Idiom</h2><p class="muted" style="margin:-2px 0 8px">Studio: calm, orthogonal, the spoken word underlined. Game: tilted plates, stepped tetris, the spoken word on a pill, earlier lines fading.</p><div class="seg" id="vvIdiom"></div>
+      <h2>Caption voice</h2><div class="seg" id="vvVoice"></div>
+      <h2>Upcoming words</h2><div class="seg" id="vvUpcoming"></div>
+      <h2>History</h2><div class="seg" id="vvHistory"></div>
+      <div id="vvSliders" style="margin-top:6px"></div>
+      <h2>Slides</h2><p class="muted" id="deckNote" style="margin:-2px 0 8px"></p>
+      <div class="slides" id="slides"></div>
+      <div class="row" style="margin-top:10px"><button class="chip" id="addSlide">+ Slide at playhead</button><button class="chip" id="askDraft">Ask Claude for a draft</button><button class="chip" id="useDraft"></button></div>
+      <p class="muted" style="margin-top:10px">Word marks: tap a word in Words to strike it, set it in the gold italic, or stamp it as a tag. Typed corrections work too: ~~just~~, ^myth^, [DIG HERE].</p>
+    </div>
+  </section>
  </div>
 </div>
 <button class="follow" id="follow" aria-label="Follow the playing word"><b id="followArrow">↓</b><span id="followText">Back to current word</span></button>
@@ -299,6 +324,8 @@
 <script src="config.js"></script>
 <script src="shared.js"></script>
 <script src="engine.js"></script>
+<script src="viavoce.tokens.js"></script>
+<script src="viavoce.js"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -311,11 +338,13 @@ $("gf").href = "https://fonts.googleapis.com/css2?" + Object.values(VC.FONTS).ma
 let P = VC.params(INITIAL), data = null, scene = null, plainScene = null, compare = false, boxes = [], dirty = true;
 let hist = [], fut = [], looks = [];
 // Drive state: base = caption data from Claude; fixes = word corrections (index -> text, "" removes); data = base with fixes applied
+let deckReq = null;  // a request for Claude to draft Via Voce slides from the transcript ({at})
 let base = null, CAP = null, rev = 1, fixes = {}, renderReq = null, studioId = null, editsId = null, looksId = null, ready = false;
 // thumbnail: TH = its text, look (the video's, or its own) and word edits; tscene = the still drawn on the stage while the tab is open
 let TH = null, tscene = null, tboxes = [], thumbOn = false, thumbFileId = null, hearUntil = 0;
 const PRESET_NOTES = { Typewriter: "Typed out as you speak; loud sounds land heavy.", Manuscript: "A page that fills like a notebook.",
-  Poster: "Big, bold, left-set — for statements.", Score: "Letters ride the melody of the voice.", Ticker: "One line at a time, low on screen.", Plain: "Quiet and maximally readable." };
+  Poster: "Big, bold, left-set — for statements.", Score: "Letters ride the melody of the voice.", Ticker: "One line at a time, low on screen.", Plain: "Quiet and maximally readable.",
+  "Via Voce": "Nocturnal stage: slides, apertures, tetris, a hard caption plate.", "Via Voce Riso": "Parchment stage, Riso overprint." };
 
 // ---------- state & history
 const snap = () => JSON.stringify({ P, TH });
@@ -325,8 +354,8 @@ function setP(patch, record = true) {
   if (record) pushHist();
   P = Object.assign({}, P, patch); syncUI(); rebuild();
 }
-const KEEP = ["edits", "thEdits", "thOff", "denoise"];  // per-recording settings: kept when the look changes, never saved in a look
-const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise });
+const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed"];  // per-recording settings: kept when the look changes, never saved in a look
+const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks });
 function applyPreset(name) { setP(Object.assign(VC.params({ preset: name }), kept())); }
 function diff() {
   const base = VC.params({ preset: P.preset }), out = { preset: P.preset };
@@ -342,6 +371,8 @@ function recipe() {
   if (Object.keys(P.thEdits || {}).length) d.thEdits = P.thEdits;
   if ((P.thOff || []).length) d.thOff = P.thOff;
   if (P.denoise && P.denoise !== "auto") d.denoise = P.denoise;
+  if (Array.isArray(P.deck)) d.deck = P.deck;  // the Via Voce slides, once edited here (else Claude's draft is used)
+  if (Object.keys(P.marks || {}).length) d.marks = P.marks;
   return d;
 }
 $("undo").onclick = () => { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); };
@@ -439,7 +470,7 @@ function syncUI() {
   if (data && P.fillers !== shownFillers) renderWords();
   const edited = Object.keys(diff()).length > 1;
   document.querySelectorAll("#presets .preset:not(.saved)").forEach((b) => { b.querySelector("b").textContent = b.dataset.p + (b.dataset.p === P.preset && edited ? " · edited" : ""); });
-  markLooks(); syncThumb();
+  markLooks(); syncThumb(); if (window.syncStage) syncStage();
   $("undo").disabled = !hist.length; $("redo").disabled = !fut.length;
 }
 
@@ -458,8 +489,9 @@ const whenBuilt = (f) => onBuilt.push(f);  // run after the next scene rebuild (
 function rebuild() {
   clearTimeout(rt);
   rt = setTimeout(async () => {
-    const fams = [P.font].concat(TH ? [VC.thumbParams(TH, P).P.font] : []);
-    try { await Promise.all(fams.flatMap((f) => [200, 400, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`)))); } catch (e) {}
+    const fams = [P.font].concat(TH ? [VC.thumbParams(TH, P).P.font] : [], +P.stage && window.VVTokens ? Object.values(VVTokens.fonts) : []);
+    try { await Promise.all(fams.flatMap((f) => [200, 400, 500, 600, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`)))
+      .concat(fams.filter((f) => (VC.FONTS[f] || {}).italic).map((f) => document.fonts.load(`italic 400 40px "${f}"`)))); } catch (e) {}
     if (!data) return;
     scene = VC.buildScene(data, P, measure); plainScene = null;
     if (TH) tscene = VC.buildThumb(data, TH, P, measure);
@@ -521,6 +553,7 @@ function frame() {
     let sc = scene;
     if (compare) { if (!plainScene) plainScene = VC.buildScene(data, { preset: "Plain", aspect: P.aspect }, measure); sc = plainScene; }
     const k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0);
+    if (sc.vv && window.VV) VV.media.tick(sc, au.currentTime, !au.paused);
     boxes = VC.draw(ctx, sc, au.currentTime); dirty = false;
   }
   if (au.duration) {
@@ -782,6 +815,10 @@ function selTerm(a, b, text) {  // the glossary term these words are, if any: ta
   return { t: g.term, th: k >= 0 ? k : null, st: g.status === "Accepted" ? "a" : "s", def: g.def, src: g.src, v: !!g.verified, url: g.url, occ: [] };
 }
 // The word sheet: tap a word (on the video or in Words). ‹ › widen the selection to a phrase; a glossary term opens selected whole.
+// word marks (P.marks: index -> strike | accent | tag | none); "auto" follows marks typed into the word (~~x~~, ^x^, [X])
+const MARKS = [["auto", "Auto"], ["strike", "Strike"], ["accent", "Accent"], ["tag", "Tag"], ["none", "None"]];
+function markOfSel(a, b) { const v = []; for (let q = a; q <= b; q++) if (!data.words[q].fl) v.push((P.marks || {})[q] || "auto"); return v.every((x) => x === v[0]) ? v[0] : ""; }
+function markLabel(a, b) { const m = markOfSel(a, b); return (MARKS.find(([v]) => v === m) || [0, "Mixed"])[1]; }
 function openWord(i, a, b) {
   if (a == null) {
     const T = termOf[i];
@@ -814,6 +851,9 @@ function openWord(i, a, b) {
     <div class="row" style="margin-top:8px"><button class="chip" id="fixDel">Remove word</button>${i in fixes ? `<button class="chip" id="fixUndo">Undo correction</button>` : ""}</div>` : ""}
     <details class="fold" id="foldEmph"${folds.emph ? " open" : ""}><summary>Emphasis<span class="val">${edLabel}</span></summary><div class="in">
       <div class="seg" id="edSeg">${EDS.map(([v, l]) => `<button data-v="${v}" class="${ed === v ? "on" : ""}">${l}</button>`).join("")}</div></div></details>
+    <details class="fold" id="foldMark"${folds.mark ? " open" : ""}><summary>Mark<span class="val">${markLabel(selA, selB)}</span></summary><div class="in">
+      <div class="seg" id="mkSeg">${MARKS.map(([v, l]) => `<button data-v="${v}" class="${markOfSel(selA, selB) === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <p class="muted" style="margin:6px 0 0">Strike draws a crisp rule through it; Accent sets it in the gold broadside italic; Tag stamps it in the pixel face on a cobalt chip (all looks; strongest on the Via Voce stage).</p></div></details>
     <details class="fold" id="foldTheme"${folds.theme ? " open" : ""}><summary>Theme<span class="val">${thLabel}</span></summary><div class="in">
       <div class="grow"><span class="muted" style="margin:0">Phrase</span><button class="chip" id="selL" ${prevW < 0 ? "disabled" : ""}>+ Word before</button><button class="chip" id="selR" ${nextW < 0 ? "disabled" : ""}>+ Next word</button></div>
       <div class="seg" id="scopeSeg">${[["here", "Here"], ["all", "Whole recording"], ["gloss", "+ Glossary"]].map(([v, l]) => `<button data-v="${v}" class="${scope === v ? "on" : ""}">${l}</button>`).join("")}</div>
@@ -822,7 +862,7 @@ function openWord(i, a, b) {
       <div class="fixrow" id="newThRow" style="display:none;margin-top:8px"><input class="name" id="newThIn" placeholder="New theme name" maxlength="40" autocomplete="off" enterkeyhint="done"><button class="chip" id="newThSave">Add</button></div></div></details>
     <div class="row" style="margin-top:16px"><button class="btn" id="jump" style="flex:1">Play from here</button><button class="btn" id="closeS">Done</button></div>`);
   markSel();
-  [["foldEmph", "emph"], ["foldTheme", "theme"]].forEach(([id, k]) => $(id).addEventListener("toggle", () => (folds[k] = $(id).open)));
+  [["foldEmph", "emph"], ["foldTheme", "theme"], ["foldMark", "mark"]].forEach(([id, k]) => $(id).addEventListener("toggle", () => (folds[k] = $(id).open)));
   const again = () => openWord(i, selA, selB), after = (f) => whenBuilt(() => { renderWords(); f(); });
   const go = (q) => { if (q < 0) return; if (follow && !au.paused) setFollow(false); openWord(q); selInView(); };  // step to a neighbouring word (a glossary term opens whole)
   $("wPrev").onclick = () => go(stepWord(selA, -1));
@@ -835,6 +875,11 @@ function openWord(i, a, b) {
     const e = Object.assign({}, P.edits);
     for (let q = selA; q <= selB; q++) { if (data.words[q].fl) continue; if (x.dataset.v === "auto") delete e[q]; else e[q] = x.dataset.v; }
     setP({ edits: e }); after(again);
+  }));
+  document.querySelectorAll("#mkSeg button").forEach((x) => (x.onclick = () => {
+    const mk = Object.assign({}, P.marks);
+    for (let q = selA; q <= selB; q++) { if (data.words[q].fl) continue; if (x.dataset.v === "auto") delete mk[q]; else mk[q] = x.dataset.v; }
+    setP({ marks: mk }); after(again);
   }));
   document.querySelectorAll("#scopeSeg button").forEach((x) => (x.onclick = () => { scope = x.dataset.v; again(); }));
   const setTheme = (name) => {  // name: a theme name, or "" for none
@@ -1201,8 +1246,8 @@ function saveEdits(now) {
 async function flush() {
   if (saving) { again = true; return; }
   saving = true;
-  const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, render: renderReq, glossary: GL, thumb: TH };
-  const summary = { base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, updatedAt: doc.updatedAt };
+  const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, render: renderReq, glossary: GL, thumb: TH, deckReq };
+  const summary = { base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, deckAt: deckReq && !(CAP && CAP.deckAt >= deckReq.at) ? deckReq.at : 0, updatedAt: doc.updatedAt };
   try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; state("Saved"); }
   catch (e) { state("Not saved"); toast(e instanceof D.AuthError ? "Google sign-in expired. Open the Library to sign in again; changes stay on this screen." : "Couldn't save to Drive: " + e.message, 5200); }
   saving = false;
@@ -1282,7 +1327,7 @@ async function boot() {
     if (lf.length) { looksId = lf[0].id; try { const L = await D.getJson(looksId); if (L && L.looks) { looks = L.looks; drawLooks(); } } catch (e) {} }
     let p = null;
     if (ef.length) {
-      editsId = ef[0].id; const E = await D.getJson(editsId); p = E.params || null; renderReq = E.render || null; GL = Array.isArray(E.glossary) ? E.glossary : [];
+      editsId = ef[0].id; const E = await D.getJson(editsId); p = E.params || null; renderReq = E.render || null; deckReq = E.deckReq || null; GL = Array.isArray(E.glossary) ? E.glossary : [];
       if (E.thumb && typeof E.thumb === "object") TH = Object.assign(TH, E.thumb);
       // Claude applies glossary requests in Notion before it refreshes glossary.json, so requests older than that copy are done
       if (GLOSS && GLOSS.updatedAt) GL = GL.filter((g) => !(g.at <= GLOSS.updatedAt));
@@ -1312,5 +1357,6 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
+<script src="studio-stage.js"></script>
 </body>
 </html>

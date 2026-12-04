@@ -100,6 +100,23 @@ window.VCDrive = (() => {
     if (!r.ok) throw new Error(await why(r, "Drive save"));
     return r.json();
   }
+  // upload a file of any size with Drive's resumable protocol (slide media from the studio); APP: appProperties
+  async function uploadFile(parent, name, blob, description, app) {
+    const type = blob.type || "application/octet-stream";
+    const r = await api("POST", `${UPLOAD}?uploadType=resumable&fields=id,name`, {
+      headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": type, "X-Upload-Content-Length": String(blob.size) },
+      body: JSON.stringify(JSON.parse(JSON.stringify({ name, parents: [parent], mimeType: type, description, appProperties: app }))) });
+    if (!r.ok) throw new Error(await why(r, "couldn't start upload"));
+    const loc = r.headers.get("Location"); if (!loc) throw new Error("no upload address returned");
+    const CH = 8 * 1024 * 1024; let off = 0;
+    while (true) {
+      const end = Math.min(off + CH, blob.size);
+      const q = await fetch(loc, { method: "PUT", headers: { "Content-Range": blob.size ? `bytes ${off}-${end - 1}/${blob.size}` : "bytes */0" }, body: blob.slice(off, end) });
+      if (q.status === 200 || q.status === 201) return q.json();
+      if (q.status !== 308) throw new Error(await why(q, "upload"));
+      const m = /bytes=0-(\d+)/.exec(q.headers.get("Range") || ""); off = m ? +m[1] + 1 : end;
+    }
+  }
   function multipart(meta, body) {
     const b = "vc" + Math.random().toString(36).slice(2);
     const clean = JSON.parse(JSON.stringify(meta));
@@ -107,5 +124,5 @@ window.VCDrive = (() => {
       body: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(clean)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--` };
   }
   const meta = (s) => { try { return s ? JSON.parse(s) : {}; } catch (e) { return {}; } };
-  return { S, CFG, AuthError, token, canRead, api, why, list, findFolder, ensureSub, inbox, getJson, getBlob, saveJson, saveBlob, meta, quote };
+  return { S, CFG, AuthError, token, canRead, api, why, list, findFolder, ensureSub, inbox, getJson, getBlob, saveJson, saveBlob, uploadFile, meta, quote };
 })();

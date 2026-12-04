@@ -54,6 +54,10 @@ Words of the title that are heard in the recording borrow the loudness and pitch
 
 Save image exports a PNG at twice the video frame (3840 × 2160 for 16:9). On a phone it opens the share sheet (Save Image, Save to Files); on a computer it downloads. Save to Drive writes `Studio/<audio id>.thumbnail.png`. The text, look and word edits are saved in the recording's `edits.json` (`thumb`), and `tools/notes.py thumb WORK/ID EDITS.json` draws the same image in the pipeline.
 
+## Via Voce stage
+
+The looks "Via Voce" (dark) and "Via Voce Riso" (parchment) turn the captions into a stage: slides, pictures and clips in five layouts (split aperture, full stage, contra-vocal deck, speaker + deck, chapter slate), seeded tetris shards, celestial hairlines, fresco grain and a hard-edged two-line caption plate. The Stage tab sets the ground (Nocturnal or Parchment), the idiom (Studio or Game), the caption voice and the slides. Claude drafts slides from the transcript on request ("Ask Claude for a draft"); editing any slide makes the deck the recording's own. Pictures and clips come from this device (saved to Studio/media) or from a Drive folder named "Via Voce assets". The video renders what the studio plays, frame for frame.
+
 ## Themes and the glossary
 Theme colors come from Notion: the Glossary database's Theme options (the same ten as Substack Articles) keep their Notion color in every recording, adjusted for contrast on each palette. When Claude processes a note it tags the glossary's terms in the transcript (`notes.py tag`), and suggests themes for the note's Notion row when a theme is heard at least 4 times, or 3 times across 2 different terms.
 

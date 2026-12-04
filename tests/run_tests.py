@@ -2,7 +2,7 @@
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
   python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
-  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles)
+  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
 """
@@ -471,7 +471,90 @@ async def t_styles(p, base):
             C(not errs, f"styles: no page errors in the studio, {sid} {name}", errs); await b.close()
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles}
+async def t_stage(p, base):
+    """Via Voce: the stage look, slides from Claude's draft and from the studio, media, word marks, a draft request."""
+    import subprocess as sp
+    d = tempfile.mkdtemp()
+    img, vid = os.path.join(d, "plate.jpg"), os.path.join(d, "clip.mp4")
+    sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=size=960x640", "-frames:v", "1", img], check=True)
+    sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=3", "-pix_fmt", "yuv420p", vid], check=True)
+    H.EXTRA = {"VVIMG": (img, "image/jpeg"), "VVVID": (vid, "video/mp4")}
+    H.ASSETS = [{"id": "VVIMG", "name": "Bauer forest.jpg", "mimeType": "image/jpeg", "size": "90000"}, {"id": "VVVID", "name": "orbit.mp4", "mimeType": "video/mp4", "size": "400000"}]
+    cap = json.load(open(H.CAPS)); words = cap["data"]["words"]
+    # Claude's draft lives in the captions; the studio shows it until the deck is edited
+    cap["data"]["deck"] = [
+        {"id": "s01", "startMs": 0, "endMs": 6000, "layout": "chapter-slate", "part": "PART 01", "title": "Creativity comes first", "media": {"src": "drive:VVIMG", "type": "image", "name": "Bauer forest.jpg"}},
+        {"id": "s02", "startMs": 6000, "endMs": 16000, "layout": "split-aperture", "kicker": "TALK 04 // LEGIBILITY", "title": "To literalize is to forget the game.",
+         "body": "Depth is lost when every category demands obedience.", "note": "[PLEGAN -> PLAY / PLIGHT]", "media": {"src": "drive:VVIMG", "type": "image", "clip": "poly-z", "name": "Bauer forest.jpg"}},
+        {"id": "s03", "startMs": 16000, "endMs": 24000, "layout": "full-stage-media", "media": {"src": "drive:VVVID", "type": "video", "name": "orbit.mp4", "loop": True}},
+        {"id": "s04", "startMs": 24000, "endMs": 32000, "layout": "contra-vocal-deck", "cards": [{"text": "Enter The Cyclence, Exit The sentence.", "voice": "display", "tone": "cream"},
+         {"text": "talk to your toaster", "voice": "label", "tone": "cobalt"}, {"text": "dig here!", "voice": "pixel", "tone": "vermilion"}]}]
+    capf = os.path.join(d, "caps.json"); json.dump(cap, open(capf, "w"))
+    ed = os.path.join(d, "edits.json"); json.dump({"v": 1, "base": 1, "params": {"preset": "Via Voce"}}, open(ed, "w"))
+    old = (H.CAPS, H.EDITS); H.CAPS, H.EDITS = capf, ed
+    try:
+        for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+            b, pg, errs = await open_studio(p, base, w, h, mob)
+            info = await pg.evaluate("(() => { const s = window.__studio.scene; return { vv: !!s.vv, slides: s.vv ? s.vv.slides.length : 0, subs: s.vv ? Object.keys(s.vv.subs).length : 0 }; })()")
+            C(info["vv"] and info["slides"] == 4, f"stage: Via Voce look builds a stage with Claude's 4 draft slides ({name})", info)
+            for t, tag in ((2.5, "slate"), (9.0, "split"), (19.0, "full"), (27.0, "deck"), (40.0, "voice")):
+                await pg.evaluate(f"document.getElementById('au').currentTime = {t}")
+                await pg.wait_for_timeout(700)
+                await pg.screenshot(path=f"{H.OUT}/stage_{tag}_{name}.png")
+            got = await pg.evaluate("(() => Object.keys(VV.media.els))()")
+            C("drive:VVIMG" in got and "drive:VVVID" in got, f"stage: slide media load from Drive ({name})", got)
+            # the Stage tab: the draft is listed; adding a slide makes the deck the recording's own
+            await pg.click("#tabs [data-t=stage]"); await pg.wait_for_timeout(200)
+            n = await pg.evaluate("document.querySelectorAll('#slides .slide').length")
+            C(n == 4, f"stage: the tab lists the draft's slides ({name})", n)
+            await pg.evaluate("document.getElementById('au').currentTime = 50"); await pg.click("#addSlide"); await pg.wait_for_timeout(500)
+            deck = await pg.evaluate("window.__studio.P.deck && window.__studio.P.deck.map((s) => [s.layout, s.startMs])")
+            C(deck and len(deck) == 5 and deck[-1][1] == 50000, f"stage: + Slide at playhead adds the fifth slide at 0:50 ({name})", deck)
+            await pg.screenshot(path=f"{H.OUT}/stage_sheet_{name}.png")
+            # choose media from the assets folder for the new slide
+            await pg.click("#sheetBody [data-pick=media]"); await pg.wait_for_selector("#mList [data-k]", timeout=5000)
+            await pg.click("#mList [data-k='0']"); await pg.wait_for_timeout(500)
+            m = await pg.evaluate("window.__studio.P.deck[4].media")
+            C(m and m["src"] == "drive:VVIMG", f"stage: media picked from Via Voce assets ({name})", m)
+            await pg.click("#slLay [data-v=contra-vocal-deck]"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("window.__studio.P.deck[4].layout") == "contra-vocal-deck", f"stage: layout changes ({name})")
+            await pg.click("#slDone")
+            # idiom, ground and the draft request
+            await pg.click("#vvIdiom [data-v=game]"); await pg.click("#vvTheme [data-v=parchment-riso]"); await pg.wait_for_timeout(400)
+            P = await pg.evaluate("(() => { const P = window.__studio.P; return [P.vvIdiom, P.vvTheme, P.palette]; })()")
+            C(P == ["game", "parchment-riso", "Parchment"], f"stage: Game idiom on parchment ({name})", P)
+            await pg.evaluate("document.getElementById('au').currentTime = 9"); await pg.wait_for_timeout(600)
+            await pg.screenshot(path=f"{H.OUT}/stage_riso_game_{name}.png")
+            H.SAVES.clear(); await pg.click("#askDraft"); await pg.wait_for_timeout(600)
+            C(any('"deckReq":{"at"' in x for x in H.SAVES), f"stage: Ask Claude for a draft saves a request ({name})")
+            C(any('"deck":[' in x for x in H.SAVES), f"stage: the edited deck saves with the recording ({name})")
+            C(not errs, f"stage: no page errors ({name})", errs); await b.close()
+        # word marks and an upload from the device (desktop)
+        b, pg, errs = await open_studio(p, base)
+        await pg.click("#tabs [data-t=words]"); await pg.wait_for_timeout(200)
+        await pg.evaluate("window.__studio.openWord(4)"); await pg.wait_for_timeout(200)
+        await pg.evaluate("document.getElementById('foldMark').open = true"); await pg.click("#mkSeg [data-v=strike]"); await pg.wait_for_timeout(400)
+        C(await pg.evaluate("window.__studio.P.marks[4]") == "strike", "stage: a word can be struck through")
+        await pg.click("#tabs [data-t=stage]"); await pg.click("#addSlide"); await pg.wait_for_timeout(400)
+        await pg.click("#sheetBody [data-pick=media]"); await pg.wait_for_timeout(300)
+        await pg.set_input_files("#mFile", img); await pg.wait_for_timeout(1500)
+        m = await pg.evaluate("(window.__studio.P.deck.find((s) => s.media && s.media.src.startsWith('drive:UP')) || {}).media")
+        C(m and m["src"].startswith("drive:UP") and m["name"].endswith(".jpg") and "plate.jpg" in H.UPLOADS, "stage: a picture from the device uploads to Drive as JPEG",
+          [m, H.UPLOADS, await pg.evaluate("document.getElementById('toast').textContent")])
+        await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(300)
+        # other formats keep the stage
+        await pg.click("#tabs [data-t=look]"); await pg.click("#aspect [data-v='9:16']"); await pg.wait_for_timeout(700)
+        await pg.evaluate("document.getElementById('au').currentTime = 9"); await pg.wait_for_timeout(500)
+        await pg.screenshot(path=f"{H.OUT}/stage_vertical_desk.png")
+        C(await pg.evaluate("!!window.__studio.scene.vv && window.__studio.scene.H === 1920"), "stage: 9:16 keeps the stage")
+        audit = await pg.evaluate("Object.keys(VVTokens.themes).flatMap((t) => VV.audit({ vvTheme: t })).filter((r) => !r.ok).map((r) => r.what)")
+        C(not audit, "stage: every reading pair meets 4.5:1 (decay floored)", audit)
+        C(not errs, "stage: no page errors (marks, upload, 9:16)", errs); await b.close()
+    finally:
+        H.CAPS, H.EDITS = old; H.EXTRA = {}; H.ASSETS = []
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage}
 
 
 async def main(names):

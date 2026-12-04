@@ -30,6 +30,9 @@ RANGES = []         # Range headers the Library sent for it
 BIGEXTRA = False    # a second recording over the limit beside BIG (never downloaded)
 CLEANPARTS = False  # whether the full copy is stored as byte parts (as a long recording's is), with an older incomplete set beside it
 LISTENPARTS = False  # the plain listening copy stored as byte parts (<id>.m4a.p1of3 ...), as for a long recording
+EXTRA = {}          # Drive id -> (local file, content type): more files to serve (Via Voce slide media)
+ASSETS = []         # files listed in the "Via Voce assets" folder: [{"id", "name", "mimeType"}]
+UPLOADS = []        # names of files the studio uploaded with Drive's resumable protocol
 # the Library's recordings: (id, captions title or None = not processed yet, duration, put the summary in the description?)
 LIB = [(AID, json.load(open(CAPS)).get("title"), round(json.load(open(CAPS))["duration"]), True),
        ("LIBONLY000000000000000000000000", "Summary only in library.json", 300, False),
@@ -51,6 +54,11 @@ async def drive(route):
     if "fonts.g" in u: return await route.abort()
     if m != "GET":
         raw = route.request.post_data_buffer or b""
+        if "uploadType=resumable" in u and m == "POST":  # a resumable upload starts: hand back an address for the bytes
+            UPLOADS.append(json.loads(raw.decode() or "{}").get("name"))
+            return await route.fulfill(status=200, headers={"Location": "https://www.googleapis.com/upload/drive/v3/files?upload_id=U%d" % len(UPLOADS), "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Location"}, body="")
+        if "upload_id=" in u and m == "PUT":
+            return await route.fulfill(json={"id": "UP" + u.split("upload_id=U")[1], "name": UPLOADS[-1]})
         if b"uploadType=multipart" in u.encode() and b'"partOf"' in raw[:4000]:  # a byte part from the Library
             head = raw[:4000].decode("utf-8", "replace"); meta = json.loads(head[head.index("{"):head.index("\r\n--")])
             body = raw[raw.index(b"\r\n\r\n", raw.index(b"Content-Type", head.index("\r\n--"))) + 4:raw.rindex(b"\r\n--")]
@@ -68,6 +76,10 @@ async def drive(route):
             return await files([{"id": f"P{i}", "name": x["name"], "appProperties": x["appProperties"]} for i, x in enumerate(PARTUPS)])
         if "name = 'Captions'" in q: return await files([{"id": "CAPS", "name": "Captions"}])
         if "name = 'Studio'" in q: return await files([{"id": "STUDIO", "name": "Studio"}])
+        if "name = 'media'" in q: return await files([{"id": "VVMEDIA", "name": "media"}])
+        if "name = 'Via Voce assets'" in q: return await files([{"id": "VVASSETS", "name": "Via Voce assets"}])
+        if "'VVASSETS' in parents" in q: return await files(ASSETS)
+        if "'VVMEDIA' in parents" in q: return await files([])
         if ".captions.json" in q: return await files([{"id": "CAPFILE", "name": AID + ".captions.json"}])
         if "name = 'library.json'" in q: return await files([{"id": "LIBJSON", "name": "library.json"}] if LIBJSON else [])
         if "glossary.json" in q: return await files([{"id": "GLOSS", "name": "glossary.json"}] if os.path.exists(GLOSSF) else [])
@@ -102,6 +114,8 @@ async def drive(route):
     if "/PART" in p.path or "/LPART" in p.path:  # byte thirds of the fixture audio
         data = open(AUDIO, "rb").read(); n = -(-len(data) // 3); i = int(p.path[-1]) - 1
         return await route.fulfill(body=data[i * n:(i + 1) * n], content_type="application/octet-stream")
+    for fid, (path, typ) in EXTRA.items():
+        if p.path.endswith("/" + fid): return await route.fulfill(path=path, content_type=typ)
     for key, path, typ in (("/CAPFILE", CAPS, "application/json"), ("/GLOSS", GLOSSF, "application/json"), ("/EDITS", EDITS, "application/json"),
                            ("/LIBJSON", LIBJSON, "application/json"), ("/" + AID, AUDIO, "audio/mp4"),
                            ("/CLEANFULL", AUDIO, "audio/mp4"), ("/CLEANLIGHT", AUDIO, "audio/mp4")):

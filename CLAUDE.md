@@ -11,10 +11,12 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | Path | What |
 |---|---|
 | `index.html`, `app.js` | Recorder and Library tabs |
-| `studio.html` | Caption studio: Look, Voice (themes), Motion, Words and Thumbnail tabs; word sheet; term sheet |
+| `studio.html` | Caption studio: Look, Voice (themes), Motion, Words, Thumbnail and Stage tabs; word sheet (with marks); term sheet |
+| `viavoce.js`, `studio-stage.js` | Via Voce (Gen 2): the stage around the captions (slides, images, clips, tetris, caption plate, grain), shared by studio and renderer; and the studio's Stage tab |
+| `viavoce.tokens.js` | **Generated** by `tools/build_styles.py` from `design/viavoce.json` + `design/tokens.json`: the stage's themes, idioms, layouts and polyominoes |
 | `engine.js` | Caption engine (video frames, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
 | `shared.js` | `VCDrive`: Drive helpers used by both pages |
-| `arzaghi.css`, `arzaghi.js` | App style layer from the Arzaghi design system: five styles (Typewriter, Manuscript, Poster, Mission, Night), picked in Settings, remembered per device. **Generated** by `tools/build_styles.py` from `design/tokens.json` and `design/styles.json` |
+| `arzaghi.css`, `arzaghi.js` | App style layer from the Arzaghi design system: seven styles (Typewriter, Manuscript, Poster, Mission, Night, Nocturnal Heresy, Parchment Riso), picked in Settings, remembered per device. **Generated** by `tools/build_styles.py` from `design/tokens.json` and `design/styles.json` |
 | `design/` | Copies of the Arzaghi design-system tokens and style registry (artifact https://claude.ai/artifact/ViXiudKbELAJ25QwuaUy7G) |
 | `sw.js` | Service worker. **Bump `CACHE` (vc-shell-vN) whenever a shipped file changes** |
 | `tools/notes.py` | Pipeline commands: prepare, apply, retime, clean, glossary, tag, publish, render, thumb (see its docstring) |
@@ -26,7 +28,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 ```bash
 python3 tests/test_tools.py        # pipeline checks, a few seconds
 python3 tests/run_tests.py         # browser tests, about 1 minute; screenshots in tests/shots/
-python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound
+python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage
 ```
 - The tests serve the repo locally and stand in for Google Drive with local files. They need Playwright for Python and a Chrome or Chromium: `python3 tools/notes.py setup` installs them, or `pip install playwright && playwright install chromium`.
 - Look at the screenshots for anything visual. Check both a phone viewport (390×844) and a desktop one (1440×900).
@@ -43,6 +45,14 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Adding or retuning a style: update `design/*.json` from the design-system artifact, run `python3 tools/build_styles.py`, bump `sw.js`, run `python3 tests/run_tests.py styles`. No page code changes.
 - The app style is separate from caption looks (`engine.js` presets), which belong to each recording.
 
+## Via Voce stage (Gen 2 caption renderer)
+- Spec: Behnam's "Master Brand & Production Style Card v1.0" (two grounds, three spot pigments, four type voices, polyomino apertures, chaotic-tetris, celestial hairlines, fresco grain, Studio and Game idioms, five layout modes). `design/viavoce.json` holds every value; `viavoce.js` never branches on a theme or idiom name. Change the JSON, run `tools/build_styles.py`, bump `sw.js`.
+- A look with `stage: 1` (the presets "Via Voce" and "Via Voce Riso") hands drawing to `VV.draw`. The stage builds one caption scene per caption plate (`P.region`, `anchor: "bottom"`) with the same engine, so word timing, voice mapping, themes and edits all carry over.
+- Contrast: every reading pair is checked against 4.5:1 (`VV.audit`). Upcoming words (muted at 55%) and the decay tones are lifted to the floor (`decayFloor`, default 4.5), so `decay-2`/`decay-3` read nearly alike. Lower `decayFloor` only for non-reading history.
+- Determinism: geometry is seeded by `hash(seed + slide id)` (Mulberry32); grain is a seeded fractal tile; video clips are decoded to JPEG frames once (`vc.stage_media`) and loaded before each frame (`VV.prepare`). Re-rendering gives identical frames (tested).
+- Media: `drive:<id>` sources. The studio uploads to `Studio/media` (pictures as JPEG <= 2400 px; clips over 9 MB also as `NAME.p1ofN` byte parts) and lists the optional `Via Voce assets` folder in the inbox. Renders read `WORK/ID/media/<id>.<ext>` (`notes.py media` lists what to download and joins parts). A missing source draws a labelled placeholder, never a gap.
+- Only public-domain works or Behnam's own pictures go into production renders. The style card keeps Tolkien's drawings, Jung's Red Book and Alan Lee's art as moodboard only.
+
 ## Data contracts (keep backward compatible)
 - `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, data}`. `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.
 - `Captions/library.json`: `{items: {id: {rev, title, duration, notion, videoId, videoAt, srtId}}}`. The Library reads this, and also each file's Drive description (older runs); whichever is newer wins.
@@ -51,6 +61,9 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
   - `thumb`: `{title, subtitle, follow, look, tSize, subRatio, rule, edits, thEdits}`. `follow: true` means the video's look (`params`); otherwise `look` holds its own, like a saved look. Its `edits` and `thEdits` are keyed by word and occurrence (`"myth#0"`), not by index, so they survive changes to the text.
   - `params.thEdits` maps a word index to a theme name, with `""` for no theme. Older edits use numeric indices.
   - `params.thOff` lists hidden themes. Like `edits` and `thEdits`, it belongs to the recording and is never saved in a look.
+  - `params.marks` maps a word index to `strike`, `accent`, `tag` or `none` (typed marks `~~x~~`, `^x^`, `[X]` work too). Per recording.
+  - `params.deck`: the Via Voce slides once edited in the studio (per recording; null = use Claude's draft, `data.deck`). A slide: `{id, startMs, endMs, layout, kicker, title, body, note, part, captions, cards[{text, voice, tone}], media{src, type, name, clip, fit, loop, start, parts}, speaker{...}}`. Stage look keys: `stage, vvTheme, vvIdiom, vvVoice, upcoming, history, grain, decayFloor, hairlines, deckOn`.
+  - `deckReq`: `{at}` when he asks Claude for a slide draft. Claude answers with `notes.py deck` (sets `data.deck` and the captions' `deckAt`, same rev).
 - `Studio/<id>.thumbnail.png`: the thumbnail, saved from the Thumbnail tab.
 - `Listening copies/<id>.light.m4a`, `<id>.full.m4a`: noise-reduced copies (`notes.py clean`, or made by `prepare`). Each description holds `{snr, rec, level}`, and `library.json` items repeat `noise`. `params.denoise` is "auto" (= rec), "off", "light" or "full". It belongs to the recording (in `KEEP`), and renders use it (`render_audio`). Copies over 3 MB are uploaded as byte parts `<name>.p1ofN` (`publish` splits them; the studio joins a complete set, and a whole file wins). When `listen.m4a` is over 3 MB, `publish --listening` also takes a copy named `<id>.m4a`; its parts (`<id>.m4a.p1ofN`) are what the studio's Original plays, so it never downloads a large original.
 - `Studio/looks.json`: saved looks.
