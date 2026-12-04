@@ -2,7 +2,7 @@
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
   python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
-  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage)
+  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
 """
@@ -554,7 +554,78 @@ async def t_stage(p, base):
         H.CAPS, H.EDITS = old; H.EXTRA = {}; H.ASSETS = []
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage}
+async def t_transcript(p, base):
+    """The beta transcript editor: LOG's look and editing over the studio's corrections, emphasis, themes and marks."""
+    b, pg, errs = await open_studio(p, base)
+    C(await pg.evaluate("!document.getElementById('txOpen') && !window.__tx"), "transcript: hidden without the beta switch")
+    await b.close()
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, h, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}&beta=1&view=transcript")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+        n = await pg.evaluate("[document.querySelectorAll('#txc .blk').length, document.querySelectorAll('#txc .xw').length, window.__studio.data.words.filter(w => w.w.trim()).length]")
+        C(n[0] >= 2 and n[1] == n[2], f"transcript: every word in passages ({name})", n)
+        await pg.wait_for_timeout(300); await pg.screenshot(path=f"{H.OUT}/tx_open_{name}.png")
+        # a tap opens the word's card; correct, enter
+        i = await pg.evaluate("[...document.querySelectorAll('#txc .xw')].find(e => e.textContent.trim() === 'Whitehead').dataset.i")
+        await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_selector("#txinsp:not([hidden])")
+        await pg.screenshot(path=f"{H.OUT}/tx_word_{name}.png")
+        await pg.click("#txinsp [data-a=correct]"); await pg.keyboard.type("Whiteheads"); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(400)
+        fx = await pg.evaluate("window.__studio.fixes")
+        C(fx.get(i) == "Whiteheads", f"transcript: correct a word in its card ({name})", fx)
+        C(await pg.evaluate(f"document.querySelector('#txc [data-i=\"{i}\"]').classList.contains('cr')"), f"transcript: a corrected word carries LOG's red point ({name})")
+        # tab keeps it and goes on to the next word
+        await pg.click("#txinsp [data-a=correct]"); await pg.keyboard.press("Control+A"); await pg.keyboard.type("Whitehead"); await pg.keyboard.press("Tab"); await pg.wait_for_timeout(400)
+        st = await pg.evaluate("[window.__tx.state.pin, document.activeElement && document.activeElement.getAttribute('aria-label'), window.__studio.fixes]")
+        C(st[0] > int(i) and st[1] == "Corrected word" and i not in st[2], f"transcript: tab keeps the word and opens the next for correcting ({name})", st)
+        await pg.keyboard.press("Escape"); await pg.keyboard.press("Escape")
+        # select three words: the band and the card; strike, undo, redo
+        await pg.evaluate("""(() => { const ws = [...document.querySelectorAll('#txc .xw')].slice(6, 9), r = document.createRange();
+            r.setStartBefore(ws[0]); r.setEndAfter(ws[2]); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()""")
+        await pg.wait_for_selector("#txsel:not([hidden])", timeout=3000); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("document.querySelectorAll('#txsv .band.u').length >= 1 && window.__tx.state.held.length === 3"), f"transcript: held words drawn as a band, with their card ({name})")
+        await pg.screenshot(path=f"{H.OUT}/tx_sel_{name}.png")
+        held = await pg.evaluate("window.__tx.state.held")
+        await pg.click("#txsel [data-k=strike]"); await pg.wait_for_timeout(300)
+        fx = await pg.evaluate("window.__studio.fixes")
+        C(all(fx.get(str(k)) == "" for k in held), f"transcript: strike takes the held words out of the captions ({name})", fx)
+        C(await pg.evaluate(f"document.querySelector('#txc [data-i=\"{held[0]}\"]').classList.contains('st')"), f"transcript: struck words stay readable, crossed out ({name})")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        fx = await pg.evaluate("window.__studio.fixes"); C(all(str(k) not in fx for k in held), f"transcript: undo brings them back ({name})", fx)
+        await pg.click("#txredo"); await pg.wait_for_timeout(300)
+        fx = await pg.evaluate("window.__studio.fixes"); C(all(fx.get(str(k)) == "" for k in held), f"transcript: redo strikes them again ({name})", fx)
+        # theme and emphasis on held words
+        await pg.evaluate(f"window.__tx.openSel([{held[0]}, {held[0] + 1}])"); await pg.wait_for_timeout(200)
+        th = await pg.evaluate("window.__studio.data.themes[0]")
+        await pg.click("#txsel .tgs .xchip:first-child"); await pg.wait_for_timeout(400)
+        te = await pg.evaluate("window.__studio.P.thEdits")
+        C(te.get(str(held[0])) == th or te.get(str(held[0]+1)) == th, f"transcript: a theme chip themes the held words ({name})", [th, te])
+        await pg.click("#txsel [data-k=heavier]"); await pg.wait_for_timeout(300)
+        C((await pg.evaluate("window.__studio.P.edits")).get(str(held[0])) == "emph", f"transcript: heavier sets emphasis ({name})")
+        await pg.click("#txsel [data-k=accent]"); await pg.wait_for_timeout(300)
+        C((await pg.evaluate("window.__studio.P.marks")).get(str(held[0])) == "accent", f"transcript: accent marks the words for the video ({name})")
+        await pg.keyboard.press("Escape")
+        # the filter: a set, then a theme from its card
+        await pg.evaluate("window.__tx.setQ('removed')"); await pg.wait_for_timeout(200)
+        vis = await pg.evaluate("[...document.querySelectorAll('#txc .xw')].map(e => +e.dataset.i)")
+        C(sorted(vis) == sorted(held), f"transcript: the filter shows only the struck words ({name})", vis)
+        await pg.screenshot(path=f"{H.OUT}/tx_filter_{name}.png")
+        await pg.evaluate("window.__tx.setQ('')")
+        # keys: arrows step, delete strikes, the map and scrub exist
+        await pg.evaluate(f"window.__tx.openInsp({int(i) + 3})"); await pg.keyboard.press("ArrowRight"); await pg.wait_for_timeout(150)
+        pin = await pg.evaluate("window.__tx.state.pin")
+        await pg.keyboard.press("Delete"); await pg.wait_for_timeout(300)
+        C(pin > int(i) + 3 and (await pg.evaluate("window.__studio.fixes")).get(str(pin)) == "", f"transcript: → steps to the next word; delete strikes it ({name})", pin)
+        await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
+        C(any('"fixes":{' in x and '""' in x for x in H.SAVES), f"transcript: edits save to Drive like the word sheet's ({name})")
+        mm = await pg.evaluate("[document.getElementById('txmini').width, document.getElementById('txscv').width]")
+        C(mm[0] > 0 and mm[1] > 0, f"transcript: the map and the scrub are drawn ({name})", mm)
+        await pg.click("#txdone"); await pg.wait_for_timeout(200)
+        C(await pg.evaluate("!window.__tx.state.open && !!document.getElementById('txOpen')"), f"transcript: done leaves; the Words tab has the way back in ({name})")
+        C(not errs, f"transcript: no page errors ({name})", errs); await b.close()
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript}
 
 
 async def main(names):

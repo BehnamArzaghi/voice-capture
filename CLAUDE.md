@@ -13,6 +13,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `index.html`, `app.js` | Recorder and Library tabs |
 | `studio.html` | Caption studio: Look, Voice (themes), Motion, Words, Thumbnail and Stage tabs; word sheet (with marks); term sheet |
 | `viavoce.js`, `studio-stage.js` | Via Voce (Gen 2): the stage around the captions (slides, images, clips, tetris, caption plate, grain), shared by studio and renderer; and the studio's Stage tab |
+| `transcript.js`, `transcript.css` | Transcript editor (beta): the transcript edited the way Behnam's LOG app works, in LOG's own look. Shown only after the studio is opened once with `&beta=1` (remembered per device; `&beta=0` turns it off); `&view=transcript` opens it directly |
 | `viavoce.tokens.js` | **Generated** by `tools/build_styles.py` from `design/viavoce.json` + `design/tokens.json`: the stage's themes, idioms, layouts and polyominoes |
 | `engine.js` | Caption engine (video frames, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
 | `shared.js` | `VCDrive`: Drive helpers used by both pages |
@@ -28,7 +29,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 ```bash
 python3 tests/test_tools.py        # pipeline checks, a few seconds
 python3 tests/run_tests.py         # browser tests, about 1 minute; screenshots in tests/shots/
-python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage
+python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript
 ```
 - The tests serve the repo locally and stand in for Google Drive with local files. They need Playwright for Python and a Chrome or Chromium: `python3 tools/notes.py setup` installs them, or `pip install playwright && playwright install chromium`.
 - Look at the screenshots for anything visual. Check both a phone viewport (390×844) and a desktop one (1440×900).
@@ -52,6 +53,12 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Determinism: geometry is seeded by `hash(seed + slide id)` (Mulberry32); grain is a seeded fractal tile; video clips are decoded to JPEG frames once (`vc.stage_media`) and loaded before each frame (`VV.prepare`). Re-rendering gives identical frames (tested).
 - Media: `drive:<id>` sources. The studio uploads to `Studio/media` (pictures as JPEG <= 2400 px; clips over 9 MB also as `NAME.p1ofN` byte parts) and lists the optional `Via Voce assets` folder in the inbox. Renders read `WORK/ID/media/<id>.<ext>` (`notes.py media` lists what to download and joins parts). A missing source draws a labelled placeholder, never a gap.
 - Only public-domain works or Behnam's own pictures go into production renders. The style card keeps Tolkien's drawings, Jung's Red Book and Alan Lee's art as moodboard only.
+
+## Transcript editor (beta)
+- A full-screen view over the studio, built from Behnam's LOG artifact (https://claude.ai/artifact/TVxQGdFmDkQpJhpLA4HoLP): themes and sets as pixel-edged cards (left), the transcript as passages (centre, with a time map), tools and the caption picture (right), a loudness scrub at the bottom. Below 900 px the side panels fold into sheets.
+- It writes only what the word sheet writes (`fixes`, `P.edits`, `P.thEdits`, `P.marks`, glossary requests in `GL`), through one `act()` so its undo and redo cover all of them. Struck words are `fixes[i] = ""`: out of the captions, still shown crossed out.
+- Its look is LOG's (warm paper, ink, one vermilion, Inter, pixel frames) whatever the app style: Behnam's choice, and the one place colours are written in page CSS. Class names carry an `x` prefix where the studio's CSS uses the same name.
+- Next phase (not built): select a stretch and give it its own caption look, with Re-minding's pixel transitions and the style card's tetris and rhizome motifs between looks.
 
 ## Data contracts (keep backward compatible)
 - `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, data}`. `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.

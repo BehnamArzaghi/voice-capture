@@ -58,6 +58,10 @@ Save image exports a PNG at twice the video frame (3840 × 2160 for 16:9). On a 
 
 The looks "Via Voce" (dark) and "Via Voce Riso" (parchment) turn the captions into a stage: slides, pictures and clips in five layouts (split aperture, full stage, contra-vocal deck, speaker + deck, chapter slate), seeded tetris shards, celestial hairlines, fresco grain and a hard-edged two-line caption plate. The Stage tab sets the ground (Nocturnal or Parchment), the idiom (Studio or Game), the caption voice and the slides. Claude drafts slides from the transcript on request ("Ask Claude for a draft"); editing any slide makes the deck the recording's own. Pictures and clips come from this device (saved to Studio/media) or from a Drive folder named "Via Voce assets". The video renders what the studio plays, frame for frame.
 
+## Transcript editor (beta)
+
+Open the studio once with `&beta=1` at the end of its address; the Words tab then has "Open the transcript editor (beta)". It edits the transcript the way LOG works: drag across words (or hold one on a phone) for a card that strikes, retypes, themes, weights or marks them; tap a word for its own card; Enter corrects, Tab keeps the correction and moves to the next word, Delete strikes, Space plays, ⌘Z undoes. The filter takes themes, sets (changed, removed, fillers, unsure, terms, suggested, marked, emphasized), "quoted words" and /and /or /not. `&beta=0` turns the switch off.
+
 ## Themes and the glossary
 Theme colors come from Notion: the Glossary database's Theme options (the same ten as Substack Articles) keep their Notion color in every recording, adjusted for contrast on each palette. When Claude processes a note it tags the glossary's terms in the transcript (`notes.py tag`), and suggests themes for the note's Notion row when a theme is heard at least 4 times, or 3 times across 2 different terms.
 
