@@ -58,6 +58,7 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - A full-screen view over the studio, built from Behnam's LOG artifact (https://claude.ai/artifact/TVxQGdFmDkQpJhpLA4HoLP): themes and sets as pixel-edged cards (left), the transcript as passages (centre, with a time map), tools and the caption picture (right), a loudness scrub at the bottom. Below 900 px the side panels fold into sheets.
 - It writes only what the word sheet writes (`fixes`, `P.edits`, `P.thEdits`, `P.marks`, glossary requests in `GL`), through one `act()` so its undo and redo cover all of them. Struck words are `fixes[i] = ""`: out of the captions, still shown crossed out.
 - Its look is LOG's (warm paper, ink, one vermilion, Inter, pixel frames) whatever the app style: Behnam's choice, and the one place colours are written in page CSS. Class names carry an `x` prefix where the studio's CSS uses the same name.
+- The left panel also holds every studio look control (looks, colour, typeface, format, voice, meaning, motion, sound, stage, render), built from the studio's own `SL`, `DIRECTIONS` and preset lists; look changes go through `look()`, so one undo history covers words and look (a slider drag is one step).
 - Next phase (not built): select a stretch and give it its own caption look, with Re-minding's pixel transitions and the style card's tetris and rhizome motifs between looks.
 
 ## Data contracts (keep backward compatible)

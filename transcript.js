@@ -48,6 +48,7 @@
     <aside class="side" id="txtags" aria-label="Themes">
       <details open><summary>themes</summary><div class="tl" id="txth"></div><p class="xlegend">tap ∩ · shift ∪ · alt or hold ¬ · select words to theme them</p></details>
       <details open><summary>sets</summary><div class="tl" id="txsets"></div></details>
+      <div id="txctl"></div>
     </aside>
     <main class="xstage">
       <div id="txlogw"><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div>
@@ -282,11 +283,19 @@
   });
 
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
-  const snap = () => JSON.stringify({ fixes, edits: P.edits || {}, thEdits: P.thEdits || {}, marks: P.marks || {}, GL });
+  const snap = () => JSON.stringify({ fixes, GL, P });
   function put(s) {
     const o = JSON.parse(s); fixes = o.fixes; GL = o.GL;
-    applyFixes(); setP({ edits: o.edits, thEdits: o.thEdits, marks: o.marks }, false); saveEdits();
-    renderAll(); whenBuilt(() => { themeCols(); renderAll(); if (typeof renderWords === "function") renderWords(); });
+    applyFixes(); setP(o.P, false); saveEdits();
+    renderAll(); ctlSync(); whenBuilt(() => { themeCols(); renderAll(); picSoon(); if (typeof renderWords === "function") renderWords(); });
+  }
+  /* a change to the look (a card, an option, a slider): undoable like any edit; a slider's drag is one step */
+  function look(patch, label, key) {
+    const before = snap(); setP(patch, false); const after = snap(); if (after === before) return;
+    const last = TX.past[TX.past.length - 1];
+    if (key && last && last.key === key && Date.now() - last.at < 2500) { last.after = after; last.at = Date.now(); }
+    else { TX.past.push({ label, before, after, key, at: Date.now() }); if (TX.past.length > 300) TX.past.shift(); if (!key) toast(label); }
+    TX.fut = []; undoUI(); ctlSync(); whenBuilt(picSoon);
   }
   function act(label, fn) {
     const before = snap(); const patch = fn() || {};
@@ -691,6 +700,103 @@
     try { c.getContext("2d").drawImage(cv, 0, 0); } catch (e) {}
   }
 
+  const picSoon = () => requestAnimationFrame(() => requestAnimationFrame(() => picDraw(true)));
+
+  // ---------- the look, in the left panel: every studio control, drawn as LOG draws its tools.
+  // Looks, colours and typefaces are cards; choices are underlined options; sliders are LOG's ranges. All of it is undoable here.
+  const CTL = { open: Object.assign({ looks: true }, prefs.ctl || {}) };
+  const NOTES = typeof PRESET_NOTES !== "undefined" ? PRESET_NOTES : {};
+  const fmtV = (v, st) => (st >= 1 ? String(Math.round(v)) : (+v).toFixed(2));
+  function sec(id, title, ...kids) {
+    const d = h("details", { "data-sec": id }, h("summary", {}, title), ...kids); if (CTL.open[id]) d.open = true;
+    d.addEventListener("toggle", () => { CTL.open[id] = d.open; prefs.ctl = CTL.open; savePrefs(); }); return d;
+  }
+  function ctlOpts(label, key, list, onPick) {
+    const o = h("div", { class: "opts" });
+    list.forEach(([v, l]) => { const b = h("button", { type: "button", "data-k": key, "data-v": String(v), "aria-pressed": "false" }, l); b.onclick = () => (onPick ? onPick(v) : look({ [key]: v }, `${label.toLowerCase()} · ${l.toLowerCase()}`)); o.append(b); });
+    return h("div", { class: "xrow" }, h("span", { class: "k" }, label.toLowerCase()), o);
+  }
+  function ctlRange([key, label, help, a, b, stp]) {
+    const v = h("b", {}), inp = h("input", { type: "range", min: a, max: b, step: stp, "data-k": key, "aria-label": label });
+    inp.oninput = () => { look({ [key]: +inp.value }, `${label.toLowerCase()} · ${fmtV(+inp.value, stp)}`, "rng:" + key); v.textContent = fmtV(+inp.value, stp); };
+    inp.onchange = () => toast(`${label.toLowerCase()} · ${fmtV(+inp.value, stp)}`);
+    return h("div", { class: "sl", title: help || "" }, h("div", { class: "slh" }, h("span", {}, label.toLowerCase()), v), inp, help ? h("div", { class: "slx" }, help) : null);
+  }
+  function lookCard(name, pp, saved) {
+    const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, acc = VC.themeColors(pal, 1)[0];
+    const el = h("button", { type: "button", class: "xtc lk", "data-look": saved ? saved.id : name, style: `--c:${acc};--pxb:${pxEdge(acc)}`, title: saved ? "a saved look" : NOTES[name] || "" },
+      h("span", { class: "pv", style: `background:${pal.bg};color:${pal.ink};font-family:'${pp.font}'` }, "Aa", h("i", { style: `background:${acc}` })), h("span", { class: "bn" }, saved ? saved.name : name));
+    el.onclick = () => look(Object.assign(VC.params(saved ? saved.params : { preset: name }), kept()), `look · ${saved ? saved.name : name}`);
+    return el;
+  }
+  function buildCtl() {
+    const host = $("#txctl"); host.replaceChildren();
+    const looksBox = h("div", { class: "tl", id: "txlooks" });
+    Object.keys(VC.PRESETS).forEach((n) => looksBox.append(lookCard(n, VC.params({ preset: n }))));
+    (looks || []).forEach((L) => looksBox.append(lookCard(L.name, VC.params(L.params), L)));
+    const nm = h("input", { placeholder: "save this look as…", "aria-label": "Name for the current look", maxlength: "40", autocomplete: "off", spellcheck: "false" });
+    nm.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return; e.preventDefault(); const have = activeLook(); if (have) { toast(`already saved as ${have.name}`); return; }
+      const n = nm.value.replace(/\s+/g, " ").trim() || `${P.preset} · ${P.palette}`, L = { id: "L" + Date.now().toString(36), name: uniqueName(n), params: diff(), at: Date.now() };
+      looks.push(L); if (typeof drawLooks === "function") drawLooks(); persistLooks(); nm.value = ""; toast(`saved · ${L.name}`); buildCtl();
+    });
+    host.append(sec("looks", "looks", looksBox, h("div", { class: "field", style: "margin-top:6px" }, nm),
+      h("p", { class: "xlegend" }, "tap: the whole recording · next: hold words, then a look, for that stretch alone")));
+    const pals = h("div", { class: "pals" });
+    Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, title: n, "aria-label": n, "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` }); b.onclick = () => look({ palette: n }, `colour · ${n.toLowerCase()}`); pals.append(b); });
+    const fonts = h("div", { class: "fonts" });
+    Object.entries(VC.FONTS).forEach(([n, f]) => { const b = h("button", { type: "button", class: "fo", "data-k": "font", "data-v": n, "aria-pressed": "false", title: f.label, style: `font-family:'${n}'` }, n); b.onclick = () => look({ font: n }, `type · ${n}`); fonts.append(b); });
+    host.append(sec("colour", "colour", pals), sec("type", "typeface", fonts));
+    host.append(sec("format", "format",
+      ctlOpts("Placement", "placement", [["block", "phrase"], ["page", "page"], ["ticker", "line"], ["editorial", "poster"]]),
+      ctlOpts("Format", "aspect", [["16:9", "16:9"], ["9:16", "9:16"], ["1:1", "1:1"], ["4:5", "4:5"]]),
+      ...SL["look-sliders"].map(ctlRange)));
+    host.append(sec("voice", "voice", ...SL["voice-sliders"].map(ctlRange)));
+    host.append(sec("meaning", "meaning", ...SL["meaning-sliders"].map(ctlRange),
+      ctlOpts("Cards", "cards", [[0, "off"], [1, "checked terms"]], (v) => look({ cards: v }, `definition cards · ${v ? "on" : "off"}`)),
+      ctlOpts("Fillers", "fillers", [["hide", "hidden"], ["show", "shown"]])));
+    const dirs = h("div", { class: "opts" });
+    DIRECTIONS.forEach((d) => { const b = h("button", { type: "button", "data-dir": d.name, "aria-pressed": "false", title: d.note }, d.name.toLowerCase()); b.onclick = () => look(Object.assign({ after: "live" }, d.v), `live energy · ${d.name.toLowerCase()}`); dirs.append(b); });
+    host.append(sec("motion", "motion",
+      ctlOpts("Types by", "unit", [["letter", "letter"], ["syllable", "syllable"], ["word", "word"]]),
+      ctlOpts("Entrance", "entrance", [["instant", "instant"], ["fade", "fade"], ["rise", "rise"], ["scale", "grow"], ["blur", "focus"]]),
+      ctlOpts("Once typed", "after", [["live", "live"], ["settle", "settle"], ["breathe", "breathe"]]),
+      h("div", { class: "xrow" }, h("span", { class: "k" }, "energy"), dirs),
+      ...SL["live-sliders"].map(ctlRange),
+      ctlOpts("Phrases", "phrasing", [["pause", "pauses"], ["syntax", "syntax"]]),
+      ...SL["motion-sliders"].map(ctlRange)));
+    host.append(sec("sound", "sound", ctlOpts("Voice", "denoise", [["off", "original"], ["light", "light"], ["full", "full"]]),
+      h("p", { class: "xhint" }, "noise reduction for the video; the studio plays the matching copy")));
+    const VT = window.VVTokens;
+    if (VT) host.append(sec("stage", "stage",
+      ctlOpts("Stage", "stage", [[0, "off"], [1, "on"]], (v) => look(v && !(P.preset || "").startsWith("Via Voce") ? Object.assign(VC.params({ preset: "Via Voce" }), kept()) : { stage: v }, `stage · ${v ? "on" : "off"}`)),
+      ctlOpts("Ground", "vvTheme", Object.entries(VT.themes).map(([k, t]) => [k, t.name.toLowerCase()]), (v) => look({ vvTheme: v, palette: VT.themes[v].name }, `ground · ${VT.themes[v].name.toLowerCase()}`)),
+      ctlOpts("Idiom", "vvIdiom", Object.entries(VT.idioms).map(([k, t]) => [k, t.name.toLowerCase()])),
+      ctlOpts("Voice", "vvVoice", [["body", "mono"], ["display", "broadside"]]),
+      ctlOpts("Upcoming", "upcoming", [["hidden", "hidden"], ["muted", "muted"]]),
+      ctlOpts("History", "history", [[0, "off"], [1, "fades"]], (v) => look({ history: v }, `history · ${v ? "fades" : "off"}`)),
+      ctlRange(["grain", "Fresco grain", "0.16 at most, so video stays clean", 0, 0.16, 0.01]),
+      h("p", { class: "xhint", id: "txslides" })));
+    const rb = h("button", { class: "xbtn acc", type: "button", id: "txrender" }, "render video");
+    rb.onclick = async () => { renderReq = { at: Date.now(), params: recipe() }; await saveEdits(true); if (typeof renderLabel === "function") renderLabel(); ctlSync(); toast("render requested · say “process my voice notes” in Claude"); };
+    host.append(sec("video", "video", h("p", { class: "xhint", id: "txrlab" }), rb));
+    ctlSync();
+  }
+  function ctlSync() {
+    const host = $("#txctl"); if (!host || !host.firstChild) return;
+    $$("[data-k]", host).forEach((el) => {
+      const k = el.dataset.k, v = P[k];
+      if (el.tagName === "INPUT" && el.type === "range") { if (document.activeElement !== el) el.value = v; const b = el.parentElement.querySelector(".slh b"); if (b) b.textContent = fmtV(v, +el.step); }
+      else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" ? +v || 0 : v) === el.dataset.v));
+    });
+    const dir = DIRECTIONS.find((d) => P.after === "live" && Object.entries(d.v).every(([k, v]) => Math.abs((+P[k] || 0) - v) < 0.001));
+    $$("[data-dir]", host).forEach((b) => b.setAttribute("aria-pressed", String(!!dir && b.dataset.dir === dir.name)));
+    const al = activeLook(), cur = al ? al.id : null, plain = Object.keys(diff()).length <= 1;
+    $$("#txlooks .lk", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); });
+    const sl = $("#txslides"); if (sl) { const d = Array.isArray(P.deck) ? P.deck : (data && data.deck) || []; sl.textContent = d.length ? `${plural(d.length, "slide")} · slides are edited in the studio's stage tab` : "no slides · the studio's stage tab adds them, or asks Claude for a draft"; }
+    const rl = $("#txrlab"); if (rl) rl.textContent = renderReq ? `requested ${new Date(renderReq.at).toLocaleString().toLowerCase()} · Claude renders it on its next run` : "the video renders in this look, with these words";
+  }
+
   // ---------- the loop while open
   let raf = 0;
   function tick() { raf = 0; if (!TX.open) return; nowMark(false); drawScrub(); picDraw(false); if (!au.paused) mmDraw(); raf = requestAnimationFrame(tick); }
@@ -736,7 +842,7 @@
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
-    makeAssets(); themeCols(); LOUD = null; panels(); au.playbackRate = prefs.rate;
+    makeAssets(); themeCols(); LOUD = null; panels(); au.playbackRate = prefs.rate; buildCtl();
     $("#txdate").textContent = CAP && CAP.recordedAt ? new Date(CAP.recordedAt).toDateString().toLowerCase() : "";
     $("#txplay").textContent = au.paused ? "play" : "pause";
     renderAll(); undoUI(); picDraw(true); nowMark(true);

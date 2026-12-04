@@ -34,7 +34,7 @@ body.tx-on{overflow:hidden}
 
 /* side panels */
 #tx .side{width:250px;flex:none;overflow-y:auto;padding:4px 18px 22px;background:var(--paper);z-index:4;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-#tx #txtags{order:0;border-right:1px solid var(--line);width:262px}
+#tx #txtags{order:0;border-right:1px solid var(--line);width:290px}
 #tx #txtools{order:2;border-left:1px solid var(--line)}
 #tx[data-tags="closed"] #txtags,#tx[data-tools="closed"] #txtools{display:none}
 #tx .side details{margin:0 0 8px}
@@ -223,3 +223,26 @@ body.tx-on{overflow:hidden}
   #tx #txpb .xscrub{flex-basis:100%;order:9}
 }
 @media (prefers-reduced-motion:reduce){#tx *{animation:none!important;transition:none!important}}
+
+/* the look controls in the left panel */
+#tx .sl{margin:6px 0 10px}
+#tx .slh{display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;color:var(--ink2)}
+#tx .slh b{font:500 11px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
+#tx .sl input{width:100%;accent-color:var(--acc);margin:2px 0 0}
+#tx .slx{font-size:10px;color:var(--ink3);line-height:1.35;display:none}
+#tx .sl:focus-within .slx,#tx .sl:hover .slx{display:block}
+#tx .xtc.lk{flex:0 0 calc(50% - 3px);display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:12px 6px 7px;text-align:left;font:inherit;color:var(--ink)}
+#tx .xtc.lk .pv{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 8px;font-size:17px;font-weight:600}
+#tx .xtc.lk .pv i{width:7px;height:7px;border-radius:50%}
+#tx .xtc.lk .bn{font-size:11.5px}
+#tx .xtc.lk.q-on{background:color-mix(in srgb,var(--c) 15%,var(--card));box-shadow:inset 0 -3px 0 var(--acc)}
+#tx .xtc.lk.q-near{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acc) 45%,transparent)}
+#tx .pals{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}
+#tx .pal{appearance:none;width:26px;height:26px;border:0;border-radius:50%;cursor:pointer;background:var(--g);box-shadow:inset 0 0 0 1px var(--line)}
+#tx .pal[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:2px}
+#tx .fonts{display:flex;flex-direction:column;gap:1px;margin:4px 0}
+#tx .fo{appearance:none;border:0;background:none;text-align:left;padding:5px 2px;font-size:15px;cursor:pointer;color:var(--ink2)}
+#tx .fo[aria-pressed="true"]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--acc)}
+#tx .fo:hover{background:var(--accsoft)}
+#tx #txctl .xrow .opts{flex:1}
+#tx #txrender{margin:2px 0 8px}
