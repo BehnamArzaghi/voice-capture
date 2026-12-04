@@ -90,5 +90,19 @@ a1 = vc.frames(w, f"{w}/p.json", [1.5, 12.0, 52.0], f"{w}/a"); a2 = vc.frames(w,
 same = [open(x, "rb").read() == open(y, "rb").read() for x, y in zip(a1, a2)]
 C(all(same), "stage: re-rendering draws identical frames (seeded geometry, grain and clip frames)", same)
 
+# stretches: the render draws a stretch in its own look, passes through the transition, and does so the same way every time
+from PIL import Image  # noqa: E402
+json.dump(cap["data"], open(f"{w}/data.json", "w"))
+T0, T1 = ws[20]["s"], ws[36]["s"]
+json.dump({"preset": "Typewriter", "spans": [{"id": "s1", "a": 20, "b": 35, "name": "Poster", "look": {"preset": "Poster"}, "tin": "blocks", "tout": "rhizome", "ms": 700}]}, open(f"{w}/sp.json", "w"))
+ts = [1.5, T0 - 0.2, (T0 + T1) / 2, T1 - 0.2]
+f1 = vc.frames(w, f"{w}/sp.json", ts, f"{w}/s1"); f2 = vc.frames(w, f"{w}/sp.json", ts, f"{w}/s2")
+px = [Image.open(f).convert("RGB").getpixel((3, 3)) for f in f1]
+hexs = ["#%02X%02X%02X" % c for c in px]
+C(hexs[0] == "#F4D8CD" and hexs[2] == "#2846C4", "stretch: the render draws the stretch in its own look and the rest in the default", hexs)
+mid = [open(f, "rb").read() for f in f1]
+C(mid[1] != mid[0] and mid[1] != mid[2] and mid[3] != mid[2], "stretch: the edges are drawn through their transitions", hexs)
+C(all(open(x, "rb").read() == open(y, "rb").read() for x, y in zip(f1, f2)), "stretch: transitions render the same frames every time")
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)

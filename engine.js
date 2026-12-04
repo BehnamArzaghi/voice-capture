@@ -44,7 +44,22 @@
     stage: 0, vvTheme: "nocturnal-heresy", vvIdiom: "studio", vvVoice: "body", upcoming: "hidden", history: 1, grain: 0.14,
     decayFloor: 4.5, hairlines: 1, deck: null, deckOn: 1, vvSeed: "",
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
+    // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
+    // tin, tout (transition into and out of the stretch), ms}]. Per recording.
+    spans: [],
   };
+  /* transitions between looks, at the edges of a stretch */
+  const TRANSITIONS = {
+    cut: "Cut",
+    fade: "Fade",
+    wipe: "Wipe",
+    push: "Push",
+    pixel: "Pixel dissolve",
+    mosaic: "Mosaic",
+    blocks: "Tetris blocks",
+    rhizome: "Rhizome",
+  };
+  const PIGMENTS = ["#1A3CE6", "#D62E20", "#E6A817"];  // the style card's spot pigments: Klein cobalt, vermilion, marigold ochre
   const PRESETS = {
     Typewriter: {},
     Manuscript: { palette: "Paper", font: "EB Garamond", placement: "page", size: 62, weight: 420, align: "left", maxLines: 7, lineHeight: 1.42,
@@ -66,6 +81,7 @@
     out.thOff = Array.isArray(p.thOff) ? p.thOff.slice() : [];
     out.marks = Object.assign({}, p.marks || {});
     if (Array.isArray(p.deck)) out.deck = JSON.parse(JSON.stringify(p.deck));
+    out.spans = Array.isArray(p.spans) ? p.spans.map((x) => Object.assign({}, x)) : [];
     return out;
   }
   // ---------- color
@@ -172,6 +188,22 @@
   const ease = (p) => 1 - Math.pow(1 - clamp(p, 0, 1), 3); // decelerate, no overshoot
 
   // ---------- scene
+  /* stretches: sorted, inside the recording, not overlapping (a later one that overlaps an earlier one is dropped) */
+  function normSpans(list, n) {
+    const out = []; let end = -1;
+    (Array.isArray(list) ? list : []).map((x) => Object.assign({}, x, { a: Math.max(0, Math.floor(+x.a)), b: Math.min(n - 1, Math.floor(+x.b)) }))
+      .filter((x) => x.a <= x.b && x.look).sort((x, y) => x.a - y.a)
+      .forEach((x) => { if (x.a > end) { out.push(x); end = x.b; } });
+    return out;
+  }
+  /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans"];
+  function spanParams(P, sp, k) {
+    const out = params(sp.look);
+    PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
+    out._seg = k;
+    return out;
+  }
   function buildScene(data, Pin, measure) {
     const P = params(Pin);
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"];
@@ -206,9 +238,17 @@
     const words = [], onsets = [];  // onsets: every letter's onset in order (running max), to find the letter being spoken
     // fillers (um, uh...) flagged in the data: hidden ones leave the layout entirely and neighbours take their cleaned text (wh)
     const hideF = P.fillers !== "show";
+    // stretches: each stretch is a run of its own, and the words between stretches are runs of the base look. A scene holds only
+    // its own runs (P._seg: the stretch it draws; none = the base look), and a phrase never crosses from one run to the next.
+    const spans = normSpans(P.spans, data.words.length), seg = P._seg == null ? -1 : P._seg;
+    const runOf = new Int32Array(data.words.length), runT = [], runK = [];
+    { let r = -1, prev = null; const sOf = new Int16Array(data.words.length).fill(-1);
+      spans.forEach((sp, k) => { for (let q = sp.a; q <= sp.b; q++) sOf[q] = k; });
+      data.words.forEach((d, i) => { if (sOf[i] !== prev) { r++; prev = sOf[i]; runT.push(d.s); runK.push(sOf[i]); } runOf[i] = r; }); }
     let lastE = 0;
     data.words.forEach((d, i) => {
       if (d.fl && hideF) return;
+      if (spans.length && runK[runOf[i]] !== seg) return;
       let src = hideF && d.wh != null ? d.wh : d.w;
       const mk = markOf(src); let mark = P.marks[i] || mk.mark; src = mk.text;
       if (mark === "none") mark = null;
@@ -219,7 +259,7 @@
       const vgap = Math.max(0, d.s - lastE); lastE = d.e;
       const w = { i, text, raw, s: d.s, e: d.e, gap: d.gap || 0, vgap, fn: (!!d.fn || !!d.fl) && ed !== "emph" && ed !== "normal", th: d.th, fl: !!d.fl,
         emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= thr), quiet: ed === "quiet",
-        pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p, mark };
+        pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p, mark, run: runOf[i] };
       // a marked word may speak in another voice: accent = the italic of P.accentFont, tag = P.tagFont
       if (mark === "accent") { w.fam = P.accentFont || P.font; w.style = (FONTS[w.fam] || {}).italic !== false ? "italic " : ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
       else if (mark === "tag") { w.fam = P.tagFont || P.font; w.style = ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
@@ -264,7 +304,7 @@
       let L = null;
       for (const w of words) {
         // a long silence starts a paragraph; with syntax phrasing, only where a sentence has ended
-        const para = L && w.gap >= Math.max(1.6, P.pauseBreak * 2.5) && (!syntax || sentenceEnd(L.words[L.words.length - 1], w));
+        const para = L && ((w.gap >= Math.max(1.6, P.pauseBreak * 2.5) && (!syntax || sentenceEnd(L.words[L.words.length - 1], w))) || L.words[L.words.length - 1].run !== w.run);
         if (!L || para || L.width + space + w.width > maxW) { L = newLine(w, para); continue; }
         L.words.push(w); L.width += space + w.width;
       }
@@ -285,7 +325,7 @@
       let group = [];
       const close = () => { if (group.length) phrases.push({ words: group, lines: flow(group) || [{ words: group, width: group.reduce((x, w) => x + w.width, 0) }] }); group = []; };
       for (const w of words) {
-        if (group.length && sentenceEnd(group[group.length - 1], w)) close();
+        if (group.length && (sentenceEnd(group[group.length - 1], w) || group[group.length - 1].run !== w.run)) close();
         if (!group.length || flow(group.concat(w))) { group.push(w); continue; }
         let cut = -1;
         for (let q = group.length - 1; q >= 2; q--) if (clauseEnd(group[q])) { cut = q; break; }
@@ -298,7 +338,7 @@
     } else {
       for (const w of words) {
         const last = cur && cur.words[cur.words.length - 1];
-        const brk = !cur || w.gap >= P.pauseBreak || (cur.words.length >= 3 && /[.?!…]["')\]]?$/.test(last.text) && w.vgap >= 0.12);
+        const brk = !cur || w.gap >= P.pauseBreak || (cur.words.length >= 3 && /[.?!…]["')\]]?$/.test(last.text) && w.vgap >= 0.12) || last.run !== w.run;
         if (!brk) {
           const L = cur.lines[cur.lines.length - 1];
           if (L.width + space + w.width <= maxW) { L.words.push(w); L.width += space + w.width; cur.words.push(w); continue; }
@@ -350,6 +390,8 @@
         const nx = phrases[k + 1];
         ph.on = ph.start - 0.05;
         ph.off = nx ? Math.min(ph.end + P.hold, Math.max(ph.end + 0.05, nx.start - 0.06)) : ph.end + P.hold + 1.5;
+        const nr = runT[ph.words[ph.words.length - 1].run + 1];  // the next run, in whatever look, takes over where it starts
+        if (spans.length && nr != null) ph.off = Math.min(ph.off, Math.max(ph.end + 0.05, nr - 0.02));
       });
     }
     // definition cards: a checked glossary term's definition, shown for a few seconds where the term is first heard (one at a time)
@@ -374,6 +416,11 @@
     const scene = { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards };
     // Via Voce: the stage builds its own caption scenes (one per caption plate) around this one
     if (+P.stage && root.VV && !P.region) scene.vv = root.VV.build(scene, data, P, measure);
+    // the stretches' own scenes, and the order the runs play in (each run: its first word's time and its look, -1 = base)
+    if (spans.length && P._seg == null && !P.region) {
+      scene.spans = spans.map((sp, k) => Object.assign({}, sp, { scene: buildScene(data, spanParams(P, sp, k), measure) }));
+      scene.runs = runT.map((t0, r) => ({ t0, k: runK[r] }));
+    }
     return scene;
   }
   /* inline marks typed into a word: ~~just~~ strikes it, ^myth^ sets it in the accent italic, [DIG HERE] stamps it as a tag */
@@ -516,6 +563,116 @@
     ctx.restore();
   }
   function draw(ctx, scene, t) {
+    if (scene.runs) return drawRuns(ctx, scene, t);
+    return drawScene(ctx, scene, t);
+  }
+  /* which look is on screen: the run being spoken; across an edge, both, through the stretch's transition
+     (it starts a little before the new run's first word, so the new look is in place when the word is heard) */
+  function drawRuns(ctx, scene, t) {
+    const R = scene.runs, sc = (k) => (k < 0 ? scene : scene.spans[k].scene);
+    let r = Math.max(0, findLast(R, t, "t0"));
+    const edge = (j) => {  // the edge where run j begins
+      const a = R[j - 1], b = R[j], sp = scene.spans[b.k >= 0 ? b.k : a.k];
+      const d = clamp((sp.ms == null ? 700 : +sp.ms) / 1000, 0.05, 3);
+      return { T: b.t0, d, type: (b.k >= 0 ? sp.tin : sp.tout) || "pixel", seed: hashStr(String(sp.id || sp.a) + (b.k >= 0 ? "in" : "out")) };
+    };
+    const within = (j) => { if (j < 1 || j >= R.length) return null; const e = edge(j), t0 = e.T - 0.8 * e.d; return t >= t0 && t < t0 + e.d ? Object.assign(e, { p: (t - t0) / e.d }) : null; };
+    let e = within(r + 1), A, B;
+    if (e) { A = sc(R[r].k); B = sc(R[r + 1].k); }
+    else if ((e = within(r))) { A = sc(R[r - 1].k); B = sc(R[r].k); }
+    else return drawScene(ctx, sc(R[r].k), t);
+    return transition(ctx, A, B, t, e);
+  }
+  function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let x = a; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }; }
+  const BUF = {};
+  function buffer(name, w, h, like) {
+    let b = BUF[name];
+    if (!b || b.canvas.width !== w || b.canvas.height !== h) {
+      const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign((like && like.ownerDocument ? like.ownerDocument : document).createElement("canvas"), { width: w, height: h });
+      b = BUF[name] = c.getContext("2d");
+    }
+    return b;
+  }
+  /* grids for the cell-based transitions, made once per size and seed */
+  const GRID = {};
+  function grid(kind, cols, rows, seed) {
+    const key = kind + cols + "x" + rows + ":" + seed; if (GRID[key]) return GRID[key];
+    const R = rng(seed), n = cols * rows, th = new Float32Array(n), par = new Int32Array(n).fill(-1), col = new Uint8Array(n);
+    if (kind === "pixel") for (let i = 0; i < n; i++) th[i] = R();
+    else if (kind === "blocks") {  // polyominoes: cells grouped four by four along random neighbours, each group one pigment and one moment
+      const own = new Int32Array(n).fill(-1), order = [...Array(n).keys()].sort(() => R() - 0.5); let g = 0;
+      for (const c0 of order) {
+        if (own[c0] >= 0) continue; const cells = [c0]; own[c0] = g;
+        while (cells.length < 4) {
+          const nb = []; cells.forEach((c) => { const x = c % cols, y = (c / cols) | 0; [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < cols && Y < rows && own[Y * cols + X] < 0) nb.push(Y * cols + X); }); });
+          if (!nb.length) break; const c = nb[(R() * nb.length) | 0]; own[c] = g; cells.push(c);
+        }
+        const t = R() * 0.85 + ((c0 / cols) | 0) / rows * 0.15, pc = (R() * 3) | 0; cells.forEach((c) => { th[c] = t; col[c] = pc; }); g++;
+      }
+    } else if (kind === "rhizome") {  // a root system: cells joined by a random growing tree from three seeds; a cell opens at its depth
+      const depth = new Float32Array(n).fill(-1), front = [];
+      for (let s = 0; s < 3; s++) { const c = (R() * n) | 0; if (depth[c] < 0) { depth[c] = 0; front.push(c); } }
+      while (front.length) {
+        const fi = (R() * front.length) | 0, c = front[fi], x = c % cols, y = (c / cols) | 0, nb = [];
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < cols && Y < rows && depth[Y * cols + X] < 0) nb.push(Y * cols + X); });
+        if (!nb.length) { front.splice(fi, 1); continue; }
+        const d = nb[(R() * nb.length) | 0]; depth[d] = depth[c] + 1; par[d] = c; front.push(d);
+      }
+      let mx = 1; for (let i = 0; i < n; i++) mx = Math.max(mx, depth[i]); for (let i = 0; i < n; i++) th[i] = depth[i] / mx;
+    }
+    return (GRID[key] = { cols, rows, th, par, col });
+  }
+  function transition(ctx, A, B, t, e) {
+    const type = TRANSITIONS[e.type] ? e.type : "fade", p = clamp(e.p, 0, 1);
+    if (type === "cut") return drawScene(ctx, p < 0.8 ? A : B, t);
+    const cv = ctx.canvas, w = cv.width, h = cv.height, T = ctx.getTransform();
+    const a = buffer("a", w, h, cv), b = buffer("b", w, h, cv);
+    a.setTransform(T); b.setTransform(T);
+    const boxA = drawScene(a, A, t), boxB = drawScene(b, B, t);
+    const k = ease(p), k2 = p < 0.5 ? p * 2 : (p - 0.5) * 2;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true;
+    const cells = (g, open, paint) => {  // B where a cell is open, A elsewhere; paint(i, x, y, cw, ch) draws over a cell
+      const cw = w / g.cols, ch = h / g.rows;
+      ctx.drawImage(a.canvas, 0, 0); ctx.save(); ctx.beginPath();
+      for (let i = 0; i < g.th.length; i++) if (open(g.th[i])) ctx.rect(Math.floor((i % g.cols) * cw), Math.floor(((i / g.cols) | 0) * ch), Math.ceil(cw) + 1, Math.ceil(ch) + 1);
+      ctx.clip(); ctx.drawImage(b.canvas, 0, 0); ctx.restore();
+      if (paint) for (let i = 0; i < g.th.length; i++) paint(i, (i % g.cols) * cw, ((i / g.cols) | 0) * ch, cw, ch);
+    };
+    const cols = (n) => [n, Math.max(1, Math.round((n * h) / w))];
+    if (type === "fade") { ctx.drawImage(a.canvas, 0, 0); ctx.globalAlpha = k; ctx.drawImage(b.canvas, 0, 0); }
+    else if (type === "wipe") {
+      const x = Math.round(k * w); ctx.drawImage(a.canvas, 0, 0);
+      if (x > 0) ctx.drawImage(b.canvas, 0, 0, x, h, 0, 0, x, h);
+      ctx.fillStyle = B.pal.accent; ctx.fillRect(x - Math.max(1, w / 960), 0, Math.max(2, w / 480), h);
+    } else if (type === "push") {
+      const y = Math.round(k * h); ctx.drawImage(a.canvas, 0, -y); ctx.drawImage(b.canvas, 0, h - y);
+    } else if (type === "mosaic") {  // the outgoing look breaks into ever larger cells, the incoming one resolves out of them
+      const src = p < 0.5 ? a : b, big = Math.max(8, w / 18), size = Math.max(1, Math.round(p < 0.5 ? 1 + (big - 1) * ease(k2) : big - (big - 1) * ease(k2)));
+      const sw = Math.max(1, Math.round(w / size)), sh = Math.max(1, Math.round(h / size)), m = buffer("m", sw, sh, cv);
+      m.setTransform(1, 0, 0, 1, 0, 0); m.imageSmoothingEnabled = true; m.clearRect(0, 0, sw, sh); m.drawImage(src.canvas, 0, 0, sw, sh);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(m.canvas, 0, 0, sw, sh, 0, 0, w, h);
+    } else if (type === "pixel") { const [c, r] = cols(40); cells(grid("pixel", c, r, e.seed), (v) => v < p); }
+    else if (type === "blocks") {  // pigment blocks drop over the old look, then lift off the new one
+      const [c, r] = cols(16), g = grid("blocks", c, r, e.seed);
+      cells(g, () => p >= 0.5, (i, x, y, cw, ch) => {
+        const on = p < 0.5 ? g.th[i] < k2 : g.th[i] >= k2; if (!on) return;
+        ctx.fillStyle = PIGMENTS[g.col[i]]; ctx.fillRect(Math.floor(x), Math.floor(y), Math.ceil(cw) + 1, Math.ceil(ch) + 1);
+      });
+    } else if (type === "rhizome") {  // the new look grows in along the roots; the growing tips are drawn as hairlines
+      const [c, r] = cols(48), g = grid("rhizome", c, r, e.seed);
+      cells(g, (v) => v < p, null);
+      const cw = w / g.cols, ch = h / g.rows; ctx.strokeStyle = B.pal.accent; ctx.lineWidth = Math.max(1, w / 900); ctx.beginPath();
+      for (let i = 0; i < g.th.length; i++) {
+        if (g.par[i] < 0 || g.th[i] > p || g.th[i] < p - 0.12) continue;
+        const q = g.par[i]; ctx.moveTo((q % g.cols + 0.5) * cw, (((q / g.cols) | 0) + 0.5) * ch); ctx.lineTo((i % g.cols + 0.5) * cw, (((i / g.cols) | 0) + 0.5) * ch);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    return p < 0.5 ? boxA : boxB;
+  }
+  function drawScene(ctx, scene, t) {
     if (scene.vv && root.VV) return root.VV.draw(ctx, scene, t);
     const { W, H, P, pal, S } = scene, boxes = [];
     { const o = scene.onsets; let lo = 0, hi = o.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (o[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; } scene.cur = k; }
@@ -794,7 +951,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, params, buildScene, draw, themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

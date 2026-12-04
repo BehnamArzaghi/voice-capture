@@ -599,6 +599,7 @@ async def t_transcript(p, base):
         # theme and emphasis on held words
         await pg.evaluate(f"window.__tx.openSel([{held[0]}, {held[0] + 1}])"); await pg.wait_for_timeout(200)
         th = await pg.evaluate("window.__studio.data.themes[0]")
+        await pg.evaluate("document.querySelector('#txsel .thd').open = true")
         await pg.click("#txsel .tgs .xchip:first-child"); await pg.wait_for_timeout(400)
         te = await pg.evaluate("window.__studio.P.thEdits")
         C(te.get(str(held[0])) == th or te.get(str(held[0]+1)) == th, f"transcript: a theme chip themes the held words ({name})", [th, te])
@@ -607,12 +608,34 @@ async def t_transcript(p, base):
         await pg.click("#txsel [data-k=accent]"); await pg.wait_for_timeout(300)
         C((await pg.evaluate("window.__studio.P.marks")).get(str(held[0])) == "accent", f"transcript: accent marks the words for the video ({name})")
         await pg.keyboard.press("Escape")
-        # the filter: a set, then a theme from its card
-        await pg.evaluate("window.__tx.setQ('removed')"); await pg.wait_for_timeout(200)
-        vis = await pg.evaluate("[...document.querySelectorAll('#txc .xw')].map(e => +e.dataset.i)")
-        C(sorted(vis) == sorted(held), f"transcript: the filter shows only the struck words ({name})", vis)
-        await pg.screenshot(path=f"{H.OUT}/tx_filter_{name}.png")
-        await pg.evaluate("window.__tx.setQ('')")
+        # a stretch in another look: held words, a look; its chip, its card, its transitions; the engine draws it; undo
+        await pg.evaluate("""(() => { const ws = [...document.querySelectorAll('#txc .xw')].slice(24, 38), r = document.createRange();
+            r.setStartBefore(ws[0]); r.setEndAfter(ws[ws.length - 1]); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()""")
+        await pg.wait_for_selector("#txsel:not([hidden])", timeout=3000); await pg.wait_for_timeout(250)
+        await pg.click("#txsel .lkc[data-look=Poster]"); await pg.wait_for_timeout(500)
+        sp = await pg.evaluate("window.__studio.P.spans")
+        C(len(sp) == 1 and sp[0]["name"] == "Poster" and sp[0]["look"] == {"preset": "Poster"} and sp[0]["b"] > sp[0]["a"], f"stretch: held words take a look of their own ({name})", sp)
+        sc = await pg.evaluate("(() => { const s = window.__studio.scene; return [s.runs && s.runs.map(r => r.k), s.spans && s.spans[0].scene.P.palette, s.P.preset]; })()")
+        C(sc[0] == [-1, 0, -1] and sc[1] == "Cobalt" and sc[2] != "Poster", f"stretch: the engine plays it in its look, the rest in the default ({name})", sc)
+        C(await pg.evaluate("document.querySelectorAll('#txc .spc').length === 1 && document.querySelectorAll('#txc .xw.insp').length >= 10 && document.querySelectorAll('#txspans .spcard').length === 1"), f"stretch: marked in the transcript and listed in the left panel ({name})")
+        await pg.click("#txc .spc"); await pg.wait_for_selector("#txspan:not([hidden])")
+        await pg.click("#txspan [data-t='tin:rhizome']"); await pg.wait_for_timeout(300); await pg.evaluate("au.pause()")
+        await pg.click("#txspan [data-t='tout:blocks']"); await pg.wait_for_timeout(300); await pg.evaluate("au.pause()")
+        await pg.click("#txspan .lkc[data-look=Score]"); await pg.wait_for_timeout(300)
+        sp = await pg.evaluate("window.__studio.P.spans")
+        C(sp[0]["tin"] == "rhizome" and sp[0]["tout"] == "blocks" and sp[0]["name"] == "Score", f"stretch: its card sets the way in, the way out and the look ({name})", sp)
+        await pg.screenshot(path=f"{H.OUT}/tx_stretch_{name}.png")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        C((await pg.evaluate("window.__studio.P.spans"))[0]["name"] == "Poster", f"stretch: undo takes a change back ({name})")
+        await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
+        C(any('"spans":[{' in x for x in H.SAVES), f"stretch: saved with the recording's edits, for the render ({name})")
+        # part of the stretch back to the default look: it is trimmed, and the engine follows
+        a0 = sp[0]["a"]
+        await pg.evaluate(f"window.__tx.openSel([{a0}, {a0 + 1}, {a0 + 2}])"); await pg.wait_for_timeout(200)
+        await pg.click("#txsel .lkc.def"); await pg.wait_for_timeout(400)
+        sp2 = await pg.evaluate("window.__studio.P.spans")
+        C(len(sp2) == 1 and sp2[0]["a"] == a0 + 3, f"stretch: words given back to the default look leave the stretch ({name})", sp2)
+        await pg.keyboard.press("Escape")
         # keys: arrows step, delete strikes, the map and scrub exist
         await pg.evaluate(f"window.__tx.openInsp({int(i) + 3})"); await pg.keyboard.press("ArrowRight"); await pg.wait_for_timeout(150)
         pin = await pg.evaluate("window.__tx.state.pin")
@@ -620,8 +643,7 @@ async def t_transcript(p, base):
         C(pin > int(i) + 3 and (await pg.evaluate("window.__studio.fixes")).get(str(pin)) == "", f"transcript: → steps to the next word; delete strikes it ({name})", pin)
         await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
         C(any('"fixes":{' in x and '""' in x for x in H.SAVES), f"transcript: edits save to Drive like the word sheet's ({name})")
-        mm = await pg.evaluate("[document.getElementById('txmini').width, document.getElementById('txscv').width]")
-        C(mm[0] > 0 and mm[1] > 0, f"transcript: the map and the scrub are drawn ({name})", mm)
+        C(await pg.evaluate("document.getElementById('txscv').width > 0 && !document.getElementById('txmini') && !document.getElementById('txq')"), f"transcript: the scrub is drawn; no map, no filter ({name})")
         # the look, from the left panel: a look card, a colour, a slider, the stage; each undoable
         if mob: await pg.click("#txtagsb"); await pg.wait_for_timeout(200)
         p0 = await pg.evaluate("window.__studio.P.preset")
@@ -648,7 +670,8 @@ async def t_transcript(p, base):
         C(await pg.evaluate("getComputedStyle(document.querySelector('.wrap')).display === 'none'"), f"studio: the LOG view is the studio; the old tabs are retired ({name})")
         # centre views: the video in the middle (the transcript beside it on desktop, under it on a phone), then the thumbnail
         await pg.evaluate("window.__studio.P.stage || 0"); await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(600)
-        v = await pg.evaluate("[document.getElementById('stage').parentElement.id, document.getElementById('txlogw').parentElement.id, document.getElementById('cv').width, document.querySelectorAll('#txstrip .sblk').length]")
+        v = await pg.evaluate("[document.getElementById('stage').parentElement.id, document.getElementById('txlogw').parentElement.id, document.getElementById('cv').width, document.querySelectorAll('#txstrip .lkblk').length]")
+        C(v[3] == 1, f"studio: the video view's timeline shows the stretch ({name})", v)
         C(v[0] == "txvbox" and v[1] == ("txcol" if not mob else "") or (mob and v[0] == "txvbox"), f"studio: video view puts the picture in the middle ({name})", v)
         C(v[2] > (600 if not mob else 200), f"studio: the picture is drawn large ({name})", v)
         await pg.screenshot(path=f"{H.OUT}/tx_video_{name}.png")

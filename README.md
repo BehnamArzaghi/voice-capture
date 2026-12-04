@@ -60,13 +60,13 @@ The looks "Via Voce" (dark) and "Via Voce Riso" (parchment) turn the captions in
 
 ## The studio
 
-"Open studio" in the Library opens the recording in the studio, laid out like LOG. Three views, switched at the top (or with 1, 2, 3):
+"Open studio" in the Library opens the recording in Via Voce. Three views, switched at the top (or with 1, 2, 3):
 
-- **transcript**: the words as passages, with a time map. Drag across words (or hold one on a phone) for a card that strikes, retypes, themes, weights or marks them; tap a word for its own card; Enter corrects, Tab keeps the correction and moves to the next word, Delete strikes, Space plays, ⌘Z undoes. The filter takes themes, sets (changed, removed, fillers, unsure, terms, suggested, marked, emphasized), "quoted words" and /and /or /not. The picture plays along in the tools panel.
-- **video**: the picture in the middle, the transcript beside it on a desktop (under it on a phone), and the slides as a timeline under the picture. Tap a slide to edit it, "+ slide here" to add one at the playhead, or ask Claude for a draft.
+- **transcript**: the words as passages. Tap a word for its card (correct it, strike it, theme it). Drag across words (or hold one on a phone) for the held-words card. Its first row, "play this stretch in", gives the stretch a look of its own: the captions play that stretch in it, then go back to the default look. The stretch's chip in the transcript opens its card: the look, the transition in, the transition out (cut, fade, wipe, push, pixel dissolve, mosaic, tetris blocks, rhizome), their length, a preview of each, and "back to the default look". The same card has strike, retype, heavier, quieter, the three marks, and themes. Enter corrects, Tab keeps the correction and moves to the next word, Delete strikes, L opens the looks for the held words, Space plays, ⌘Z undoes.
+- **video**: the picture in the middle, the transcript beside it on a desktop (under it on a phone). Under the picture, the timeline shows the stretches as a looks track, and the slides when the stage is on.
 - **thumbnail**: the thumbnail, with its text, look and words beside it, and save to Drive or save image.
 
-The left panel holds the video's look: looks, colour, typeface, format, voice, meaning, motion, sound, stage and the render request. Theme cards there filter the transcript; the dot on each hides or shows that theme's colour in the captions. One undo history covers words, look and thumbnail. `?classic=1` at the end of the studio's address opens the earlier tabbed studio.
+The left panel lists the stretches, then the default look: looks, colour, typeface, format, voice, meaning (with the switches for each theme's colour), motion, sound, stage and the render request. One undo history covers words, stretches, look and thumbnail. The rendered video draws the stretches and transitions exactly as the studio shows them. `?classic=1` at the end of the studio's address opens the earlier tabbed studio.
 
 ## Themes and the glossary
 Theme colors come from Notion: the Glossary database's Theme options (the same ten as Substack Articles) keep their Notion color in every recording, adjusted for contrast on each palette. When Claude processes a note it tags the glossary's terms in the transcript (`notes.py tag`), and suggests themes for the note's Notion row when a theme is heard at least 4 times, or 3 times across 2 different terms.

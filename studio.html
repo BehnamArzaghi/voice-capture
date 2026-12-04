@@ -8,9 +8,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<link rel="stylesheet" href="log.css?v=26">
-<link rel="stylesheet" href="transcript.css?v=26">
-<script src="log.js?v=26"></script>
+<link rel="stylesheet" href="log.css?v=27">
+<link rel="stylesheet" href="transcript.css?v=27">
+<script src="log.js?v=27"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -323,11 +323,11 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=26"></script>
-<script src="shared.js?v=26"></script>
-<script src="engine.js?v=26"></script>
-<script src="viavoce.tokens.js?v=26"></script>
-<script src="viavoce.js?v=26"></script>
+<script src="config.js?v=27"></script>
+<script src="shared.js?v=27"></script>
+<script src="engine.js?v=27"></script>
+<script src="viavoce.tokens.js?v=27"></script>
+<script src="viavoce.js?v=27"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -356,8 +356,8 @@ function setP(patch, record = true) {
   if (record) pushHist();
   P = Object.assign({}, P, patch); syncUI(); rebuild();
 }
-const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed"];  // per-recording settings: kept when the look changes, never saved in a look
-const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks });
+const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans"];  // per-recording settings: kept when the look changes, never saved in a look
+const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans });
 function applyPreset(name) { setP(Object.assign(VC.params({ preset: name }), kept())); }
 function diff() {
   const base = VC.params({ preset: P.preset }), out = { preset: P.preset };
@@ -375,6 +375,7 @@ function recipe() {
   if (P.denoise && P.denoise !== "auto") d.denoise = P.denoise;
   if (Array.isArray(P.deck)) d.deck = P.deck;  // the Via Voce slides, once edited here (else Claude's draft is used)
   if (Object.keys(P.marks || {}).length) d.marks = P.marks;
+  if ((P.spans || []).length) d.spans = P.spans;  // stretches in another look (engine.js draws them)
   return d;
 }
 $("undo").onclick = () => { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); };
@@ -1359,7 +1360,7 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="studio-stage.js?v=26"></script>
-<script src="transcript.js?v=26"></script>
+<script src="studio-stage.js?v=27"></script>
+<script src="transcript.js?v=27"></script>
 </body>
 </html>

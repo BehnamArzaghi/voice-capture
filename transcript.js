@@ -18,7 +18,7 @@
   const h = (tag, props, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props || {})) { if (v == null || v === false) continue; if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat()) { if (c == null || c === false) continue; e.append(c instanceof Node ? c : document.createTextNode(String(c))); } return e; };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+  const plural = (n, w, pl) => n + " " + (n === 1 ? w : pl || w + "s");
   const tc = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return `${m}:${x.toFixed(2).padStart(5, "0")}`; };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches, touch = matchMedia("(hover:none)").matches;
   if (touch) document.documentElement.classList.add("touch");
@@ -33,24 +33,20 @@
     <a class="ghost" id="txlib" href="./#library" aria-label="Back to the library">‹ library</a>
     <div class="brand"><canvas id="txtitle" aria-label="Via Voce"></canvas></div>
     <span class="date" id="txdate"></span><span class="kept" id="txkept" aria-live="polite"></span>
-    <div class="qwrap"><label class="qf" id="txqf"><span class="lab">filter</span><input id="txq" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="themes · changed · removed · unsure · /and /or /not · &quot;words&quot;" aria-label="Filter the transcript"></label><span class="qn" id="txqn"></span>
-      <div class="pop xsug" id="txqs" hidden role="listbox" style="position:absolute;left:0;top:calc(100% + 6px)"></div></div>
     <div class="tbtns">
       <button class="ghost" id="txundo" type="button" disabled>undo</button><button class="ghost" id="txredo" type="button" disabled>redo</button>
-      <button class="ghost" id="txtagsb" type="button" aria-pressed="true">themes</button><button class="ghost" id="txtoolsb" type="button" aria-pressed="true">tools</button>
+      <button class="ghost" id="txtagsb" type="button" aria-pressed="true">looks</button><button class="ghost" id="txtoolsb" type="button" aria-pressed="true">picture</button>
       <span class="opts xviews" id="txviews" role="group" aria-label="View"><button type="button" data-v="transcript">transcript</button><button type="button" data-v="video">video</button><button type="button" data-v="thumbnail">thumbnail</button></span>
     </div>
   </div>
   <div class="body">
-    <aside class="side" id="txtags" aria-label="Themes">
-      <details open><summary>themes</summary><div class="tl" id="txth"></div><p class="xlegend">tap ∩ · shift ∪ · alt or hold ¬ · select words to theme them</p></details>
-      <details open><summary>sets</summary><div class="tl" id="txsets"></div></details>
+    <aside class="side" id="txtags" aria-label="Looks">
+      <details open id="txspansd"><summary>stretches</summary><div id="txspans"></div></details>
       <div id="txctl"></div>
     </aside>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txstrip" aria-label="Slides"></div><div id="txtinfo"></div></div>
-      <div id="txlogw"><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div>
-        <canvas id="txmini" role="img" aria-label="Map of the recording: tap or drag to move through it"></canvas><div id="txmtip"><b></b><small></small></div></div>
+      <div id="txlogw"><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
         <button class="xbtn sm" id="txplay" type="button">play</button>
         <div class="opts" id="txrate" role="group" aria-label="Speed"></div>
@@ -62,17 +58,15 @@
     <aside class="side" id="txcol" aria-label="Side column"></aside>
     <aside class="side" id="txtools" aria-label="Tools">
       <details open id="txpicd"><summary>picture</summary><div id="txpic" title="The captions as they will look. Tap: play or pause · hold: compare with Plain · tap a word: its card"></div></details>
-      <details open><summary>page</summary><div id="txt-page"></div></details>
-      <details open><summary>mark</summary><div id="txt-mark"></div></details>
-      <details open><summary>select</summary><div id="txt-sel"></div></details>
       <details><summary>keys</summary><div class="keys">
         <b>← →</b><span>the word before, after</span><b>shift ← →</b><span>widen the held words</span><b>enter</b><span>correct the word</span>
         <b>tab</b><span>while correcting: keep it, on to the next</span><b>delete</b><span>strike: out of the captions, or back</span>
-        <b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>/</b><span>the filter</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span></div></details>
+        <b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>l</b><span>a look for the held words</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span></div></details>
     </aside>
   </div>
   <div class="pop" id="txsel" hidden role="dialog" aria-label="Held words"></div>
   <div class="pop" id="txinsp" hidden role="dialog" aria-label="Word"></div>
+  <div class="pop" id="txspan" hidden role="dialog" aria-label="Stretch"></div>
   <div id="txtoast" role="status"></div>`;
   document.body.append(tx);
   const $ = (s) => tx.querySelector(s), $$ = (s, r = tx) => [...r.querySelectorAll(s)];
@@ -142,85 +136,9 @@
     BLK.forEach((B) => (B.e = base.words[B.ids[B.ids.length - 1]].e));
   }
 
-  // ---------- the filter: LOG's set algebra over words
-  const OPS = { and: "∩", or: "∪", not: "¬" };
-  const normQ = (s) => s.replace(/\/(and|or|not)\b/gi, (m, w) => OPS[w.toLowerCase()]);
-  function lex(s) {
-    const out = []; let i = 0;
-    while (i < s.length) {
-      const c = s[i];
-      if (/\s/.test(c)) { i++; continue; }
-      if ("∩∪¬()".includes(c)) { out.push({ t: c, at: i }); i++; continue; }
-      if (c === "&") { out.push({ t: "∩", at: i }); i++; continue; } if (c === "|") { out.push({ t: "∪", at: i }); i++; continue; }
-      if (c === '"' || c === "“" || c === "”") { const r = s.slice(i + 1).search(/["“”]/), j = r < 0 ? s.length : i + 1 + r; out.push({ t: "txt", v: s.slice(i + 1, j), at: i }); i = j + 1; continue; }
-      const m = s.slice(i).match(/^#?[\p{L}\p{N}_\-.']+/u); if (m) { out.push({ t: "name", v: m[0].replace(/^#/, ""), at: i }); i += m[0].length; continue; }
-      i++;
-    }
-    return out;
-  }
-  function parse(toks) {
-    let p = 0; const peek = () => toks[p], eat = () => toks[p++], starts = (t) => t && ["name", "txt", "(", "¬"].includes(t.t);
-    function expr() { let l = term(); while (peek() && peek().t === "∪") { eat(); l = { op: "∪", a: l, b: term() }; } return l; }
-    function term() { let l = fac(); while (peek() && (peek().t === "∩" || starts(peek()))) { if (peek().t === "∩") eat(); l = { op: "∩", a: l, b: fac() }; } return l; }
-    function fac() { const t = eat(); if (!t) throw new Error("end"); if (t.t === "¬") return { op: "¬", a: fac() }; if (t.t === "(") { const e = expr(); if (!peek() || peek().t !== ")") throw new Error("paren"); eat(); return e; } if (t.t === "name" || t.t === "txt") return t; throw new Error("tok"); }
-    if (!toks.length) return null; const e = expr(); if (p < toks.length) throw new Error("extra"); return e;
-  }
   const keyN = (s) => String(s || "").toLowerCase().replace(/[-_\s]+/g, " ").trim();
-  const tagName = (n) => String(n).replace(/\s+/g, "-");
-  const SETS = { changed: "corrected words", removed: "out of the captions", fillers: "um, uh and the like", unsure: "heard with doubt", terms: "glossary terms", suggested: "terms waiting for a yes", marked: "struck, accented or tagged", emphasized: "heavier or quieter" };
-  const ICONS = { changed: "·", removed: "—", fillers: "~", unsure: "?", terms: "◇", suggested: "◌", marked: "✕", emphasized: "↕" };
   const ALL = () => { const o = []; for (let i = 0; i < N(); i++) if (exists(i)) o.push(i); return o; };
-  function sysSet(n) {
-    const U = ALL(), f = (p) => new Set(U.filter(p));
-    switch (n) {
-      case "changed": return f((i) => i in fixes && fixes[i] !== "");
-      case "removed": return f((i) => fixes[i] === "");
-      case "fillers": return f((i) => info(i).fl);
-      case "unsure": return f((i) => info(i).un);
-      case "terms": return f((i) => !!termOf[i]);
-      case "suggested": return f((i) => { const s = termSt(i); return !!s && s.st === "s"; });
-      case "marked": return f((i) => !!info(i).mark);
-      case "emphasized": return f((i) => !!(P.edits || {})[i]);
-    }
-    return null;
-  }
-  function themeSet(name) { const U = ALL(); return new Set(U.filter((i) => thName(i) === name)); }
-  const wtxt = (i) => keyN(info(i).text);
-  function includes(phrase) {
-    const q = keyN(phrase).split(/\s+/).filter(Boolean), out = new Set(); if (!q.length) return out; const U = ALL();
-    if (q.length === 1) { U.forEach((i) => { if (wtxt(i).includes(q[0])) out.add(i); }); return out; }
-    for (let j = 0; j + q.length <= U.length; j++) { const sl = U.slice(j, j + q.length); if (sl.map(wtxt).join(" ").includes(q.join(" "))) sl.forEach((i) => out.add(i)); }
-    return out;
-  }
-  function evalN(n) {
-    if (!n) return null;
-    if (n.op === "¬") { const a = evalN(n.a); return new Set(ALL().filter((i) => !a.has(i))); }
-    if (n.op === "∩") { const a = evalN(n.a), b = evalN(n.b); return new Set([...a].filter((x) => b.has(x))); }
-    if (n.op === "∪") return new Set([...evalN(n.a), ...evalN(n.b)]);
-    if (n.t === "txt") return includes(n.v);
-    if (n.t === "name") { const lo = n.v.toLowerCase(), sy = SETS[lo] ? sysSet(lo) : null; if (sy) return sy; const th = thList().find((x) => keyN(x) === keyN(n.v)); if (th) return themeSet(th); return includes(n.v); }
-    return new Set();
-  }
-  function recomputeQ() { try { TX.node = parse(lex(TX.q)); TX.bad = false; } catch (e) { TX.node = null; TX.bad = !!TX.q.trim(); } $("#txqf").classList.toggle("bad", TX.bad); }
-  function curSet() { if (!TX.node) return null; try { return evalN(TX.node); } catch (e) { return null; } }
-  function setQ(q, fromField) { TX.q = normQ(q); if (!fromField) $("#txq").value = TX.q; recomputeQ(); renderLog(); renderTags(); }
-  function queryNames(q) {
-    const toks = lex(normQ(q)), pos = new Set(), neg = new Set(), or = new Set();
-    toks.forEach((t, i) => { if (t.t !== "name") return; const n = keyN(t.v), pv = toks[i - 1]; if (pv && pv.t === "¬") neg.add(n); else { pos.add(n); if ((pv && pv.t === "∪") || (toks[i + 1] && toks[i + 1].t === "∪")) or.add(n); } });
-    return { pos, neg, or };
-  }
-  function qToggle(name0, mode) {
-    const name = tagName(name0), toks = lex(TX.q), lo = keyN(name), idx = toks.findIndex((t) => t.t === "name" && keyN(t.v) === lo); let q = TX.q;
-    if (idx >= 0) {
-      let a = toks[idx].at, b = a + toks[idx].v.length + (q[a] === "#" ? 1 : 0); if (idx > 0 && toks[idx - 1].t === "¬") a = toks[idx - 1].at;
-      const before = q.slice(0, a).replace(/\s*[∩∪]?\s*$/, ""), after = q.slice(b).replace(/^\s*/, "");
-      q = (before && after && !/^[∩∪)]/.test(after) ? before + " ∩ " + after : before + " " + after).trim().replace(/^[∩∪]\s*/, "").replace(/\s*[∩∪]$/, "");
-    } else {
-      const tok = (mode === "not" ? "¬" : "") + name, t = q.trim(), op = mode === "or" ? "∪" : "∩", other = op === "∪" ? "∩" : "∪";
-      const wrap = t.includes(other) && !(t.startsWith("(") && t.endsWith(")")) ? `(${t})` : t; q = t ? `${wrap} ${op} ${tok}` : tok;
-    }
-    setQ(q.replace(/\s{2,}/g, " ").trim());
-  }
+  const curSet = () => null;
 
   // ---------- the log
   function wordHTML(I, set, k) {
@@ -232,7 +150,10 @@
     if (I.mark) cls += " mk-" + I.mark;
     if (TX.arrive.has(I.i) && prefs.arrive && !reduced) cls += " arr";
     if (TX.pin === I.i) cls += " ins";
-    const st = th && !hid ? ` data-th="1" style="--c:${colOf(th)};--i:${k}"` : TX.arrive.has(I.i) ? ` style="--i:${k}"` : "";
+    const sk = SPI[I.i] != null ? SPI[I.i] : -1, sw = sk >= 0 ? lookPal(SPANS()[sk].look).pal.bg : null;
+    if (sk >= 0) cls += " insp";
+    const vars = [th && !hid ? `--c:${colOf(th)}` : "", th && !hid || TX.arrive.has(I.i) ? `--i:${k}` : "", sw ? `--sw:${sw}` : ""].filter(Boolean).join(";");
+    const st = (th && !hid ? ` data-th="1"` : "") + (vars ? ` style="${vars}"` : "");
     return `<span class="${cls}" data-i="${I.i}"${st}>${esc(I.text || I.orig)}</span>`;
   }
   function blockHTML(B, set) {
@@ -247,7 +168,9 @@
       }
       const I = info(i), th = thName(i), hid = !th || thHidden(th);
       const pth = prev != null ? thName(prev) : null, nx = ids.slice(j + 1).find(vis), nth = nx != null ? thName(nx) : null;
-      if (prev != null) { const sameTh = !hid && pth === th; out.push(`<span class="sp"${sameTh && mark !== "bookend" ? ` data-th="1" style="--c:${colOf(th)}"` : ""}> </span>`); }
+      const sk = SPI[i], psk = prev != null ? SPI[prev] : -1, inS = sk >= 0 && psk === sk;
+      if (prev != null) { const sameTh = !hid && pth === th; out.push(`<span class="sp${inS ? " insp" : ""}"${sameTh && mark !== "bookend" ? ` data-th="1"` : ""} style="${sameTh && mark !== "bookend" ? `--c:${colOf(th)};` : ""}${inS ? `--sw:${lookPal(SPANS()[sk].look).pal.bg}` : ""}"> </span>`); }
+      if (sk >= 0 && psk !== sk) { let q = i - 1; while (q >= 0 && !exists(q)) q--; if (q < 0 || SPI[q] !== sk) out.push(spanChip(SPANS()[sk], sk)); }
       let pre = "", post = "";
       if (!hid && mark === "bookend") { if (pth !== th) pre = `<i class="bk xs" style="--c:${colOf(th)}"></i>`; if (nth !== th) post = `<i class="bk xe" style="--c:${colOf(th)}"></i>`; }
       out.push(pre + wordHTML(I, set, n) + post); prev = i; n++;
@@ -256,7 +179,7 @@
   }
   function renderLog() {
     if (!TX.open || !data) return;
-    const box = $("#txc"), set = curSet(), parts = [];
+    const box = $("#txc"), set = curSet(), parts = []; spanIndex();
     $("#txlogi").dataset.hl = prefs.hl; box.className = "mk-" + prefs.mark;
     tx.style.setProperty("--lfs", prefs.lfs + "px"); $("#txlogi").style.setProperty("--mw", prefs.mw + "ch");
     parts.push(`<div class="day">${esc((CAP && CAP.title) || "Untitled")}<small>· ${fmt(data.duration || 0)}</small></div>`);
@@ -272,7 +195,6 @@
     flushOm();
     if (!blocks) parts.push(`<p class="empty">${set ? "nothing in the transcript answers this filter." : "no words yet."}</p>`);
     box.innerHTML = parts.join(""); TX.arrive.clear(); TX.lastNow = -1;
-    $("#txqn").textContent = set ? `${plural(shown, "word")} · ${plural(blocks, "passage")}` : plural(ALL().length, "word");
     restoreSel(); selDraw(); nowMark(true); mmDraw(); keptUI();
   }
   $("#txc").addEventListener("click", (e) => {
@@ -476,7 +398,12 @@
     ab("tag", "tag", "a pixel stamp on a chip in the video", ICO.tag, () => { markAs(ids, "tag"); redraw(); });
     ab("play", "play", "plays from the first of these words", ICO.play, () => { playFrom(ids[0]); });
     ab("copy", "copy", "copies the words as plain text", ICO.copy, () => { const t = ids.filter((i) => fixes[i] !== "").map((i) => info(i).text).join(" "); navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast("copied"), () => toast("copy refused")); });
-    pop.replaceChildren(head, fld, sug, themeChips(ids, redraw), scopeRow(redraw), acts, cap);
+    const inSp = ids.some((i) => SPI[i] >= 0), lk = h("div", { class: "lks" });
+    LOOKS().forEach((L) => lk.append(lookChip(L, false, (L2) => { spanSet(ids, L2); closeSel(true); })));
+    if (inSp) { const d = h("button", { type: "button", class: "lkc def", "data-look": "" }, h("span", { class: "pv" }, "×"), h("span", { class: "nm" }, "default look")); d.addEventListener("pointerdown", (e) => e.preventDefault()); d.onclick = () => { spanSet(ids, null); closeSel(true); }; lk.append(d); }
+    const thd = h("details", { class: "thd" }, h("summary", {}, "theme"), fld, sug, themeChips(ids, redraw), scopeRow(redraw));
+    if (prefs.selTheme) thd.open = true; thd.addEventListener("toggle", () => { prefs.selTheme = thd.open; savePrefs(); });
+    pop.replaceChildren(head, h("div", { class: "lab" }, "play this stretch in"), lk, acts, cap, thd);
     const r = rect || ($(`#txc [data-i="${ids[ids.length - 1]}"]`) || $("#txc")).getBoundingClientRect(); place(pop, r); heldUI(); selDraw();
   }
   function retypeField(ids, pop) {
@@ -487,6 +414,90 @@
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); retype(ids, inp.value); closeSel(true); } if (e.key === "Escape") { e.preventDefault(); closeSel(true); } });
   }
   function closeSel(clear) { $("#txsel").hidden = true; TX.held = []; selDraw(); heldUI(); if (clear) getSelection().removeAllRanges(); }
+
+  // ---------- stretches: held words played in another look, then back to the default look. The engine draws them (P.spans),
+  // so the picture here and the rendered video agree. Each stretch has a transition in and a transition out.
+  const SPANS = () => VC.normSpans(P.spans, N());
+  let SPI = new Int16Array(0);  // word index → stretch index, or -1
+  function spanIndex() { SPI = new Int16Array(N()).fill(-1); SPANS().forEach((sp, k) => { for (let q = sp.a; q <= sp.b; q++) SPI[q] = k; }); }
+  const LOOKS = () => [...Object.keys(VC.PRESETS).map((n) => ({ key: n, name: n, rec: { preset: n } })), ...(looks || []).map((L) => ({ key: L.id, name: L.name, rec: L.params }))];
+  function lookPal(rec) { const pp = VC.params(rec), pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush; return { pal, font: pp.font, acc: VC.themeColors(pal, 1)[0] }; }
+  const lookKeyOf = (rec) => JSON.stringify(Object.keys(rec || {}).sort().map((k) => [k, rec[k]]));
+  function spanWords(sp) { let n = 0; for (let q = sp.a; q <= sp.b; q++) if (exists(q) && fixes[q] !== "") n++; return n; }
+  const spanText = (sp, n = 7) => { const o = []; for (let q = sp.a; q <= sp.b && o.length < n; q++) if (exists(q) && fixes[q] !== "") o.push(info(q).text); return o.join(" ") + (spanWords(sp) > n ? " …" : ""); };
+  /* words a..b leave whatever stretch they were in (a stretch they cut through is trimmed or split in two) */
+  function cutOut(list, a, b) {
+    const out = [];
+    list.forEach((sp) => {
+      if (sp.b < a || sp.a > b) { out.push(sp); return; }
+      if (sp.a < a) out.push(Object.assign({}, sp, { b: a - 1 }));
+      if (sp.b > b) out.push(Object.assign({}, sp, { a: b + 1, id: sp.id + "·" + (b + 1) }));
+    });
+    return out;
+  }
+  function setSpans(list, label) { look({ spans: list.sort((x, y) => x.a - y.a) }, label); renderAll(); }
+  function spanSet(ids, L) {  // L: a look from LOOKS(), or null for the default look
+    ids = words(ids); if (!ids.length) return; const a = ids[0], b = ids[ids.length - 1]; let list = cutOut(SPANS(), a, b);
+    if (L) list.push({ id: "S" + Date.now().toString(36), a, b, name: L.name, look: L.rec, tin: prefs.tin || "pixel", tout: prefs.tout || "pixel", ms: prefs.tms || 700 });
+    setSpans(list, L ? `${L.name} · ${plural(ids.length, "word")}` : `default look · ${plural(ids.length, "word")}`);
+  }
+  function spanEdit(k, patch, label, key) {
+    const list = SPANS().map((sp, j) => (j === k ? Object.assign({}, sp, patch) : sp));
+    look({ spans: list }, label, key); renderAll();
+  }
+  function lookChip(L, on, onPick) {
+    const { pal, font, acc } = lookPal(L.rec);
+    const b = h("button", { type: "button", class: "lkc", "data-look": L.key, "aria-pressed": String(!!on), title: L.name },
+      h("span", { class: "pv", style: `background:${pal.bg};color:${pal.ink};font-family:'${font}'` }, "Aa", h("i", { style: `background:${acc}` })), h("span", { class: "nm" }, L.name));
+    b.addEventListener("pointerdown", (e) => e.preventDefault()); b.onclick = () => onPick(L); return b;
+  }
+  /* the stretch's chip in the transcript: its look, in that look's own colours */
+  function spanChip(sp, k) {
+    const { pal, font } = lookPal(sp.look);
+    return `<span class="spc" role="button" tabindex="0" contenteditable="false" data-s="${k}" style="--sb:${pal.bg};--sf:${pal.ink};font-family:'${font}'" title="${esc(sp.name)} · tap for its transitions">${esc(sp.name)}<small>${esc((VC.TRANSITIONS[sp.tin] || "").toLowerCase())}</small></span>`;
+  }
+  function openSpan(k, rect) {
+    const sp = SPANS()[k]; if (!sp) return; closeSel(true); closeInsp(); const pop = $("#txspan"); TX.span = k;
+    const cur = lookKeyOf(sp.look), T = Object.entries(VC.TRANSITIONS);
+    const head = h("div", { class: "t" }, sp.name, h("small", {}, `${tc(info(sp.a).s)} → ${tc(info(sp.b).e)} · ${plural(spanWords(sp), "word")}`));
+    const lk = h("div", { class: "lks" }); LOOKS().forEach((L) => lk.append(lookChip(L, lookKeyOf(L.rec) === cur, (L2) => { spanEdit(k, { look: L2.rec, name: L2.name }, `stretch · ${L2.name}`); openSpan(k); })));
+    const tr = (label, key) => { const o = h("div", { class: "opts" });
+      T.forEach(([v, l]) => { const b = h("button", { type: "button", "data-t": key + ":" + v, "aria-pressed": String((sp[key] || "pixel") === v) }, l.toLowerCase());
+        b.addEventListener("pointerdown", (e) => e.preventDefault());
+        b.onclick = () => { prefs[key] = v; savePrefs(); spanEdit(k, { [key]: v }, `${label} · ${l.toLowerCase()}`); openSpan(k); preview(k, key); }; o.append(b); });
+      return h("div", { class: "xrow" }, h("span", { class: "k" }, label), o); };
+    const ms = sp.ms == null ? 700 : +sp.ms, v = h("b", {}, (ms / 1000).toFixed(1) + " s"), inp = h("input", { type: "range", min: 200, max: 2000, step: 100, value: ms, "aria-label": "Transition length", "data-k": "ms" });
+    inp.oninput = () => { prefs.tms = +inp.value; savePrefs(); v.textContent = (+inp.value / 1000).toFixed(1) + " s"; spanEdit(k, { ms: +inp.value }, `transition · ${v.textContent}`, "span-ms:" + sp.id); };
+    const acts = h("div", { class: "acts" });
+    const pin = h("button", { class: "ghost", type: "button", "data-a": "in" }, "play the way in"); pin.onclick = () => preview(k, "tin");
+    const pout = h("button", { class: "ghost", type: "button", "data-a": "out" }, "the way out"); pout.onclick = () => preview(k, "tout");
+    const rm = h("button", { class: "ghost", type: "button", "data-a": "remove" }, "back to the default look"); rm.onclick = () => { closeSpan(); setSpans(cutOut(SPANS(), sp.a, sp.b), `${sp.name} · removed`); };
+    acts.append(pin, pout, rm);
+    pop.replaceChildren(head, h("div", { class: "lab" }, "look"), lk, tr("in", "tin"), tr("out", "tout"),
+      h("div", { class: "xrow" }, h("span", { class: "k" }, "length"), h("div", { class: "rng" }, inp, v)), acts);
+    const el = $(`#txc .spc[data-s="${k}"]`); place(pop, rect || (el ? el.getBoundingClientRect() : $("#txc").getBoundingClientRect()));
+    $$("#txspans .spcard").forEach((c) => c.classList.toggle("on", +c.dataset.s === k));
+  }
+  function closeSpan() { $("#txspan").hidden = true; TX.span = -1; $$("#txspans .spcard.on").forEach((c) => c.classList.remove("on")); }
+  /* hear and see a transition: from a little before the edge, through it */
+  function preview(k, which) {
+    const sp = SPANS()[k]; if (!sp) return; const T = which === "tout" ? info(sp.b).e + 0.1 : info(sp.a).s, d = (sp.ms == null ? 700 : +sp.ms) / 1000;
+    seek(Math.max(0, T - d - 1.2)); au.play().catch(() => {});
+  }
+  function renderSpans() {
+    const box = $("#txspans"); if (!box || !TX.open) return; const list = SPANS();
+    if (!list.length) { box.replaceChildren(h("p", { class: "xhint" }, "hold words in the transcript, then pick a look: that stretch plays in it, then the captions go back to the default look below.")); return; }
+    box.replaceChildren(...list.map((sp, k) => {
+      const { pal, font } = lookPal(sp.look), c = h("button", { type: "button", class: "spcard", "data-s": k },
+        h("span", { class: "pv", style: `background:${pal.bg};color:${pal.ink};font-family:'${font}'` }, sp.name),
+        h("span", { class: "tm" }, `${tc(info(sp.a).s)} · ${(VC.TRANSITIONS[sp.tin] || "").toLowerCase()} in, ${(VC.TRANSITIONS[sp.tout] || "").toLowerCase()} out`),
+        h("span", { class: "q" }, spanText(sp)));
+      c.onclick = () => { toView(sp.a); requestAnimationFrame(() => openSpan(k)); };
+      return c;
+    }));
+  }
+  $("#txc").addEventListener("click", (e) => { const c = e.target.closest(".spc"); if (c) { e.stopPropagation(); openSpan(+c.dataset.s, c.getBoundingClientRect()); } }, true);
+  $("#txc").addEventListener("keydown", (e) => { const c = e.target.closest && e.target.closest(".spc"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSpan(+c.dataset.s); } });
 
   // ---------- one word's own card (a tap): its time, what it was, its theme, and the quick edits
   function openInsp(i, editing) {
@@ -536,7 +547,7 @@
   document.addEventListener("pointerdown", (e) => {
     if (!TX.open) return;
     for (const id of ["#txsel", "#txinsp"]) { const p = $(id); if (!p.hidden && !p.contains(e.target)) { if (id === "#txinsp" && e.target.closest && e.target.closest("#txc .xw")) continue; if (id === "#txsel" && e.target.closest && e.target.closest("#txc")) continue; id === "#txinsp" ? closeInsp() : closeSel(); } }
-    if (!$("#txqs").hidden && !(e.target.closest && e.target.closest(".qwrap"))) $("#txqs").hidden = true;
+    { const p = $("#txspan"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".spc,.spcard,.lkblk"))) closeSpan(); }
   }, true);
   $("#txlog").addEventListener("scroll", () => { if (!$("#txinsp").hidden) { const el = $(`#txc [data-i="${TX.pin}"]`); if (el) place($("#txinsp"), el.getBoundingClientRect()); } if (!$("#txsel").hidden && TX.held.length) { const el = $(`#txc [data-i="${TX.held[TX.held.length - 1]}"]`); if (el) place($("#txsel"), el.getBoundingClientRect()); } selDraw(); mmDraw(); }, { passive: true });
   for (const ev of ["wheel", "touchmove"]) $("#txlog").addEventListener(ev, () => { TX.userScroll = performance.now(); followUI(); }, { passive: true });
@@ -548,79 +559,10 @@
     $$("#txth .xtc").forEach((c) => { const k = cnt.get(c.dataset.n) || 0; c.classList.toggle("as-all", !!ws.length && k === ws.length); c.classList.toggle("as-some", k > 0 && k < ws.length); });
   }
 
-  // ---------- the left panel: themes and sets as cards
-  function card(name, count, color, sys, qn) {
-    const lo = keyN(name), q = qn.neg.has(lo) ? "neg" : qn.or.has(lo) ? "or" : qn.pos.has(lo) ? "on" : "";
-    const el = h("div", { class: "xtc" + (q ? " q-" + q : "") + (!sys && thHidden(name) ? " off" : "") + (name.length > 15 ? " wide" : ""), "data-n": name, "data-sys": sys ? "" : null, style: `--c:${color};--pxb:${pxEdge(color)}`, role: "button", tabindex: "0", "aria-label": `${name}, ${plural(count, "word")}`, title: sys ? SETS[name] : "" },
-      h("span", { class: "bn" }, sys ? `${ICONS[name]} ${name}` : name), h("span", {}, q ? h("b", { class: "qb" }, q === "neg" ? "¬" : q === "or" ? "∪" : "∩") : null), h("span", { class: "bct" }, String(count)));
-    let holdT = 0, held = false;
-    el.addEventListener("pointerdown", () => { held = false; holdT = setTimeout(() => { held = true; qToggle(name, "not"); }, 520); });
-    for (const ev of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(ev, () => clearTimeout(holdT));
-    el.addEventListener("click", (e) => { if (held) return; qToggle(name, e.altKey ? "not" : e.shiftKey ? "or" : "and"); });
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); qToggle(name, "and"); } });
-    el.addEventListener("contextmenu", (e) => { e.preventDefault(); qToggle(name, "not"); });
-    if (!sys) { el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") light(name); }); el.addEventListener("pointerleave", () => light(null));
-      // the theme's colour in the captions, on or off (the studio's old theme switch)
-      const off = thHidden(name), hb = h("button", { class: "thh", type: "button", "aria-pressed": String(off), "aria-label": `${off ? "show" : "hide"} ${name}'s colour in the captions`, title: off ? "colour hidden in the captions · tap to show" : "tap to hide this colour in the captions" }, off ? "○" : "●");
-      hb.addEventListener("pointerdown", (e) => e.stopPropagation());
-      hb.onclick = (e) => { e.stopPropagation(); const s = new Set(P.thOff || []); s.has(name) ? s.delete(name) : s.add(name); look({ thOff: [...s] }, `${name} · colour ${s.has(name) ? "hidden" : "shown"}`); renderAll(); };
-      el.append(hb); }
-    return el;
-  }
-  function light(name) {  // hovering a theme card washes its words in its colour, and marks them on the map
-    TX.hover = name; $$("#txc .xw.lit").forEach((x) => x.classList.remove("lit"));
-    if (name) { const c = colOf(name); $$("#txc .xw").forEach((x) => { if (thName(+x.dataset.i) === name) { x.classList.add("lit"); x.style.setProperty("--lc", c); } }); }
-    mmDraw();
-  }
-  function renderTags() {
-    if (!TX.open) return; const qn = queryNames(TX.q), U = ALL(), cnt = new Map();
-    U.forEach((i) => { const n = thName(i); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); });
-    const th = thList().filter((n) => cnt.has(n) || TX.q.toLowerCase().includes(keyN(n)));
-    $("#txth").replaceChildren(...(th.length ? th.map((n) => card(n, cnt.get(n) || 0, colOf(n), false, qn)) : [h("p", { class: "xhint" }, "no themes in this recording yet. select words and name a theme.")]));
-    $("#txsets").replaceChildren(...Object.keys(SETS).map((n) => card(n, (sysSet(n) || new Set()).size, INK.ink2, true, qn)));
-    heldUI();
-  }
+  function light() {}
+  function renderTags() { renderSpans(); }
 
-  // ---------- the filter line
-  const qi = $("#txq"); let qT = 0, qsi = 0;
-  function qTok() { const v = qi.value, p = qi.selectionStart ?? v.length, m = v.slice(0, p).match(/#?[\p{L}\p{N}_\-.']*$/u); return { tok: m ? m[0].replace(/^#/, "") : "", a: m ? p - m[0].length : p, p }; }
-  function qSug() {
-    const { tok } = qTok(), lo = keyN(tok), box = $("#txqs"); if (!lo || document.activeElement !== qi) { box.hidden = true; return []; }
-    const all = [...thList().map((n) => ({ n: tagName(n), c: colOf(n) })), ...Object.keys(SETS).map((n) => ({ n, sys: ICONS[n] }))];
-    const os = all.filter((o) => keyN(o.n).includes(lo) && keyN(o.n) !== lo).sort((a, b) => keyN(b.n).startsWith(lo) - keyN(a.n).startsWith(lo) || a.n.localeCompare(b.n)).slice(0, 7);
-    if (!os.length) { box.hidden = true; return []; } qsi = clamp(qsi, 0, os.length - 1);
-    box.replaceChildren(...os.map((o, i) => { const b = h("button", { type: "button", class: i === qsi ? "xon" : "", role: "option" }, o.sys ? h("span", { style: "width:8px;color:var(--ink2)" }, o.sys) : h("i", { class: "xsw", style: `--c:${o.c}` }), o.n); b.addEventListener("pointerdown", (e) => e.preventDefault()); b.onclick = () => qPick(o.n); return b; }));
-    box.hidden = false; return os;
-  }
-  function qPick(n) { const { a, p } = qTok(), v = qi.value; qi.value = v.slice(0, a) + n + " " + v.slice(p).replace(/^\s*/, ""); const c = a + n.length + 1; qi.setSelectionRange(c, c); $("#txqs").hidden = true; setQ(qi.value, true); }
-  qi.addEventListener("input", () => { const v = normQ(qi.value); if (v !== qi.value) { const p = qi.selectionStart - (qi.value.length - v.length); qi.value = v; qi.setSelectionRange(p, p); } qsi = 0; qSug(); clearTimeout(qT); qT = setTimeout(() => setQ(qi.value, true), 110); });
-  qi.addEventListener("keydown", (e) => {
-    const box = $("#txqs");
-    if (!box.hidden) { const os = qSug(); if (e.key === "ArrowDown") { qsi++; qSug(); e.preventDefault(); return; } if (e.key === "ArrowUp") { qsi--; qSug(); e.preventDefault(); return; } if ((e.key === "Enter" || e.key === "Tab") && os[qsi]) { e.preventDefault(); qPick(os[qsi].n); return; } if (e.key === "Escape") { box.hidden = true; e.preventDefault(); return; } }
-    if (e.key === "Escape") { qi.value = ""; setQ("", true); qi.blur(); } if (e.key === "Enter") { clearTimeout(qT); setQ(qi.value, true); box.hidden = true; }
-  });
-
-  // ---------- tools
-  function opts(host, label, key, list, after) {
-    const row = h("div", { class: "xrow" }, h("span", { class: "k" }, label)), o = h("div", { class: "opts" });
-    list.forEach(([v, l]) => { const b = h("button", { type: "button", "aria-pressed": String(prefs[key] === v) }, l); b.onclick = () => { prefs[key] = v; savePrefs(); $$("button", o).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); (after || renderLog)(); }; o.append(b); });
-    row.append(o); host.append(row);
-  }
-  function rng(host, label, key, a, b, stp, unit) {
-    const v = h("b", {}, prefs[key] + unit), inp = h("input", { type: "range", min: a, max: b, step: stp, value: prefs[key], "aria-label": label });
-    inp.oninput = () => { prefs[key] = +inp.value; v.textContent = prefs[key] + unit; savePrefs(); renderLog(); };
-    host.append(h("div", { class: "xrow" }, h("span", { class: "k" }, label), h("div", { class: "rng" }, inp, v)));
-  }
-  function buildTools() {
-    const pg = $("#txt-page"), mk = $("#txt-mark"), sl = $("#txt-sel");
-    rng(pg, "size", "lfs", 14, 24, 1, "px"); rng(pg, "width", "mw", 40, 90, 2, "ch");
-    opts(pg, "fillers", "fillers", [["show", "shown"], ["hide", "hidden"]]);
-    opts(pg, "arrive", "arrive", [[true, "on"], [false, "off"]], () => {});
-    opts(mk, "themes", "mark", [["bookend", "bookend"], ["underline", "underline"], ["wash", "wash"], ["ink", "ink"]]);
-    mk.append(h("p", { class: "xhint" }, "dotted: heard with doubt · dashed: a glossary term waiting for a yes · a red point: corrected · struck: out of the captions"));
-    opts(sl, "band", "hl", [["ember", "ember"], ["tide", "tide"], ["stone", "stone"], ["scan", "scan"], ["circuit", "circuit"]], () => { $("#txlogi").dataset.hl = prefs.hl; selDraw(); });
-    sl.append(h("p", { class: "xhint" }, "drag across words, or tap one. on a phone, hold a word, then pull the handles."));
-  }
+  function buildTools() {}
 
   // ---------- playback: the scrub as the loudness of the voice, the playing word lit in the log
   const RATES = [1, 1.25, 1.5, 2];
@@ -665,39 +607,7 @@
   au.addEventListener("play", () => { if (TX.open) $("#txplay").textContent = "pause"; });
   au.addEventListener("pause", () => { if (TX.open) $("#txplay").textContent = "play"; });
 
-  // ---------- the map: the recording in miniature, top to bottom in time; themes in their colours, corrections in vermilion
-  const MM = { drag: false };
-  function mmDraw() {
-    if (!TX.open || !base) return; const c = $("#txmini"), r = c.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); if (!r.height) return;
-    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); const g = c.getContext("2d"), H = c.height, W = c.width, dur = data.duration || 1;
-    const narrow = r.width < 30, cols = narrow ? 4 : 10, cw = W / cols;
-    BLK.forEach((B) => B.ids.forEach((i, k) => {
-      const I = info(i), th = thName(i), y = Math.round(((I.s) / dur) * H), x = Math.round((k % cols) * cw);
-      let col = INK.ink, a = 0.35;
-      if (I.rm) { col = INK.ink3; a = 0.25; } else if (I.fx) { col = INK.acc; a = 1; } else if (th && !thHidden(th)) { col = colOf(th); a = TX.hover && TX.hover !== th ? 0.25 : 0.95; }
-      if (TX.hover && th !== TX.hover && !I.fx) a = Math.min(a, 0.18);
-      g.globalAlpha = a; g.fillStyle = col; g.fillRect(x, y, Math.max(1, cw - dpr), Math.max(1, Math.round(1.5 * dpr)));
-    }));
-    g.globalAlpha = 1;
-    // what the log shows now, as an outline; the playing moment, as a line
-    const log = $("#txlog"), L = log.getBoundingClientRect(), bl = $$("#txc .blk"); let t0 = null, t1 = null;
-    for (const b of bl) { const rr = b.getBoundingClientRect(); if (rr.bottom < L.top || rr.top > L.bottom) continue; const B = BLK[+b.dataset.b]; if (t0 == null) t0 = B.s; t1 = B.e; }
-    if (t0 != null) { g.strokeStyle = INK.ink3; g.lineWidth = dpr; g.strokeRect(dpr / 2, Math.round((t0 / dur) * H), W - dpr, Math.max(3, Math.round(((t1 - t0) / dur) * H))); }
-    g.fillStyle = INK.acc; g.fillRect(0, Math.round(((au.currentTime || 0) / dur) * H) - dpr, W, 2 * dpr);
-  }
-  (() => {
-    const c = $("#txmini"), tip = $("#txmtip");
-    const at = (e) => { const r = c.getBoundingClientRect(); return clamp((e.clientY - r.top) / r.height, 0, 1) * (data.duration || 1); };
-    const blkAt = (t) => { let k = 0; for (const B of BLK) { if (B.s <= t) k = B.k; else break; } return BLK[k]; };
-    const show = (e) => { const t = at(e), B = blkAt(t), r = c.getBoundingClientRect(), br = $("#txlogw").getBoundingClientRect();
-      tip.querySelector("b").textContent = fmt(t); tip.querySelector("small").textContent = B ? B.ids.slice(0, 6).map((i) => info(i).text).join(" ") : "";
-      tip.style.top = e.clientY - br.top + "px"; if (r.left - br.left < 120) { tip.style.left = r.right - br.left + 8 + "px"; tip.style.right = "auto"; } else { tip.style.right = br.right - r.left + 8 + "px"; tip.style.left = "auto"; } tip.classList.add("xon"); return B; };
-    const go = (e) => { const B = show(e); if (!B) return; const el = $(`#txc .blk[data-b="${B.k}"]`), log = $("#txlog"); if (el) { log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top - log.clientHeight * 0.35; TX.userScroll = performance.now(); followUI(); } mmDraw(); };
-    c.addEventListener("pointerdown", (e) => { MM.drag = true; c.setPointerCapture(e.pointerId); go(e); });
-    c.addEventListener("pointermove", (e) => { if (MM.drag) go(e); else if (e.pointerType === "mouse") show(e); });
-    c.addEventListener("pointerup", () => { MM.drag = false; tip.classList.remove("xon"); }); c.addEventListener("pointerleave", () => { if (!MM.drag) tip.classList.remove("xon"); });
-    c.addEventListener("dblclick", (e) => { seek(at(e)); });
-  })();
+  function mmDraw() {}
 
   // ---------- the picture: the captions as they will look, playing along (a copy of the studio's stage)
   function picDraw() {}  // the stage canvas itself sits in the picture section now; nothing to copy
@@ -729,6 +639,13 @@
     el.onclick = () => look(Object.assign(VC.params(saved ? saved.params : { preset: name }), kept()), `look · ${saved ? saved.name : name}`);
     return el;
   }
+  /* theme colours in the captions, on or off (words are themed in the transcript, from their cards) */
+  function themeToggles() {
+    const box = h("div", { class: "thtg" }, h("span", { class: "k" }, "theme colours"));
+    thList().forEach((n) => { const off = thHidden(n), b = h("button", { type: "button", class: "xchip", "data-th": n, "aria-pressed": String(!off), style: `--c:${colOf(n)}`, title: off ? "hidden in the captions · tap to show" : "shown in the captions · tap to hide" }, h("i", { class: "xsw", style: `--c:${colOf(n)}` }), n);
+      b.onclick = () => { const st = new Set(P.thOff || []); st.has(n) ? st.delete(n) : st.add(n); look({ thOff: [...st] }, `${n} · colour ${st.has(n) ? "hidden" : "shown"}`); renderAll(); buildCtl(); }; box.append(b); });
+    return thList().length ? box : null;
+  }
   function buildCtl() {
     const host = $("#txctl"); host.replaceChildren();
     const looksBox = h("div", { class: "tl", id: "txlooks" });
@@ -740,8 +657,8 @@
       const n = nm.value.replace(/\s+/g, " ").trim() || `${P.preset} · ${P.palette}`, L = { id: "L" + Date.now().toString(36), name: uniqueName(n), params: diff(), at: Date.now() };
       looks.push(L); if (typeof drawLooks === "function") drawLooks(); persistLooks(); nm.value = ""; toast(`saved · ${L.name}`); buildCtl();
     });
-    host.append(sec("looks", "looks", looksBox, h("div", { class: "field", style: "margin-top:6px" }, nm),
-      h("p", { class: "xlegend" }, "tap: the whole recording · next: hold words, then a look, for that stretch alone")));
+    host.append(sec("looks", "default look", looksBox, h("div", { class: "field", style: "margin-top:6px" }, nm),
+      h("p", { class: "xlegend" }, "the default look: the whole recording outside the stretches. for a stretch, hold words in the transcript, then pick a look.")));
     const pals = h("div", { class: "pals" });
     Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, title: n, "aria-label": n, "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` }); b.onclick = () => look({ palette: n }, `colour · ${n.toLowerCase()}`); pals.append(b); });
     const fonts = h("div", { class: "fonts" });
@@ -754,7 +671,7 @@
     host.append(sec("voice", "voice", ...SL["voice-sliders"].map(ctlRange)));
     host.append(sec("meaning", "meaning", ...SL["meaning-sliders"].map(ctlRange),
       ctlOpts("Cards", "cards", [[0, "off"], [1, "checked terms"]], (v) => look({ cards: v }, `definition cards · ${v ? "on" : "off"}`)),
-      ctlOpts("Fillers", "fillers", [["hide", "hidden"], ["show", "shown"]])));
+      ctlOpts("Fillers", "fillers", [["hide", "hidden"], ["show", "shown"]]), themeToggles()));
     const dirs = h("div", { class: "opts" });
     DIRECTIONS.forEach((d) => { const b = h("button", { type: "button", "data-dir": d.name, "aria-pressed": "false", title: d.note }, d.name.toLowerCase()); b.onclick = () => look(Object.assign({ after: "live" }, d.v), `live energy · ${d.name.toLowerCase()}`); dirs.append(b); });
     host.append(sec("motion", "motion",
@@ -807,8 +724,8 @@
     const inField = /INPUT|TEXTAREA/.test(e.target.tagName), mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (inField) return;
-    if (e.key === "Escape") { e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (TX.q) { qi.value = ""; setQ("", true); } return; }
-    if (e.key === "/") { e.preventDefault(); qi.focus(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (!$("#txspan").hidden) closeSpan(); return; }
+    if (e.key === "l" && !mod && heldNow().length) { e.preventDefault(); const ids = heldNow(); openSel(ids); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }
     if (e.key === " ") { e.preventDefault(); au.paused ? au.play().catch(() => {}) : au.pause(); return; }
     if (!mod && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setView(["transcript", "video", "thumbnail"][+e.key - 1]); return; }
     const held = !$("#txsel").hidden ? TX.held : TX.pin >= 0 ? [TX.pin] : [];
@@ -900,15 +817,18 @@
     const el = $("#txstrip"); if (!el || TX.view !== "video" || !data) return;
     const S = window.__stage, d = S ? S.deckNow() : [], dur = data.duration || 1, own = Array.isArray(P.deck), draft = (data.deck || []).length;
     const on = +P.stage === 1, LN = (k) => ((window.VVTokens && VVTokens.layouts[k]) || {}).name || k;
-    el.innerHTML = `<div class="sthd"><span class="lab">slides</span><span class="xhint" style="margin:0">${on ? (d.length ? `${plural(d.length, "slide")}${own ? "" : " · Claude's draft"}` : "none yet") : "slides show with the stage on (left panel · stage)"}</span>
+    const sps = SPANS(), lkTrack = `<div class="sthd"><span class="lab">looks</span><span class="xhint" style="margin:0">${sps.length ? `${plural(sps.length, "stretch", "stretches")} · ${esc(P.preset)} elsewhere` : `${esc(P.preset)} throughout · hold words in the transcript to give a stretch its own look`}</span></div>
+      <div class="strk lkt">${sps.map((sp, k) => { const { pal, font } = lookPal(sp.look), a = info(sp.a).s, b = info(sp.b).e; return `<button type="button" class="lkblk" data-s="${k}" style="left:${(100 * a) / dur}%;width:${Math.max(0.6, (100 * (b - a)) / dur)}%;background:${pal.bg};color:${pal.ink};font-family:'${font}'" title="${esc(sp.name)} · ${esc(fmt(a))}–${esc(fmt(b))}">${esc(sp.name)}</button>`; }).join("")}<i class="sph"></i></div>`;
+    el.innerHTML = lkTrack + `<div class="sthd"><span class="lab">slides</span><span class="xhint" style="margin:0">${on ? (d.length ? `${plural(d.length, "slide")}${own ? "" : " · Claude's draft"}` : "none yet") : "slides show with the stage on (left panel · stage)"}</span>
       <span class="sacts"><button class="ghost" type="button" data-a="add">+ slide here</button><button class="ghost" type="button" data-a="ask">ask Claude for a draft</button>${own && draft ? `<button class="ghost" type="button" data-a="draft">back to the draft</button>` : ""}</span></div>
-      <div class="strk">${d.map((s, i) => `<button type="button" class="sblk${on ? "" : " dim"}" data-i="${i}" style="left:${(100 * s.startMs) / 1000 / dur}%;width:${Math.max(0.6, (100 * ((s.endMs || 0) - s.startMs)) / 1000 / dur)}%" title="${esc(fmt(s.startMs / 1000))} · ${esc(LN(s.layout))}${s.title ? " · " + esc(s.title) : ""}"><b>${esc(LN(s.layout))}</b><span>${esc(s.title || s.kicker || (s.media && s.media.name) || "")}</span></button>`).join("")}<i class="sph"></i></div>`;
+      <div class="strk${!on && !d.length ? " none" : ""}">${d.map((s, i) => `<button type="button" class="sblk${on ? "" : " dim"}" data-i="${i}" style="left:${(100 * s.startMs) / 1000 / dur}%;width:${Math.max(0.6, (100 * ((s.endMs || 0) - s.startMs)) / 1000 / dur)}%" title="${esc(fmt(s.startMs / 1000))} · ${esc(LN(s.layout))}${s.title ? " · " + esc(s.title) : ""}"><b>${esc(LN(s.layout))}</b><span>${esc(s.title || s.kicker || (s.media && s.media.name) || "")}</span></button>`).join("")}<i class="sph"></i></div>`;
     $$(".sblk", el).forEach((b) => (b.onclick = () => S && S.openSlide(+b.dataset.i)));
+    $$(".lkblk", el).forEach((b) => (b.onclick = () => openSpan(+b.dataset.s, b.getBoundingClientRect())));
     $$("[data-a]", el).forEach((b) => (b.onclick = () => { if (!S) return; const a = b.dataset.a; if (a === "add") S.addSlide(); else if (a === "ask") S.askDraft(); else S.useDraft(); setTimeout(stripDraw, 300); }));
     stripHead();
   }
-  function stripHead() { const ph = $("#txstrip .sph"); if (ph && data) ph.style.left = (100 * (au.currentTime || 0)) / (data.duration || 1) + "%"; }
-  { let last = ""; setInterval(() => { if (!TX.open || TX.view !== "video") return; const k = JSON.stringify([P.deck, P.stage, data && (data.deck || []).length]); if (k !== last) { last = k; stripDraw(); } stripHead(); }, 300); }
+  function stripHead() { $$("#txstrip .sph").forEach((ph) => { if (data) ph.style.left = (100 * (au.currentTime || 0)) / (data.duration || 1) + "%"; }); }
+  { let last = ""; setInterval(() => { if (!TX.open || TX.view !== "video") return; const k = JSON.stringify([P.deck, P.stage, P.spans, P.preset, data && (data.deck || []).length]); if (k !== last) { last = k; stripDraw(); } stripHead(); }, 300); }
 
   // ---------- the studio opens here: at once, with a loading line until the recording arrives
   tx.classList.add("xon"); document.body.classList.add("tx-on"); makeAssets(); panels();
@@ -917,5 +837,5 @@
       const bl = document.getElementById("blocker"); if (bl && bl.style.display === "block" && bl.innerHTML) { blocked(bl.innerHTML); return; }
       if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
     }; wait(); }
-  window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, setQ, undo, redo, info, blocks: () => BLK };
+  window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK };
 })();

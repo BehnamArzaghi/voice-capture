@@ -13,9 +13,9 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `index.html`, `app.js` | Recorder and Library tabs |
 | `studio.html` | Caption studio: state, saving, drawing, the word, term and slide sheets. Its own tabs (Look, Voice, Motion, Words, Thumbnail, Stage) are retired from view; `?classic=1` shows them (old tests, repair) |
 | `viavoce.js`, `studio-stage.js` | Via Voce (Gen 2): the stage around the captions (slides, images, clips, tetris, caption plate, grain), shared by studio and renderer; and the slide editing (`window.__stage`: `deckNow`, `openSlide`, `addSlide`, `useDraft`, `askDraft`) |
-| `transcript.js`, `transcript.css` | The studio's interface, in LOG's form: three centre views (transcript, video, thumbnail) over the studio's code, one home per function, one undo history |
+| `transcript.js`, `transcript.css` | The studio's interface, in LOG's form: three centre views (transcript, video, thumbnail) over the studio's code, one home per function, one undo history; stretches in their own looks |
 | `viavoce.tokens.js` | **Generated** by `tools/build_styles.py` from `design/viavoce.json` + `design/tokens.json`: the stage's themes, idioms, layouts and polyominoes |
-| `engine.js` | Caption engine (video frames, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
+| `engine.js` | Caption engine (video frames, stretches in other looks with their transitions, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
 | `shared.js` | `VCDrive`: Drive helpers used by both pages |
 | `log.css`, `log.js` | LOG's look for every page: house look plus eight style options (Typewriter, Manuscript, Poster, Mission, Night, Score, Ticker, Plain) and two idioms (pixel, rounded), picked in Settings, remembered per device (`log.style`, `log.idiom`). Keeps the old `window.ArzStyle` API |
 | `arzaghi.css`, `arzaghi.js` | The retired Arzaghi app styles. **Generated** by `tools/build_styles.py`; no page loads them now. Kept so they can come back |
@@ -58,18 +58,24 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 
 ## The studio (LOG view)
 - `studio.html` opens straight into the LOG view (`transcript.js`), built from Behnam's LOG artifact (https://claude.ai/artifact/TVxQGdFmDkQpJhpLA4HoLP). The old tabs stay in the page, hidden (`html.logui .wrap`), and their code keeps running: saving, rendering, thumbnails, sheets. `?classic=1` shows the old page instead.
-- Header: `‹ library`, the pixel title (VIA VOCE), the recording's name, save state, the filter, undo/redo, the panel buttons, and the view switch (transcript · video · thumbnail; keys 1 2 3; remembered per device).
+- Header: `‹ library`, the pixel title (VIA VOCE), the recording's name, save state, undo/redo, the panel buttons (looks, picture), and the view switch (transcript · video · thumbnail; keys 1 2 3; remembered per device). LOG's filter, sets, theme filter cards, time map and page/mark/select tools were taken out as not serving captioning.
 - One home per function:
   - Words (corrections, strikes, emphasis, marks, themes, glossary requests): the transcript (word card on tap, selection card on drag or hold). A word tapped on the picture opens the same card (`openWord` is overridden).
-  - The video's look (looks, colour, typeface, format, voice, meaning, motion, sound, stage, render): the left panel.
+  - Stretches (held words played in another look, then back to the default): the "play this stretch in" row of the held-words card; each stretch's chip in the transcript opens its card (look, transition in, transition out, length, preview, back to the default). The left panel lists them; the video view's timeline shows them as a looks track.
+  - The default look (looks, colour, typeface, format, voice, meaning with the theme colour switches, motion, sound, stage, render): the left panel.
   - Slides: the timeline under the picture in the video view; a block opens the slide sheet (`studio-stage.js`).
   - The thumbnail: its own view, with the studio's thumbnail panel (`#p-thumb`) moved beside the picture (desktop) or under it (phone).
-- One canvas: the studio's `#stage` moves between the picture section of the tools (transcript view) and the middle (`#txvbox`, video and thumbnail views); `stageBox` is overridden to fit where it is. In the video view on desktop the transcript moves to the side column (`#txcol`) and the picture takes the middle; on a phone the picture sits above the transcript. Tools (page, mark, select, keys) show only in the transcript view.
+- One canvas: the studio's `#stage` moves between the picture section of the tools (transcript view) and the middle (`#txvbox`, video and thumbnail views); `stageBox` is overridden to fit where it is. In the video view on desktop the transcript moves to the side column (`#txcol`) and the picture takes the middle; on a phone the picture sits above the transcript. The picture panel (picture, keys) shows only in the transcript view.
 - It writes only what the old controls wrote (`fixes`, `P.*`, `GL`, `TH`), through `act()`, `look()` and a wrapped `setT()`, so one undo history covers words, look and thumbnail (a slider drag is one step). Struck words are `fixes[i] = ""`: out of the captions, still shown crossed out.
-- Theme cards carry a dot that hides or shows that theme's colour in the captions (`P.thOff`).
+- Theme colours in the captions are switched in the left panel's meaning section (`P.thOff`); words are themed from their cards.
 - Studio messages that used to replace the page (not signed in, not processed yet) show in the transcript area (`block` is wrapped).
 - Class names carry an `x` prefix where the studio's CSS uses the same name.
-- Next phase (not built): select a stretch and give it its own caption look, with Re-minding's pixel transitions and the style card's tetris and rhizome motifs between looks.
+
+## Stretches (P.spans, drawn by engine.js)
+- `P.spans`: `[{id, a, b, name, look, tin, tout, ms}]`; `a`..`b` are word indices (inclusive), `look` is a look recipe (`{preset}` or a saved look's `params`), `tin`/`tout` are keys of `VC.TRANSITIONS` (cut, fade, wipe, push, pixel, mosaic, blocks, rhizome), `ms` the transition length. Per recording (in `KEEP`, never in a look).
+- `buildScene` keeps each run of words (a stretch, or the default look between stretches) in its own scene: the top scene holds the default runs, `scene.spans[k].scene` each stretch (`spanParams`: the stretch's look with the recording's edits, themes, marks, format and slides). A phrase never crosses a run's edge, and a phrase hands over where the next run starts. `scene.runs` lists the runs in order.
+- `draw` picks the run being spoken; across an edge it draws both scenes into buffers and composes them with the transition, starting 0.8 × length before the new run's first word. Cell transitions (pixel, blocks, rhizome) are seeded by the stretch id, so renders repeat exactly (tested in `tests/test_tools.py`). Blocks use the style card's three spot pigments; rhizome grows along a random tree and draws its tips as hairlines.
+- Re-minding's own transitions were not consulted for this; the set above is drawn from the style card's motifs.
 
 ## Data contracts (keep backward compatible)
 - `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, data}`. `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.
@@ -80,6 +86,7 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
   - `params.thEdits` maps a word index to a theme name, with `""` for no theme. Older edits use numeric indices.
   - `params.thOff` lists hidden themes. Like `edits` and `thEdits`, it belongs to the recording and is never saved in a look.
   - `params.marks` maps a word index to `strike`, `accent`, `tag` or `none` (typed marks `~~x~~`, `^x^`, `[X]` work too). Per recording.
+  - `params.spans`: stretches in other looks (see Stretches).
   - `params.deck`: the Via Voce slides once edited in the studio (per recording; null = use Claude's draft, `data.deck`). A slide: `{id, startMs, endMs, layout, kicker, title, body, note, part, captions, cards[{text, voice, tone}], media{src, type, name, clip, fit, loop, start, parts}, speaker{...}}`. Stage look keys: `stage, vvTheme, vvIdiom, vvVoice, upcoming, history, grain, decayFloor, hairlines, deckOn`.
   - `deckReq`: `{at}` when he asks Claude for a slide draft. Claude answers with `notes.py deck` (sets `data.deck` and the captions' `deckAt`, same rev).
 - `Studio/<id>.thumbnail.png`: the thumbnail, saved from the Thumbnail tab.
