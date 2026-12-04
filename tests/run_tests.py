@@ -572,15 +572,26 @@ async def t_transcript(p, base):
         i = await pg.evaluate("[...document.querySelectorAll('#txc .xw')].find(e => e.textContent.trim() === 'Whitehead').dataset.i")
         await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_selector("#txinsp:not([hidden])")
         await pg.screenshot(path=f"{H.OUT}/tx_word_{name}.png")
-        await pg.click("#txinsp [data-a=correct]"); await pg.keyboard.type("Whiteheads"); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(400)
+        C(await pg.evaluate("document.activeElement && document.activeElement.getAttribute('aria-label') === 'Corrected word' && document.activeElement.selectionEnd > 0"), f"transcript: a tapped word opens ready to type ({name})")
+        await pg.keyboard.type("Whiteheads"); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(400)
         fx = await pg.evaluate("window.__studio.fixes")
-        C(fx.get(i) == "Whiteheads", f"transcript: correct a word in its card ({name})", fx)
+        C(fx.get(i) == "Whiteheads" and await pg.evaluate("document.getElementById('txinsp').hidden"), f"transcript: enter keeps the correction and closes the card ({name})", fx)
         C(await pg.evaluate(f"document.querySelector('#txc [data-i=\"{i}\"]').classList.contains('cr')"), f"transcript: a corrected word carries LOG's red point ({name})")
         # tab keeps it and goes on to the next word
-        await pg.click("#txinsp [data-a=correct]"); await pg.keyboard.press("Control+A"); await pg.keyboard.type("Whitehead"); await pg.keyboard.press("Tab"); await pg.wait_for_timeout(400)
+        await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(150); await pg.keyboard.type("Whitehead"); await pg.keyboard.press("Tab"); await pg.wait_for_timeout(400)
         st = await pg.evaluate("[window.__tx.state.pin, document.activeElement && document.activeElement.getAttribute('aria-label'), window.__studio.fixes]")
         C(st[0] > int(i) and st[1] == "Corrected word" and i not in st[2], f"transcript: tab keeps the word and opens the next for correcting ({name})", st)
         await pg.keyboard.press("Escape"); await pg.keyboard.press("Escape")
+        # typing then tapping elsewhere keeps what was typed
+        j = await pg.evaluate("[...document.querySelectorAll('#txc .xw')][4].dataset.i")
+        await pg.click(f"#txc [data-i='{j}']"); await pg.wait_for_timeout(150); await pg.keyboard.type("zz"); await pg.mouse.click(5, h - 5); await pg.wait_for_timeout(300)
+        C((await pg.evaluate("window.__studio.fixes")).get(j) == "zz" and await pg.evaluate("document.getElementById('txinsp').hidden"), f"transcript: tapping away keeps the typed word and closes the card ({name})")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        # scrolled away from the playing word: a prompt to go back to it
+        await pg.evaluate("au.currentTime = 2; window.__tx.state.userScroll = performance.now(); document.getElementById('txlog').scrollTop = 99999; document.getElementById('txlog').dispatchEvent(new Event('scroll'))"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("!document.getElementById('txnow').hidden"), f"transcript: scrolled away, the prompt to go back to the playing word shows ({name})")
+        await pg.click("#txnow"); await pg.wait_for_timeout(500)
+        C(await pg.evaluate("document.getElementById('txnow').hidden"), f"transcript: the prompt brings the playing word back into view ({name})")
         # select three words: the band and the card; strike, undo, redo
         await pg.evaluate("""(() => { const ws = [...document.querySelectorAll('#txc .xw')].slice(6, 9), r = document.createRange();
             r.setStartBefore(ws[0]); r.setEndAfter(ws[2]); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()""")

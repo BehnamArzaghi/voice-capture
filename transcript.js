@@ -46,7 +46,7 @@
     </aside>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txstrip" aria-label="Slides"></div><div id="txtinfo"></div></div>
-      <div id="txlogw"><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div></div>
+      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
         <button class="xbtn sm" id="txplay" type="button">play</button>
         <div class="opts" id="txrate" role="group" aria-label="Speed"></div>
@@ -200,7 +200,7 @@
   $("#txc").addEventListener("click", (e) => {
     const el = e.target.closest(".el"); if (el) { el.classList.toggle("open"); return; }
     const bt = e.target.closest(".bt"); if (bt) { seek(+bt.dataset.t - 0.2); return; }
-    const sp = e.target.closest(".xw"); if (sp && getSelection().isCollapsed) { closeSel(); openInsp(+sp.dataset.i); }
+    const sp = e.target.closest(".xw"); if (sp && getSelection().isCollapsed) { closeSel(); openInsp(+sp.dataset.i, true); }
   });
 
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
@@ -501,6 +501,7 @@
 
   // ---------- one word's own card (a tap): its time, what it was, its theme, and the quick edits
   function openInsp(i, editing) {
+    if (TX.editing) commitEdit();
     if (!exists(i)) return; const I = info(i), pop = $("#txinsp");
     TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = $(`#txc [data-i="${i}"]`); if (el) el.classList.add("ins");
     const kids = [h("div", { class: "t" }, tc(I.s), h("small", {}, `→ ${tc(I.e)}`))];
@@ -523,25 +524,30 @@
       b.onclick = () => { theme([i], ""); openInsp(i); }; kids.push(h("div", { class: "tgs" }, b)); }
     else kids.push(h("div", { class: "m" }, "no theme"));
     const acts = h("div", { class: "acts" });
-    const cb = h("button", { class: "ghost", type: "button", "data-a": "correct" }, "correct"); cb.onclick = () => editWord(i, acts);
-    const sb = h("button", { class: "ghost", type: "button" }, I.rm ? "back" : "strike"); sb.onclick = () => { strike([i]); openInsp(i); };
+    const cb = h("button", { class: "ghost", type: "button", "data-a": "correct" }, "correct"); cb.onclick = () => openInsp(i, true);
+    const sb = h("button", { class: "ghost", type: "button", "data-a": "strike" }, I.rm ? "back" : "strike"); sb.onclick = () => { TX.editing = null; strike([i]); closeInsp(); };
     const tb = h("button", { class: "ghost", type: "button" }, "theme"); tb.onclick = () => { closeInsp(); openSel([i], el && el.getBoundingClientRect()); setTimeout(() => { const x = $("#txsel .field input"); if (x) x.focus(); }, 30); };
     const pb = h("button", { class: "ghost", type: "button" }, "play"); pb.onclick = () => playFrom(i);
-    acts.append(cb, sb, tb, pb); kids.push(acts);
+    TX.editing = null;
+    if (editing) { acts.append(sb, tb, pb); kids.splice(1, 0, editField(i)); } else acts.append(cb, sb, tb, pb);
+    kids.push(acts);
     pop.replaceChildren(...kids); if (el) place(pop, el.getBoundingClientRect()); heldUI();
-    if (editing) editWord(i, acts);
+    if (editing) { const inp = pop.querySelector("input[data-edit]"); inp.focus({ preventScroll: true }); inp.select(); }
   }
-  /* correcting in the card: enter keeps it, tab keeps it and goes on to the next word (shift-tab, the one before), esc leaves it */
-  function editWord(i, acts) {
-    const I = info(i), inp = h("input", { value: I.rm ? "" : I.text, "aria-label": "Corrected word", maxlength: "80", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
-    acts.replaceWith(h("div", { class: "field" }, h("span", { class: "lab" }, "correct"), inp)); inp.focus(); inp.select();
+  /* correcting in the card: a tap opens the word ready to type. enter keeps it and closes the card, tab keeps it and goes on to
+     the next word (shift-tab, the one before), esc leaves it as it was; tapping elsewhere keeps what was typed */
+  function editField(i) {
+    const I = info(i), v0 = I.rm ? "" : I.text, inp = h("input", { value: v0, "data-edit": "", "aria-label": "Corrected word", maxlength: "80", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
+    TX.editing = { i, inp, v0 };
     inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); correct(i, inp.value); requestAnimationFrame(() => openInsp(i)); }
-      else if (e.key === "Tab") { e.preventDefault(); correct(i, inp.value); const j = step(i, e.shiftKey ? -1 : 1); requestAnimationFrame(() => { if (j >= 0) { toView(j); openInsp(j, true); } else openInsp(i); }); }
-      else if (e.key === "Escape") { e.preventDefault(); openInsp(i); }
+      if (e.key === "Enter") { e.preventDefault(); commitEdit(); closeInsp(); }
+      else if (e.key === "Tab") { e.preventDefault(); commitEdit(); const j = step(i, e.shiftKey ? -1 : 1); requestAnimationFrame(() => { if (j >= 0) { toView(j); openInsp(j, true); } else closeInsp(); }); }
+      else if (e.key === "Escape") { e.preventDefault(); TX.editing = null; closeInsp(); }
     });
+    return h("div", { class: "field" }, inp);
   }
-  function closeInsp() { $("#txinsp").hidden = true; TX.pin = -1; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); heldUI(); }
+  function commitEdit() { const E = TX.editing; TX.editing = null; if (E && E.inp.value.trim() !== E.v0.trim()) correct(E.i, E.inp.value); }
+  function closeInsp() { if (TX.editing) commitEdit(); $("#txinsp").hidden = true; TX.pin = -1; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); heldUI(); }
   const step = (i, d) => { let q = i + d; while (q >= 0 && q < N() && (!exists(q) || !$(`#txc [data-i="${q}"]`))) q += d; return q >= 0 && q < N() ? q : -1; };
   function toView(i) { const el = $(`#txc [data-i="${i}"]`), log = $("#txlog"); if (!el) return; const r = el.getBoundingClientRect(), L = log.getBoundingClientRect(); if (r.top < L.top + 40 || r.bottom > L.bottom - 40) log.scrollTop += r.top - (L.top + L.height * 0.4); }
   document.addEventListener("pointerdown", (e) => {
@@ -551,6 +557,7 @@
   }, true);
   $("#txlog").addEventListener("scroll", () => { if (!$("#txinsp").hidden) { const el = $(`#txc [data-i="${TX.pin}"]`); if (el) place($("#txinsp"), el.getBoundingClientRect()); } if (!$("#txsel").hidden && TX.held.length) { const el = $(`#txc [data-i="${TX.held[TX.held.length - 1]}"]`); if (el) place($("#txsel"), el.getBoundingClientRect()); } selDraw(); mmDraw(); }, { passive: true });
   for (const ev of ["wheel", "touchmove"]) $("#txlog").addEventListener(ev, () => { TX.userScroll = performance.now(); followUI(); }, { passive: true });
+  { let nbT = 0; $("#txlog").addEventListener("scroll", () => { cancelAnimationFrame(nbT); nbT = requestAnimationFrame(nowBtn); }, { passive: true }); }
 
   // the theme cards that the held words carry light up: solid when all of them do, dashed when some do
   function heldUI() {
@@ -602,8 +609,16 @@
     const el = $(`#txc [data-i="${k}"]`); if (el) { el.classList.add("now"); const b = el.closest(".blk"); if (b) b.classList.add("playing"); }
     const following = prefs.follow && !(TX.userScroll && performance.now() - TX.userScroll < 4000);
     if (el && following && (!au.paused || force)) { const log = $("#txlog"), r = el.getBoundingClientRect(), L = log.getBoundingClientRect(); const dy = r.top - (L.top + L.height * 0.4); if (Math.abs(dy) > L.height * 0.22 || force) log.scrollTo({ top: log.scrollTop + dy, behavior: force || reduced ? "auto" : "smooth" }); }
-    followUI();
+    followUI(); nowBtn();
   }
+  /* shown when the playing word is out of sight because the transcript was scrolled away from it; a tap goes back and follows again */
+  function nowBtn() {
+    const b = $("#txnow"); if (!b || !TX.open) return; const el = TX.lastNow >= 0 ? $(`#txc [data-i="${TX.lastNow}"]`) : null;
+    if (!el) { b.hidden = true; return; }
+    const r = el.getBoundingClientRect(), L = $("#txlog").getBoundingClientRect(), away = r.bottom < L.top + 8 || r.top > L.bottom - 8;
+    b.hidden = !away || (L.height < 40); if (!b.hidden) b.querySelector("b").textContent = r.bottom < L.top ? "↑" : "↓";
+  }
+  $("#txnow").onclick = () => { prefs.follow = true; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); requestAnimationFrame(nowBtn); };
   au.addEventListener("play", () => { if (TX.open) $("#txplay").textContent = "pause"; });
   au.addEventListener("pause", () => { if (TX.open) $("#txplay").textContent = "play"; });
 
@@ -781,7 +796,7 @@
     return [Math.max(40, cw), Math.max(24, ch), ch];
   };
   /* a word tapped on the picture opens its card in the transcript (the thumbnail keeps its own word sheet) */
-  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); toView(i); requestAnimationFrame(() => openInsp(i)); };
+  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); toView(i); requestAnimationFrame(() => openInsp(i, true)); };
   /* a message the studio would have shown on its old page (no recording, sign-in needed, not processed yet) */
   if (typeof block === "function") { const block0 = block; block = function (html) { block0(html); blocked(html); }; }
   function blocked(html) { tx.classList.add("xon"); $("#txc").innerHTML = `<p class="empty">${html}</p>`; }
