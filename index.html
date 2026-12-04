@@ -6,8 +6,9 @@
 <meta name="theme-color" content="#F4D8CD">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="arzaghi.css">
-<script src="arzaghi.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
+<link rel="stylesheet" href="log.css">
+<script src="log.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -102,10 +103,10 @@
   }
 </style>
 </head>
-<body>
+<body class="lg">
 <div class="wrap" id="app">
   <header>
-    <h1>Voice capture</h1>
+    <h1 class="log-brand"><canvas id="brandpx" aria-hidden="true"></canvas><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Voice capture</span></h1>
     <span class="chip off" id="acct">Not connected</span>
     <button class="icon-btn" id="gear" aria-label="Settings">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -136,5 +137,10 @@
 <script src="config.js"></script>
 <script src="shared.js"></script>
 <script src="app.js"></script>
+<script>
+  /* the name, drawn in cells as LOG's is; redrawn when the style or the fonts change */
+  (function () { var c = document.getElementById("brandpx"), go = function () { if (window.LOG) LOG.pixelTitle(c, "VOICE CAPTURE"); };
+    go(); if (document.fonts) document.fonts.ready.then(go); document.addEventListener("log:style", function () { setTimeout(go, 30); }); })();
+</script>
 </body>
 </html>

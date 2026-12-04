@@ -182,12 +182,13 @@
   seg("vvUpcoming", "upcoming", [["hidden", "Hidden until spoken"], ["muted", "Muted"]]);
   seg("vvHistory", "history", [["0", "Off"], ["1", "Earlier lines fade"]], (v) => setP({ history: +v }));
   slider($("vvSliders"), ["grain", "Fresco grain", "Paper and stone texture over everything (0.16 at most, so video stays clean)", 0, 0.16, 0.01]);
-  $("addSlide").onclick = addSlide;
-  $("useDraft").onclick = () => { setP({ deck: null }); toast("Showing Claude's draft again."); };
-  $("askDraft").onclick = async () => {
+  const useDraft = () => { setP({ deck: null }); toast("Showing Claude's draft again."); };
+  const askDraft = async () => {
     deckReq = { at: Date.now() }; await saveEdits(true);
     toast("Draft requested. The next time Claude processes your voice notes it drafts slides from the transcript; they show here.", 6000);
   };
+  $("addSlide").onclick = addSlide; $("useDraft").onclick = useDraft; $("askDraft").onclick = askDraft;
+  window.__stage = { deckNow, openSlide, addSlide, useDraft, askDraft };  // the studio's video view draws its slide timeline from these
   // keep the slide list in step with playback and with the recording (Claude's draft arrives after boot)
   let lastCur = -2, lastN = -1;
   document.querySelector('#tabs [data-t="stage"]').addEventListener("click", () => drawSlides());

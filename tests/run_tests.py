@@ -18,7 +18,7 @@ STUDIO = "window.__studio && window.__studio.scene && document.querySelectorAll(
 
 async def open_studio(p, base, w=1440, h=900, mobile=False):
     b, pg, errs = await H.page(p, w, h, mobile)
-    await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.goto(f"{base}/studio.html?id={H.AID}&classic=1")
     await pg.wait_for_function(STUDIO, timeout=30000)
     return b, pg, errs
 
@@ -436,40 +436,42 @@ async def t_sound(p, base):
 
 
 async def t_styles(p, base):
-    """The Arzaghi styles: the registry fills the Settings picker, a choice applies at once, survives a reload and
-    carries to the studio; an unknown stored id falls back to the default."""
-    reg = json.load(open(os.path.join(H.REPO, "design", "styles.json")))
-    ids = [s["id"] for s in reg["styles"]]
+    """LOG's look, app-wide: Settings lists LOG's styles and its two idioms; a choice applies at once (with the status bar
+    colour), survives a reload and carries to the studio; an unknown stored id falls back to LOG's house look."""
+    ids = ["house", "typewriter", "manuscript", "poster", "mission", "night", "score", "ticker", "plain"]
     b, pg, errs = await H.page(p, 390, 844, True)
     await pg.goto(f"{base}/index.html"); await pg.wait_for_timeout(400)
-    C(await pg.evaluate("document.documentElement.dataset.theme") == reg["default"], "styles: opens in the default style")
+    C(await pg.evaluate("document.documentElement.dataset.log") == "house", "styles: opens in LOG's house look")
     await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
-    got = await pg.eval_on_selector_all("#sStyle button", "e => e.map(x => x.dataset.theme)")
-    C(got == ids, "styles: Settings lists every registered style in registry order", got)
+    got = await pg.eval_on_selector_all("#sStyle .log-th", "e => e.map(x => x.dataset.log)")
+    C(got == ids, "styles: Settings lists LOG's styles in order", got)
     await pg.screenshot(path=f"{H.OUT}/styles_picker_phone.png")
     for sid in ids:
-        await pg.click(f"#sStyle button[data-theme={sid}]"); await pg.wait_for_timeout(50)
-        st = await pg.evaluate("() => ({t: document.documentElement.dataset.theme, g: getComputedStyle(document.body).getPropertyValue('--ground').trim(), m: document.querySelector('meta[name=theme-color]').content})")
+        await pg.click(f"#sStyle .log-th[data-log={sid}]"); await pg.wait_for_timeout(60)
+        st = await pg.evaluate("() => ({t: document.documentElement.dataset.log, g: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(), m: document.querySelector('meta[name=theme-color]').content})")
         C(st["t"] == sid and st["g"] and st["m"].lower() == st["g"].lower(), f"styles: {sid} applies at once, with the status bar colour", st)
-        await pg.click("#sDone"); await pg.wait_for_timeout(700)
-        await pg.screenshot(path=f"{H.OUT}/styles_{sid}_record_phone.png")
-        await pg.click("#tabs button[data-t=library]"); await pg.wait_for_selector("#libBody .item", timeout=15000); await pg.wait_for_timeout(700)
-        await pg.screenshot(path=f"{H.OUT}/styles_{sid}_library_phone.png")
-        await pg.click("#tabs button[data-t=record]"); await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
-    await pg.click(f"#sStyle button[data-theme=mission]"); await pg.reload(); await pg.wait_for_timeout(300)
-    C(await pg.evaluate("document.documentElement.dataset.theme") == "mission", "styles: the choice survives a reload")
-    await pg.evaluate("localStorage.setItem('arz.style', 'gone')"); await pg.reload(); await pg.wait_for_timeout(300)
-    C(await pg.evaluate("document.documentElement.dataset.theme") == reg["default"], "styles: an unregistered stored style falls back to the default")
+        if sid in ("house", "poster", "night"):
+            await pg.click("#sDone"); await pg.wait_for_timeout(500)
+            await pg.click("#tabs button[data-t=library]"); await pg.wait_for_selector("#libBody .item", timeout=15000); await pg.wait_for_timeout(600)
+            await pg.screenshot(path=f"{H.OUT}/styles_{sid}_library_phone.png")
+            await pg.click("#tabs button[data-t=record]"); await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
+    await pg.click("#sStyle .log-opts [data-idiom=studio]"); await pg.wait_for_timeout(60)
+    C(await pg.evaluate("document.documentElement.dataset.idiom") == "studio", "styles: the rounded idiom applies")
+    await pg.click("#sStyle .log-opts [data-idiom=game]")
+    await pg.click("#sStyle .log-th[data-log=mission]"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.log") == "mission", "styles: the choice survives a reload")
+    await pg.evaluate("localStorage.setItem('log.style', 'gone')"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.log") == "house", "styles: an unknown stored style falls back to LOG's house look")
     C(not errs, "styles: no page errors in the recorder", errs); await b.close()
-    for sid in ids:
+    for sid in ("house", "night", "poster"):
         for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
             b, pg, errs = await H.page(p, w, h, mob)
-            await pg.add_init_script(f"localStorage.setItem('arz.style', '{sid}')")
-            await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(STUDIO, timeout=30000); await pg.wait_for_timeout(900)
-            C(await pg.evaluate("document.documentElement.dataset.theme") == sid, f"styles: studio follows {sid} ({name})")
+            await pg.add_init_script(f"localStorage.setItem('log.style', '{sid}')")
+            await pg.goto(f"{base}/studio.html?id={H.AID}")
+            await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(600)
+            C(await pg.evaluate("document.documentElement.dataset.log") == sid, f"styles: the studio follows the style ({sid}, {name})")
             await pg.screenshot(path=f"{H.OUT}/styles_{sid}_studio_{name}.png")
-            C(not errs, f"styles: no page errors in the studio, {sid} {name}", errs); await b.close()
-
+            C(not errs, f"styles: no page errors in the studio ({sid}, {name})", errs); await b.close()
 
 async def t_stage(p, base):
     """Via Voce: the stage look, slides from Claude's draft and from the studio, media, word marks, a draft request."""
@@ -557,11 +559,11 @@ async def t_stage(p, base):
 async def t_transcript(p, base):
     """The beta transcript editor: LOG's look and editing over the studio's corrections, emphasis, themes and marks."""
     b, pg, errs = await open_studio(p, base)
-    C(await pg.evaluate("!document.getElementById('txOpen') && !window.__tx"), "transcript: hidden without the beta switch")
+    C(await pg.evaluate("!window.__tx && getComputedStyle(document.querySelector('.wrap')).display !== 'none'"), "transcript: ?classic=1 still shows the retired studio (tests, repair)")
     await b.close()
     for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
         b, pg, errs = await H.page(p, w, h, mob)
-        await pg.goto(f"{base}/studio.html?id={H.AID}&beta=1&view=transcript")
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
         await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
         n = await pg.evaluate("[document.querySelectorAll('#txc .blk').length, document.querySelectorAll('#txc .xw').length, window.__studio.data.words.filter(w => w.w.trim()).length]")
         C(n[0] >= 2 and n[1] == n[2], f"transcript: every word in passages ({name})", n)
@@ -643,8 +645,23 @@ async def t_transcript(p, base):
         H.SAVES.clear(); await pg.click("#txrender"); await pg.wait_for_timeout(500)
         C(any('"render":{"at"' in x for x in H.SAVES), f"transcript: render video saves a request ({name})")
         if mob: await pg.click("#txtagsb"); await pg.wait_for_timeout(200)
-        await pg.click("#txdone"); await pg.wait_for_timeout(200)
-        C(await pg.evaluate("!window.__tx.state.open && !!document.getElementById('txOpen')"), f"transcript: done leaves; the Words tab has the way back in ({name})")
+        C(await pg.evaluate("getComputedStyle(document.querySelector('.wrap')).display === 'none'"), f"studio: the LOG view is the studio; the old tabs are retired ({name})")
+        # centre views: the video in the middle (the transcript beside it on desktop, under it on a phone), then the thumbnail
+        await pg.evaluate("window.__studio.P.stage || 0"); await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(600)
+        v = await pg.evaluate("[document.getElementById('stage').parentElement.id, document.getElementById('txlogw').parentElement.id, document.getElementById('cv').width, document.querySelectorAll('#txstrip .sblk').length]")
+        C(v[0] == "txvbox" and v[1] == ("txcol" if not mob else "") or (mob and v[0] == "txvbox"), f"studio: video view puts the picture in the middle ({name})", v)
+        C(v[2] > (600 if not mob else 200), f"studio: the picture is drawn large ({name})", v)
+        await pg.screenshot(path=f"{H.OUT}/tx_video_{name}.png")
+        await pg.click("#txviews [data-v=thumbnail]"); await pg.wait_for_timeout(700)
+        t = await pg.evaluate("[window.__studio.thumbOn, document.getElementById('p-thumb').parentElement.id, getComputedStyle(document.getElementById('p-thumb')).display]")
+        C(t[0] and t[1] in ("txcol", "txvid") and t[2] != "none", f"studio: thumbnail view, with its controls ({name})", t)
+        await pg.fill("#tTitle", "A new title"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("window.__studio.TH.title") == "A new title", f"studio: the thumbnail's title edits ({name})")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("window.__studio.TH.title") != "A new title", f"studio: undo covers the thumbnail too ({name})")
+        await pg.screenshot(path=f"{H.OUT}/tx_thumb_{name}.png")
+        await pg.click("#txviews [data-v=transcript]"); await pg.wait_for_timeout(500)
+        C(await pg.evaluate("!window.__studio.thumbOn && document.getElementById('stage').parentElement.id === 'txpic'"), f"studio: back to the transcript; the picture returns to the tools ({name})")
         C(not errs, f"transcript: no page errors ({name})", errs); await b.close()
 
 

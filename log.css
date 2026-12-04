@@ -1,0 +1,74 @@
+/* LOG's look for the whole app. log.js sets the style option's colours on :root (the house look needs none: it is below, with
+   its dark set following the device as LOG's does). This file maps them onto every variable the pages use, then draws the
+   shared parts (buttons, chips, options, sheets, fields, headings) the LOG way: pixel frames in the game idiom, hairline
+   rounded lines in the studio idiom. */
+:root{--paper:#F7F3EB;--card:#F7F3EB;--ink:#1B1916;--ink2:#5F574B;--ink3:#6F6C67;--line:rgba(27,25,22,.16);--acc:#E0452A;--accsoft:rgba(224,69,42,.12);--acclit:rgba(224,69,42,.22);--on-acc:#FFFFFF;
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--serif:var(--sans);--radius-arz:10px;color-scheme:light}
+@media (prefers-color-scheme:dark){:root[data-log="house"]{--paper:#1B1915;--card:#1B1915;--ink:#ECE5D7;--ink2:#ABA392;--ink3:#8C877E;--line:rgba(236,229,215,.16);--acc:#F2603F;--accsoft:rgba(242,96,63,.14);--acclit:rgba(242,96,63,.26);--on-acc:#1B1915;color-scheme:dark}}
+:root{
+  --ground:var(--paper);--surface:var(--card);--muted:var(--ink3);--neutral:var(--ink3);--accent:var(--acc);--accent-text:var(--acc);
+  --field:var(--acc);--on-field:var(--on-acc);--red:var(--acc);--hi:var(--accsoft);--sel:var(--acclit);
+  --line2:color-mix(in srgb,var(--ink) 30%,transparent);--fill:color-mix(in srgb,var(--ink) 6%,var(--paper));
+  --ok:#2F9475;--warn:#B7791F;--err:var(--acc);--info:#2E78B7;
+  --ok-bg:color-mix(in srgb,#2F9475 16%,var(--paper));--warn-bg:color-mix(in srgb,#E2A422 20%,var(--paper));--err-bg:color-mix(in srgb,var(--acc) 16%,var(--paper));--info-bg:color-mix(in srgb,#2E78B7 14%,var(--paper));
+  --f-ui:var(--sans);--f-display:var(--sans);--f-text:var(--serif);--font-display:var(--sans);--font-body:var(--sans);--font-label:var(--sans);
+  --r-ctl:0px;--r-card:0px;--r-in:0px;--radius:0px;--control-radius:0px;--title-weight:700;--title-tracking:-.01em;
+  --rule:1px;--rule-color:var(--line);--scrim:rgba(20,18,16,.32);--panel-shadow:none;--panel-bg:var(--card);
+  --ease:cubic-bezier(.2,.7,.2,1);--px-btn:none;--px-pop:none;--px-accb:none}
+html[data-idiom="studio"]{--r-ctl:999px;--r-card:var(--radius-arz);--r-in:var(--radius-arz);--radius:var(--radius-arz)}
+html,body{background:var(--paper);color:var(--ink)}
+body{font-family:var(--sans)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+/* ---------- shared parts, LOG's way (recorder, library, and the studio's sheets) ---------- */
+.lg h1,.lg h2{font-family:var(--sans)}
+.lg h2{display:flex;align-items:center;gap:8px;font:500 11px/1 var(--sans)!important;letter-spacing:.08em!important;text-transform:uppercase;color:var(--ink)!important;border-top:0!important;padding-top:0!important;margin:22px 0 10px}
+.lg h2::before{content:"";width:5px;height:5px;background:var(--acc);flex:none}
+.lg h2 button{margin-left:auto}
+.lg .btn,.lg h2 button,.lg .acts button,.lg .acts a,.sheet .btn,.sheet .chip,.lg .chip{border:3px solid transparent!important;border-image:var(--px-btn) 4 fill / 3px stretch!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:var(--ink)!important;font-family:var(--sans)!important}
+.lg .btn.primary,.sheet .btn.primary{border-image-source:var(--px-accb)!important;color:var(--on-acc)!important}
+.lg .btn.danger{color:var(--acc)!important}
+.lg .chip.on,.sheet .chip.on{background:var(--accsoft)!important;box-shadow:inset 0 -2px 0 var(--acc)!important}
+html[data-idiom="studio"] .lg .btn,html[data-idiom="studio"] .lg h2 button,html[data-idiom="studio"] .lg .acts button,html[data-idiom="studio"] .lg .acts a,html[data-idiom="studio"] .sheet .btn,html[data-idiom="studio"] .sheet .chip,html[data-idiom="studio"] .lg .chip{border:1px solid var(--line)!important;border-image:none!important;border-radius:999px!important}
+html[data-idiom="studio"] .lg .btn.primary,html[data-idiom="studio"] .sheet .btn.primary{background:var(--acc)!important;border-color:var(--acc)!important}
+.lg .seg,.sheet .seg{background:none!important;padding:0!important;gap:2px;border-radius:0!important;flex-wrap:wrap}
+.lg .seg button,.sheet .seg button{flex:0 0 auto!important;background:none!important;box-shadow:none!important;border-radius:0!important;font:500 12px/1 var(--sans)!important;letter-spacing:.04em;color:var(--ink3)!important;min-height:30px!important;padding:6px 8px!important}
+.lg .seg button.on,.sheet .seg button.on{color:var(--ink)!important;box-shadow:inset 0 -2px 0 var(--acc)!important}
+.lg .tabs{background:none!important;padding:0!important;gap:14px;border-radius:0!important}
+.lg .tabs button{flex:0 0 auto!important;background:none!important;box-shadow:none!important;font:italic 14px var(--sans)!important;color:var(--ink2)!important;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;padding:0 2px!important;min-height:34px}
+.lg .tabs button.on{color:var(--ink)!important;text-decoration-color:var(--acc);text-decoration-thickness:2px}
+.lg .item,.lg .lib-card{border:4px solid transparent!important;border-image:var(--px-btn) 4 fill / 4px stretch!important;border-radius:0!important;box-shadow:none!important;background:var(--card)!important}
+html[data-idiom="studio"] .lg .item,html[data-idiom="studio"] .lg .lib-card{border:1px solid var(--line)!important;border-image:none!important;border-radius:var(--radius-arz)!important}
+.lg .badge{border-radius:0!important;font:500 10.5px/1 var(--sans)!important;letter-spacing:.06em;text-transform:uppercase;padding:4px 6px!important}
+.lg .notice{border-radius:0!important;background:var(--ink)!important;color:var(--paper)!important;font-size:13px}
+.lg .field input[type=text],.sheet input.name,.sheet .ttext,.lg .ttext{border:0!important;border-radius:0!important;background:linear-gradient(90deg,var(--ink3) 50%,transparent 0) bottom left/4px 1px repeat-x!important;padding:6px 0!important;font-family:var(--sans)!important;color:var(--ink)!important;outline:none}
+.lg .field input[type=text]:focus,.sheet input.name:focus,.sheet .ttext:focus,.lg .ttext:focus{background:linear-gradient(var(--ink),var(--ink)) bottom left/100% 2px no-repeat!important}
+.lg .field label,.sheet .tlabel,.lg .tlabel{font:500 10px/1 var(--sans)!important;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)!important}
+.sheet{background:var(--card)!important;border:4px solid transparent!important;border-image:var(--px-pop) 4 fill / 4px stretch!important;border-radius:0!important;box-shadow:0 -10px 28px rgba(0,0,0,.1)!important;z-index:320!important;font-family:var(--sans)}
+html[data-idiom="studio"] .sheet{border:1px solid var(--line)!important;border-image:none!important;border-radius:var(--radius-arz) var(--radius-arz) 0 0!important}
+.sheet-bg,#sheetBg{z-index:310!important}
+.sheet .grab{border-radius:0!important;height:3px!important;background:var(--line2)!important}
+.sheet h3{font:500 12px/1.3 var(--sans)!important;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)!important}
+.sheet .w{font:500 17px/1.3 var(--sans)!important;color:var(--ink)!important}
+.sheet h2{display:flex;align-items:center;gap:8px;font:500 11px/1 var(--sans)!important;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)!important;border:0!important}
+.sheet h2::before{content:"";width:5px;height:5px;background:var(--acc);flex:none}
+.sheet .muted,.lg .small,.lg .sub,.lg .meta{color:var(--ink3)}
+.lg input[type=range],.sheet input[type=range]{accent-color:var(--acc)}
+.lg .rec{background:var(--acc)!important;box-shadow:none!important}
+.lg .ring{border-style:dashed!important}
+.lg .timer{font-family:var(--sans)!important;font-weight:500!important;font-variant-numeric:tabular-nums}
+.log-brand{display:flex;align-items:center;gap:8px;flex:1}
+.log-brand::before{content:"";width:5px;height:5px;background:var(--acc);flex:none}
+.log-brand canvas{image-rendering:pixelated;display:block}
+
+/* the style picker (Settings): LOG's swatches and the idiom */
+.log-ths{display:flex;flex-wrap:wrap;gap:6px}
+.log-th{appearance:none;width:26px;height:26px;border:1px solid var(--line);cursor:pointer;padding:0;background:linear-gradient(135deg,var(--c) 62%,var(--c2) 62%)}
+.log-th[aria-pressed="true"]{outline:2px solid var(--acc);outline-offset:2px}
+.log-thn{font:500 11px var(--sans);color:var(--ink2);margin:6px 0 2px}
+.log-opts{display:flex;gap:2px}
+.log-opts button{appearance:none;border:0;background:none;padding:6px 8px;font:500 12px/1 var(--sans);color:var(--ink3);cursor:pointer}
+.log-opts button[aria-pressed="true"]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--acc)}
+
+/* the library: a little air between cards */
+.lg #libBody .item + .item{margin-top:8px}

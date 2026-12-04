@@ -1,22 +1,18 @@
-/* Transcript editor (beta): the caption studio's transcript, edited the way LOG is.
-   Loaded after studio.html's script and studio-stage.js; it uses the studio's globals (data, base, fixes, GL, P, setP, au, cv, CAP,
-   applyFixes, rebuild, whenBuilt, saveEdits, renderWords, effTh, thList, termOf, statusOf, glOp, findSeq, selTerm, textOf, fmt, scene).
+/* The caption studio, as a LOG. Loaded after studio.html's script and studio-stage.js; it is the studio's whole interface.
+   The studio's original tabs and sheets are retired from view (?classic=1 shows them, for tests and repair); their code still runs
+   underneath and keeps every saved edit and render working. This file uses the studio's globals (data, base, fixes, GL, P, setP,
+   au, cv, CAP, TH, setT, applyFixes, rebuild, whenBuilt, saveEdits, effTh, thList, termOf, statusOf, glOp, findSeq, selTerm,
+   textOf, fmt, scene, thumbOn, resize, stageBox).
 
-   Shown only with the beta switch: open the studio once with &beta=1 (remembered on this device; &beta=0 turns it off).
-   It writes exactly what the studio's word sheet writes, so Claude's pipeline needs nothing new:
-     fixes[i]       a corrected word ("" = taken out of the captions; shown here struck, still readable)
-     P.edits[i]     emphasis: emph | normal | quiet
-     P.thEdits[i]   a theme name ("" = none), here, everywhere, or (through GL) in the Notion glossary
-     P.marks[i]     strike | accent | tag
-   Undo and redo here cover all four. The look is LOG's own (transcript.css). */
+   Centre views: transcript, video, thumbnail. One canvas (the studio's stage) moves to where it is needed: the picture section of
+   the tools in the transcript view, the middle of the screen in the video and thumbnail views (with the transcript, or the
+   thumbnail's own controls, in a side column on desktop).
+   Edits are the word sheet's: fixes[i] ("" = out of the captions, shown struck), P.edits, P.thEdits, P.marks, glossary
+   requests in GL; looks and the thumbnail too. One undo history covers them all. */
 "use strict";
 (() => {
-  const BETA = (() => {
-    const q = new URLSearchParams(location.search).get("beta");
-    try { if (q === "1") localStorage.setItem("vc-beta", "1"); if (q === "0") localStorage.removeItem("vc-beta"); return localStorage.getItem("vc-beta") === "1"; }
-    catch (e) { return q === "1"; }
-  })();
-  if (!BETA || !window.VC) return;
+  if (new URLSearchParams(location.search).get("classic") === "1" || !window.VC) return;
+  document.documentElement.classList.add("logui");
 
   // ---------- small tools (as in LOG)
   const h = (tag, props, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props || {})) { if (v == null || v === false) continue; if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat()) { if (c == null || c === false) continue; e.append(c instanceof Node ? c : document.createTextNode(String(c))); } return e; };
@@ -34,14 +30,15 @@
   const tx = h("div", { id: "tx", role: "dialog", "aria-label": "Transcript" });
   tx.innerHTML = `
   <div class="xtop">
-    <div class="brand"><canvas id="txtitle" aria-label="Transcript"></canvas></div>
+    <a class="ghost" id="txlib" href="./#library" aria-label="Back to the library">‹ library</a>
+    <div class="brand"><canvas id="txtitle" aria-label="Via Voce"></canvas></div>
     <span class="date" id="txdate"></span><span class="kept" id="txkept" aria-live="polite"></span>
     <div class="qwrap"><label class="qf" id="txqf"><span class="lab">filter</span><input id="txq" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="themes · changed · removed · unsure · /and /or /not · &quot;words&quot;" aria-label="Filter the transcript"></label><span class="qn" id="txqn"></span>
       <div class="pop xsug" id="txqs" hidden role="listbox" style="position:absolute;left:0;top:calc(100% + 6px)"></div></div>
     <div class="tbtns">
       <button class="ghost" id="txundo" type="button" disabled>undo</button><button class="ghost" id="txredo" type="button" disabled>redo</button>
       <button class="ghost" id="txtagsb" type="button" aria-pressed="true">themes</button><button class="ghost" id="txtoolsb" type="button" aria-pressed="true">tools</button>
-      <button class="ghost" id="txdone" type="button">done</button>
+      <span class="opts xviews" id="txviews" role="group" aria-label="View"><button type="button" data-v="transcript">transcript</button><button type="button" data-v="video">video</button><button type="button" data-v="thumbnail">thumbnail</button></span>
     </div>
   </div>
   <div class="body">
@@ -51,6 +48,7 @@
       <div id="txctl"></div>
     </aside>
     <main class="xstage">
+      <div id="txvid"><div id="txvbox"></div><div id="txstrip" aria-label="Slides"></div><div id="txtinfo"></div></div>
       <div id="txlogw"><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div>
         <canvas id="txmini" role="img" aria-label="Map of the recording: tap or drag to move through it"></canvas><div id="txmtip"><b></b><small></small></div></div>
       <div id="txpb" role="group" aria-label="Playback">
@@ -61,15 +59,16 @@
         <span class="pbt" id="txpbt"></span>
       </div>
     </main>
+    <aside class="side" id="txcol" aria-label="Side column"></aside>
     <aside class="side" id="txtools" aria-label="Tools">
-      <details open id="txpicd"><summary>picture</summary><div id="txpic" title="The captions as they will look. Tap to play or pause."><canvas id="txpicv"></canvas></div></details>
+      <details open id="txpicd"><summary>picture</summary><div id="txpic" title="The captions as they will look. Tap: play or pause · hold: compare with Plain · tap a word: its card"></div></details>
       <details open><summary>page</summary><div id="txt-page"></div></details>
       <details open><summary>mark</summary><div id="txt-mark"></div></details>
       <details open><summary>select</summary><div id="txt-sel"></div></details>
       <details><summary>keys</summary><div class="keys">
         <b>← →</b><span>the word before, after</span><b>shift ← →</b><span>widen the held words</span><b>enter</b><span>correct the word</span>
         <b>tab</b><span>while correcting: keep it, on to the next</span><b>delete</b><span>strike: out of the captions, or back</span>
-        <b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>/</b><span>the filter</span><b>esc</b><span>close, clear, leave</span></div></details>
+        <b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>/</b><span>the filter</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span></div></details>
     </aside>
   </div>
   <div class="pop" id="txsel" hidden role="dialog" aria-label="Held words"></div>
@@ -95,7 +94,7 @@
     drawTitle();
   }
   function drawTitle() {  // the name drawn in cells, as LOG's is
-    const c = $("#txtitle"), g = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), rows = 8, cell = 2, text = "TRANSCRIPT";
+    const c = $("#txtitle"), g = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), rows = 8, cell = 2, text = "VIA VOCE";
     g.font = "700 40px Inter, system-ui, sans-serif"; const capH = g.measureText("H").actualBoundingBoxAscent || 28, fs = (40 * rows) / capH;
     g.font = `700 ${fs}px Inter, system-ui, sans-serif`; const W = Math.ceil(g.measureText(text).width + text.length) + 4, H = rows + 3;
     g.canvas.width = W; g.canvas.height = H; g.font = `700 ${fs}px Inter, system-ui, sans-serif`; try { g.letterSpacing = "1px"; } catch (e) {}
@@ -283,20 +282,25 @@
   });
 
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
-  const snap = () => JSON.stringify({ fixes, GL, P });
+  const snap = () => JSON.stringify({ fixes, GL, P, TH });
   function put(s) {
-    const o = JSON.parse(s); fixes = o.fixes; GL = o.GL;
+    const o = JSON.parse(s); fixes = o.fixes; GL = o.GL; if (o.TH) { TH = o.TH; if (typeof syncThumb === "function") syncThumb(); }
     applyFixes(); setP(o.P, false); saveEdits();
     renderAll(); ctlSync(); whenBuilt(() => { themeCols(); renderAll(); picSoon(); if (typeof renderWords === "function") renderWords(); });
   }
   /* a change to the look (a card, an option, a slider): undoable like any edit; a slider's drag is one step */
   function look(patch, label, key) {
-    const before = snap(); setP(patch, false); const after = snap(); if (after === before) return;
+    const before = snap(); setP(patch, false); undoStep(label, before, snap(), key);
+  }
+  function undoStep(label, before, after, key) {
+    if (after === before) return;
     const last = TX.past[TX.past.length - 1];
     if (key && last && last.key === key && Date.now() - last.at < 2500) { last.after = after; last.at = Date.now(); }
     else { TX.past.push({ label, before, after, key, at: Date.now() }); if (TX.past.length > 300) TX.past.shift(); if (!key) toast(label); }
     TX.fut = []; undoUI(); ctlSync(); whenBuilt(picSoon);
   }
+  /* the thumbnail's controls (its own panel) step through the same history */
+  if (typeof setT === "function") { const setT0 = setT; setT = function (patch, lk) { const before = snap(); setT0(patch, lk, false); undoStep("thumbnail", before, snap(), "thumb:" + Object.keys(Object.assign({}, patch || {}, lk || {})).join(",")); }; }
   function act(label, fn) {
     const before = snap(); const patch = fn() || {};
     applyFixes(); setP(patch, false); saveEdits();
@@ -555,7 +559,12 @@
     el.addEventListener("click", (e) => { if (held) return; qToggle(name, e.altKey ? "not" : e.shiftKey ? "or" : "and"); });
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); qToggle(name, "and"); } });
     el.addEventListener("contextmenu", (e) => { e.preventDefault(); qToggle(name, "not"); });
-    if (!sys) { el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") light(name); }); el.addEventListener("pointerleave", () => light(null)); }
+    if (!sys) { el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") light(name); }); el.addEventListener("pointerleave", () => light(null));
+      // the theme's colour in the captions, on or off (the studio's old theme switch)
+      const off = thHidden(name), hb = h("button", { class: "thh", type: "button", "aria-pressed": String(off), "aria-label": `${off ? "show" : "hide"} ${name}'s colour in the captions`, title: off ? "colour hidden in the captions · tap to show" : "tap to hide this colour in the captions" }, off ? "○" : "●");
+      hb.addEventListener("pointerdown", (e) => e.stopPropagation());
+      hb.onclick = (e) => { e.stopPropagation(); const s = new Set(P.thOff || []); s.has(name) ? s.delete(name) : s.add(name); look({ thOff: [...s] }, `${name} · colour ${s.has(name) ? "hidden" : "shown"}`); renderAll(); };
+      el.append(hb); }
     return el;
   }
   function light(name) {  // hovering a theme card washes its words in its colour, and marks them on the map
@@ -691,17 +700,8 @@
   })();
 
   // ---------- the picture: the captions as they will look, playing along (a copy of the studio's stage)
-  $("#txpic").onclick = () => (au.paused ? au.play().catch(() => {}) : au.pause());
-  let picT = 0;
-  function picDraw(force) {
-    const p = $("#txpic"); if (!cv.width || tx.dataset.tools !== "open" || !$("#txpicd").open) return;
-    const now = performance.now(); if (!force && au.paused && now - picT < 400) return; picT = now;
-    const c = $("#txpicv"); if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
-    try { c.getContext("2d").drawImage(cv, 0, 0); } catch (e) {}
-  }
-
-  const picSoon = () => requestAnimationFrame(() => requestAnimationFrame(() => picDraw(true)));
-
+  function picDraw() {}  // the stage canvas itself sits in the picture section now; nothing to copy
+  function picSoon() {}
   // ---------- the look, in the left panel: every studio control, drawn as LOG draws its tools.
   // Looks, colours and typefaces are cards; choices are underlined options; sliders are LOG's ranges. All of it is undoable here.
   const CTL = { open: Object.assign({ looks: true }, prefs.ctl || {}) };
@@ -807,9 +807,10 @@
     const inField = /INPUT|TEXTAREA/.test(e.target.tagName), mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (inField) return;
-    if (e.key === "Escape") { e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (TX.q) { qi.value = ""; setQ("", true); } else close(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (TX.q) { qi.value = ""; setQ("", true); } return; }
     if (e.key === "/") { e.preventDefault(); qi.focus(); return; }
     if (e.key === " ") { e.preventDefault(); au.paused ? au.play().catch(() => {}) : au.pause(); return; }
+    if (!mod && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setView(["transcript", "video", "thumbnail"][+e.key - 1]); return; }
     const held = !$("#txsel").hidden ? TX.held : TX.pin >= 0 ? [TX.pin] : [];
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && held.length) {
       e.preventDefault(); const d = e.key === "ArrowLeft" ? -1 : 1;
@@ -836,30 +837,85 @@
   }
   $("#txtagsb").onclick = () => { const narrow = innerWidth < 900; prefs.tags = tx.dataset.tags !== "open"; if (narrow && prefs.tags) prefs.tools = false; savePrefs(); panels(); requestAnimationFrame(() => { mmDraw(); selDraw(); }); };
   $("#txtoolsb").onclick = () => { const narrow = innerWidth < 900; prefs.tools = tx.dataset.tools !== "open"; if (narrow && prefs.tools) prefs.tags = false; savePrefs(); panels(); requestAnimationFrame(() => { mmDraw(); selDraw(); }); };
-  $("#txdone").onclick = () => close();
-  addEventListener("resize", () => { if (!TX.open) return; panels(); mmDraw(); drawScrub(); selDraw(); });
+  addEventListener("resize", () => { if (!TX.open) return; panels(); layout(); mmDraw(); drawScrub(); selDraw(); });
   function renderAll() { if (!TX.open) return; makeBlocks(); renderLog(); renderTags(); }
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
     makeAssets(); themeCols(); LOUD = null; panels(); au.playbackRate = prefs.rate; buildCtl();
-    $("#txdate").textContent = CAP && CAP.recordedAt ? new Date(CAP.recordedAt).toDateString().toLowerCase() : "";
+    $("#txdate").textContent = (CAP && CAP.title) || ""; $("#txdate").title = $("#txdate").textContent;
+    setView(TX.view);
     $("#txplay").textContent = au.paused ? "play" : "pause";
     renderAll(); undoUI(); picDraw(true); nowMark(true);
     if (!raf) raf = requestAnimationFrame(tick);
     try { const u = new URL(location.href); u.searchParams.set("view", "transcript"); history.replaceState(null, "", u); } catch (e) {}
   }
-  function close() {
-    TX.open = false; tx.classList.remove("xon"); document.body.classList.remove("tx-on"); closeSel(true); closeInsp(); au.playbackRate = 1;
-    try { const u = new URL(location.href); u.searchParams.delete("view"); history.replaceState(null, "", u); } catch (e) {}
-    if (typeof renderWords === "function" && data) renderWords();
+  // ---------- views: transcript, video, thumbnail. The studio's one stage canvas moves to where it is needed.
+  const STG = document.getElementById("stage");
+  const narrowQ = matchMedia("(max-width:899px)");
+  TX.view = ["transcript", "video", "thumbnail"].includes(prefs.view) ? prefs.view : "transcript";
+  try { stageScale = 1; } catch (e) {}
+  /* the stage's size: the picture section's width in the transcript view, the middle of the screen otherwise */
+  if (typeof stageBox === "function") stageBox = function (scale) {
+    const sc = thumbOn && tscene ? tscene : scene, r = sc.W / sc.H; let w, maxH;
+    if (TX.view === "transcript") { w = ($("#txpic").clientWidth || 240) - 8; maxH = w * 1.6; }
+    else { const b = $("#txvbox"); w = (b.clientWidth || 640) - (narrowQ.matches ? 16 : 32) - 8; maxH = (b.clientHeight || w / r) - (narrowQ.matches ? 8 : 24); }
+    let cw = w, ch = w / r; if (ch > maxH) { ch = maxH; cw = ch * r; }
+    return [Math.max(40, cw), Math.max(24, ch), ch];
+  };
+  /* a word tapped on the picture opens its card in the transcript (the thumbnail keeps its own word sheet) */
+  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); toView(i); requestAnimationFrame(() => openInsp(i)); };
+  /* a message the studio would have shown on its old page (no recording, sign-in needed, not processed yet) */
+  if (typeof block === "function") { const block0 = block; block = function (html) { block0(html); blocked(html); }; }
+  function blocked(html) { tx.classList.add("xon"); $("#txc").innerHTML = `<p class="empty">${html}</p>`; }
+  function setView(v) {
+    if (!["transcript", "video", "thumbnail"].includes(v)) v = "transcript";
+    TX.view = v; prefs.view = v; savePrefs(); tx.dataset.view = v;
+    $$("#txviews button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+    const want = v === "thumbnail";  // the studio's own thumbnail mode follows the view
+    if (want !== thumbOn) { const b = document.querySelector(`#tabs [data-t="${want ? "thumb" : "look"}"]`); if (b) b.click(); }
+    layout();
   }
-  buildTools();
+  function layout() {
+    const v = TX.view, narrow = narrowQ.matches, col = $("#txcol"), stage = $(".xstage"), logw = $("#txlogw"), pt = document.getElementById("p-thumb"), ti = document.getElementById("thumbInfo");
+    // the transcript: in the middle, except in the video view on desktop, where it takes the side column and the picture the middle
+    if (v === "video" && !narrow) { if (logw.parentElement !== col) col.append(logw); }
+    else if (logw.parentElement !== stage) stage.insertBefore(logw, $("#txpb"));
+    // the thumbnail's own controls: the side column on desktop, under the picture on a phone
+    if (pt) { if (v === "thumbnail") { const host = narrow ? $("#txvid") : col; if (pt.parentElement !== host) host.append(pt); pt.classList.add("on"); } else if (pt.parentElement !== document.getElementById("right")) document.getElementById("right").append(pt); }
+    if (ti && v === "thumbnail" && ti.parentElement !== $("#txtinfo")) $("#txtinfo").append(ti);
+    $("#txtinfo").hidden = v !== "thumbnail";
+    const host = v === "transcript" ? $("#txpic") : $("#txvbox"); if (STG && STG.parentElement !== host) host.append(STG);
+    tx.dataset.col = !narrow && v !== "transcript" ? "on" : "off";
+    requestAnimationFrame(() => { try { resize(); } catch (e) {} dirty = true; mmDraw(); drawScrub(); selDraw(); stripDraw(); });
+  }
+  $$("#txviews button").forEach((b) => (b.onclick = () => setView(b.dataset.v)));
+  narrowQ.addEventListener("change", () => { if (TX.open) layout(); });
+  // thumbnail actions, next to the thumbnail (the studio's own buttons sat in its retired footer)
+  (() => { const box = $("#txtinfo"), mk = (id, label, acc) => { const b = h("button", { class: "xbtn sm" + (acc ? " acc" : ""), type: "button" }, label); b.onclick = () => { const x = document.getElementById(id); if (x) x.click(); }; return b; };
+    box.append(h("div", { class: "xrow", style: "justify-content:center;margin:8px 0 0" }, mk("thumbDrive", "save to Drive"), mk("thumbSave", "save image", true))); })();
 
-  // the way in: a button at the top of the Words tab; &view=transcript opens it directly
-  const pw = document.getElementById("p-words");
-  if (pw) { const b = h("button", { class: "xbtn", id: "txOpen", type: "button", style: "width:100%;margin:0 0 12px" }, "Open the transcript editor (beta)"); b.onclick = open; pw.prepend(b); }
-  if (new URLSearchParams(location.search).get("view") === "transcript") { const t0 = Date.now(), wait = () => { if (data && base && ready) open(); else if (Date.now() - t0 < 30000) setTimeout(wait, 250); }; wait(); }
+  // ---------- slides: a timeline under the video, one block per slide; a tap opens the slide's sheet
+  function stripDraw() {
+    const el = $("#txstrip"); if (!el || TX.view !== "video" || !data) return;
+    const S = window.__stage, d = S ? S.deckNow() : [], dur = data.duration || 1, own = Array.isArray(P.deck), draft = (data.deck || []).length;
+    const on = +P.stage === 1, LN = (k) => ((window.VVTokens && VVTokens.layouts[k]) || {}).name || k;
+    el.innerHTML = `<div class="sthd"><span class="lab">slides</span><span class="xhint" style="margin:0">${on ? (d.length ? `${plural(d.length, "slide")}${own ? "" : " · Claude's draft"}` : "none yet") : "slides show with the stage on (left panel · stage)"}</span>
+      <span class="sacts"><button class="ghost" type="button" data-a="add">+ slide here</button><button class="ghost" type="button" data-a="ask">ask Claude for a draft</button>${own && draft ? `<button class="ghost" type="button" data-a="draft">back to the draft</button>` : ""}</span></div>
+      <div class="strk">${d.map((s, i) => `<button type="button" class="sblk${on ? "" : " dim"}" data-i="${i}" style="left:${(100 * s.startMs) / 1000 / dur}%;width:${Math.max(0.6, (100 * ((s.endMs || 0) - s.startMs)) / 1000 / dur)}%" title="${esc(fmt(s.startMs / 1000))} · ${esc(LN(s.layout))}${s.title ? " · " + esc(s.title) : ""}"><b>${esc(LN(s.layout))}</b><span>${esc(s.title || s.kicker || (s.media && s.media.name) || "")}</span></button>`).join("")}<i class="sph"></i></div>`;
+    $$(".sblk", el).forEach((b) => (b.onclick = () => S && S.openSlide(+b.dataset.i)));
+    $$("[data-a]", el).forEach((b) => (b.onclick = () => { if (!S) return; const a = b.dataset.a; if (a === "add") S.addSlide(); else if (a === "ask") S.askDraft(); else S.useDraft(); setTimeout(stripDraw, 300); }));
+    stripHead();
+  }
+  function stripHead() { const ph = $("#txstrip .sph"); if (ph && data) ph.style.left = (100 * (au.currentTime || 0)) / (data.duration || 1) + "%"; }
+  { let last = ""; setInterval(() => { if (!TX.open || TX.view !== "video") return; const k = JSON.stringify([P.deck, P.stage, data && (data.deck || []).length]); if (k !== last) { last = k; stripDraw(); } stripHead(); }, 300); }
 
-  window.__tx = { open, close, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, setQ, undo, redo, info, blocks: () => BLK };
+  // ---------- the studio opens here: at once, with a loading line until the recording arrives
+  tx.classList.add("xon"); document.body.classList.add("tx-on"); makeAssets(); panels();
+  $("#txc").innerHTML = `<p class="empty">loading the recording…</p>`;
+  { const t0 = Date.now(), wait = () => {
+      const bl = document.getElementById("blocker"); if (bl && bl.style.display === "block" && bl.innerHTML) { blocked(bl.innerHTML); return; }
+      if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
+    }; wait(); }
+  window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, setQ, undo, redo, info, blocks: () => BLK };
 })();

@@ -58,9 +58,15 @@ Save image exports a PNG at twice the video frame (3840 × 2160 for 16:9). On a 
 
 The looks "Via Voce" (dark) and "Via Voce Riso" (parchment) turn the captions into a stage: slides, pictures and clips in five layouts (split aperture, full stage, contra-vocal deck, speaker + deck, chapter slate), seeded tetris shards, celestial hairlines, fresco grain and a hard-edged two-line caption plate. The Stage tab sets the ground (Nocturnal or Parchment), the idiom (Studio or Game), the caption voice and the slides. Claude drafts slides from the transcript on request ("Ask Claude for a draft"); editing any slide makes the deck the recording's own. Pictures and clips come from this device (saved to Studio/media) or from a Drive folder named "Via Voce assets". The video renders what the studio plays, frame for frame.
 
-## Transcript editor (beta)
+## The studio
 
-Open the studio once with `&beta=1` at the end of its address; the Words tab then has "Open the transcript editor (beta)". It edits the transcript the way LOG works: drag across words (or hold one on a phone) for a card that strikes, retypes, themes, weights or marks them; tap a word for its own card; Enter corrects, Tab keeps the correction and moves to the next word, Delete strikes, Space plays, ⌘Z undoes. The filter takes themes, sets (changed, removed, fillers, unsure, terms, suggested, marked, emphasized), "quoted words" and /and /or /not. `&beta=0` turns the switch off.
+"Open studio" in the Library opens the recording in the studio, laid out like LOG. Three views, switched at the top (or with 1, 2, 3):
+
+- **transcript**: the words as passages, with a time map. Drag across words (or hold one on a phone) for a card that strikes, retypes, themes, weights or marks them; tap a word for its own card; Enter corrects, Tab keeps the correction and moves to the next word, Delete strikes, Space plays, ⌘Z undoes. The filter takes themes, sets (changed, removed, fillers, unsure, terms, suggested, marked, emphasized), "quoted words" and /and /or /not. The picture plays along in the tools panel.
+- **video**: the picture in the middle, the transcript beside it on a desktop (under it on a phone), and the slides as a timeline under the picture. Tap a slide to edit it, "+ slide here" to add one at the playhead, or ask Claude for a draft.
+- **thumbnail**: the thumbnail, with its text, look and words beside it, and save to Drive or save image.
+
+The left panel holds the video's look: looks, colour, typeface, format, voice, meaning, motion, sound, stage and the render request. Theme cards there filter the transcript; the dot on each hides or shows that theme's colour in the captions. One undo history covers words, look and thumbnail. `?classic=1` at the end of the studio's address opens the earlier tabbed studio.
 
 ## Themes and the glossary
 Theme colors come from Notion: the Glossary database's Theme options (the same ten as Substack Articles) keep their Notion color in every recording, adjusted for contrast on each palette. When Claude processes a note it tags the glossary's terms in the transcript (`notes.py tag`), and suggests themes for the note's Notion row when a theme is heard at least 4 times, or 3 times across 2 different terms.
@@ -87,7 +93,7 @@ The standard setup is fully in the cloud. A Claude chat in the "Voice Capture" p
 `python3 tests/test_tools.py` (pipeline checks) and `python3 tests/run_tests.py` (browser tests for the Library and studio). Both use a synthetic recording, so no personal data is in the repo. See `CLAUDE.md`.
 
 ## Desktop
-On screens 1000 px and wider the studio uses two columns (stage and player on the left, the Look / Voice / Motion / Words panels on the right) and the Library shows recordings in a grid. In the Words tab the transcript follows the playing word until you scroll it yourself; a button brings you back.
+On screens 900 px and wider the studio shows its side panels beside the transcript, and the video view puts the picture in the middle with the transcript in a column beside it. The Library shows recordings in a grid. Below 900 px the panels open as sheets from the header.
 
 ## Limits
 Web apps on iPhone can't record with the screen locked, so the app keeps the screen awake while recording. Uploads happen while the app is open.
