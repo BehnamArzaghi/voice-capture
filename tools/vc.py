@@ -764,8 +764,11 @@ def refine_edges(W, x, sp=None):
     the first word after a pause starts in the pause (its sound comes later), and a word sits wholly in a pause while its sound,
     claimed by no word, comes just after it. So, in order:
       move:  a word with under a quarter of speech, next to a stretch of unclaimed speech (>= 80 ms, <= 1.5 s, in a gap of
-             >= 0.12 s), moves onto it; the gap after it is tried first, then the gap before;
-      start: a word that begins with >= 120 ms of quiet and has speech later starts 40 ms before that speech;
+             >= 0.12 s), moves onto it; the gap after it is tried first, then the gap before. Onto the gap after: if that sound
+             began inside the word's own span, the word starts where it began. Onto the gap before: only sound that follows
+             >= 100 ms of quiet after the word before (sound running straight on is that word's tail);
+      start: a word that begins with >= 120 ms of quiet and has speech later starts 40 ms before that speech; so does a word
+             whose span opens on the word before, still sounding (up to 0.6 s), and then crosses a pause of >= 0.26 s;
       end:   a word that ends with >= 200 ms of quiet ends 60 ms after its last speech.
     Order is kept and a word stays at least 60 ms long. Returns (words, counts)."""
     if sp is None:
@@ -804,8 +807,15 @@ def refine_edges(W, x, sp=None):
             c = cluster(fr(e), fr(ns), True) if ns - e >= 0.12 else None
             if c:
                 s2, e2 = max(e, c[0] / 100 - 0.03), min(ns - 0.005, c[1] / 100 + 0.04)
+                j = fr(e)
+                if c[0] <= j + 1:  # the sound began inside the word's own span and runs past its end: start where it starts
+                    while j > fr(s) and sp[j - 1]:
+                        j -= 1
+                    s2 = min(s2, max(s, j / 100 - 0.04))
             else:
                 c = cluster(fr(pe), fr(s), False) if s - pe >= 0.12 else None
+                if c and c[0] - fr(pe) < 10:  # sound that runs straight on from the word before is that word's, not this one's
+                    c = None
                 s2, e2 = (max(pe + 0.005, c[0] / 100 - 0.03), min(s, c[1] / 100 + 0.04)) if c else (s, e)
             if c and e2 - s2 >= 0.06:
                 w["s"], w["e"] = round(s2, 3), round(e2, 3); rep["moved"] += 1
@@ -813,8 +823,14 @@ def refine_edges(W, x, sp=None):
         a, b = fr(s), fr(e)
         if b - a >= 18:
             on = np.where(sp[a:b])[0]
-            if len(on) >= 5 and on[0] >= 12:
-                s2 = (a + on[0]) / 100 - 0.04
+            first = on[0] if len(on) else 0
+            if len(on) and first < 12 and s <= pe + 0.05 and sp[max(0, a - 3):a].any():
+                # The span opens on the word before, still sounding, then crosses a pause: this word's sound is after the pause
+                gap = np.where(np.diff(on) >= 26)[0]
+                if len(gap) and on[gap[0]] - on[0] <= 60 and len(on) - (gap[0] + 1) >= 5:
+                    first = on[gap[0] + 1]
+            if len(on) >= 5 and first >= 12:
+                s2 = (a + first) / 100 - 0.04
                 if e - s2 >= 0.06:
                     w["s"] = round(s2, 3); rep["start"] += 1
             if len(on) >= 5 and (b - a) - 1 - on[-1] >= 20:
