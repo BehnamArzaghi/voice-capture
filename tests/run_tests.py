@@ -46,7 +46,7 @@ async def t_library(p, base):
     b, pg, errs = await H.page(p, 390, 844, True)
     await pg.add_init_script("window.VC_CONFIG = {partLimit: 1000000}")
     await pg.goto(f"{base}/index.html#library"); await pg.wait_for_selector("#bigCard", timeout=15000); await pg.wait_for_timeout(300)
-    C(await pg.eval_on_selector_all("#libBody .badge.b-err", "e => e.map(x => x.textContent)") == ["Too large"], "library: a recording over the limit in a folder inside the inbox is marked too large")
+    C(await pg.eval_on_selector_all("#libBody .badge.b-err", "e => e.map(x => x.textContent)") == ["too large"], "library: a recording over the limit in a folder inside the inbox is marked too large")
     await pg.screenshot(path=f"{H.OUT}/library_big.png")
     await pg.click("[data-lib=split]"); await pg.wait_for_function("!document.getElementById('bigCard')", timeout=20000)
     ups = sorted(H.PARTUPS, key=lambda x: int(x["appProperties"]["part"]))
@@ -76,7 +76,7 @@ async def t_library(p, base):
     await pg.add_init_script("window.VC_CONFIG = {partLimit: 80000, wavRead: 300000}")
     await pg.goto(f"{base}/index.html#library"); await pg.wait_for_selector("#bigCard", timeout=15000); await pg.wait_for_timeout(300)
     C("16 kHz" in await pg.inner_text("#bigCard"), "library wav: the card says a WAV is copied as 16 kHz mono")
-    C("Prepare all 2" in await pg.inner_text("#bigCard") and await pg.eval_on_selector_all("[data-lib=prep]", "e => e.length") == 2,
+    C("prepare all 2" in await pg.inner_text("#bigCard") and await pg.eval_on_selector_all("[data-lib=prep]", "e => e.length") == 2,
       "library: with two recordings too large, the card prepares all and each has its own button")
     await pg.screenshot(path=f"{H.OUT}/library_big_two.png")
     await pg.click("[data-aid=BIGREC] [data-lib=prep]")
@@ -436,40 +436,50 @@ async def t_sound(p, base):
 
 
 async def t_styles(p, base):
-    """LOG's look, app-wide: Settings lists LOG's styles and its two idioms; a choice applies at once (with the status bar
-    colour), survives a reload and carries to the studio; an unknown stored id falls back to LOG's house look."""
-    ids = ["house", "typewriter", "manuscript", "poster", "mission", "night", "score", "ticker", "plain"]
+    """Arzaghi2.0, app-wide: Settings lists the registry's eight styles, each drawn in itself, and its two idioms; a choice applies
+    at once (with the status bar colour), survives a reload and carries to the studio; an unknown stored id falls back to the
+    default (Typewriter, studio idiom); a style chosen under LOG's look carries over once."""
+    ids = ["typewriter", "manuscript", "poster", "mission", "night", "score", "ticker", "plain"]
     b, pg, errs = await H.page(p, 390, 844, True)
     await pg.goto(f"{base}/index.html"); await pg.wait_for_timeout(400)
-    C(await pg.evaluate("document.documentElement.dataset.log") == "house", "styles: opens in LOG's house look")
-    await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
-    got = await pg.eval_on_selector_all("#sStyle .log-th", "e => e.map(x => x.dataset.log)")
-    C(got == ids, "styles: Settings lists LOG's styles in order", got)
+    st0 = await pg.evaluate("[document.documentElement.dataset.theme, document.documentElement.dataset.idiom]")
+    C(st0 == ["typewriter", "studio"], "styles: opens in the default style and idiom", st0)
+    await pg.screenshot(path=f"{H.OUT}/record_phone.png")
+    await pg.click("#gear"); await pg.wait_for_selector("#sStyle button"); await pg.wait_for_timeout(450)
+    got = await pg.eval_on_selector_all("#sStyle .az-styles button", "e => e.map(x => x.dataset.style)")
+    C(got == ids, "styles: Settings lists the registry's styles in order", got)
+    own = await pg.eval_on_selector_all("#sStyle .az-styles button", "e => e.map(x => getComputedStyle(x).backgroundColor)")
+    C(len(set(own)) >= 6, "styles: each style's chip is drawn in its own ground", own)
     await pg.screenshot(path=f"{H.OUT}/styles_picker_phone.png")
     for sid in ids:
-        await pg.click(f"#sStyle .log-th[data-log={sid}]"); await pg.wait_for_timeout(60)
-        st = await pg.evaluate("() => ({t: document.documentElement.dataset.log, g: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(), m: document.querySelector('meta[name=theme-color]').content})")
+        await pg.click(f"#sStyle .az-styles button[data-style={sid}]"); await pg.wait_for_timeout(60)
+        st = await pg.evaluate("() => ({t: document.documentElement.dataset.theme, g: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(), m: document.querySelector('meta[name=theme-color]').content})")
         C(st["t"] == sid and st["g"] and st["m"].lower() == st["g"].lower(), f"styles: {sid} applies at once, with the status bar colour", st)
-        if sid in ("house", "poster", "night"):
+        if sid in ("typewriter", "poster", "night"):
             await pg.click("#sDone"); await pg.wait_for_timeout(500)
             await pg.click("#tabs button[data-t=library]"); await pg.wait_for_selector("#libBody .item", timeout=15000); await pg.wait_for_timeout(600)
             await pg.screenshot(path=f"{H.OUT}/styles_{sid}_library_phone.png")
-            await pg.click("#tabs button[data-t=record]"); await pg.click("#gear"); await pg.wait_for_selector("#sStyle button")
-    await pg.click("#sStyle .log-opts [data-idiom=studio]"); await pg.wait_for_timeout(60)
-    C(await pg.evaluate("document.documentElement.dataset.idiom") == "studio", "styles: the rounded idiom applies")
-    await pg.click("#sStyle .log-opts [data-idiom=game]")
-    await pg.click("#sStyle .log-th[data-log=mission]"); await pg.reload(); await pg.wait_for_timeout(300)
-    C(await pg.evaluate("document.documentElement.dataset.log") == "mission", "styles: the choice survives a reload")
-    await pg.evaluate("localStorage.setItem('log.style', 'gone')"); await pg.reload(); await pg.wait_for_timeout(300)
-    C(await pg.evaluate("document.documentElement.dataset.log") == "house", "styles: an unknown stored style falls back to LOG's house look")
+            await pg.click("#tabs button[data-t=record]"); await pg.click("#gear"); await pg.wait_for_selector("#sStyle button"); await pg.wait_for_timeout(450)
+    await pg.click("#sStyle .az-idioms [data-idiom=game]"); await pg.wait_for_timeout(60)
+    C(await pg.evaluate("document.documentElement.dataset.idiom") == "game", "styles: the game idiom applies")
+    await pg.click("#sDone"); await pg.wait_for_timeout(400); await pg.click("#tabs button[data-t=library]"); await pg.wait_for_selector("#libBody .item", timeout=15000); await pg.wait_for_timeout(700)
+    await pg.screenshot(path=f"{H.OUT}/styles_game_library_phone.png")
+    await pg.click("#tabs button[data-t=record]"); await pg.click("#gear"); await pg.wait_for_selector("#sStyle button"); await pg.wait_for_timeout(450)
+    await pg.click("#sStyle .az-idioms [data-idiom=studio]")
+    await pg.click("#sStyle .az-styles button[data-style=mission]"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.theme") == "mission", "styles: the choice survives a reload")
+    await pg.evaluate("localStorage.setItem('arzaghi-style', 'gone')"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.theme") == "typewriter", "styles: an unknown stored style falls back to the default")
+    await pg.evaluate("localStorage.removeItem('arzaghi-style'); localStorage.setItem('log.style', 'score')"); await pg.reload(); await pg.wait_for_timeout(300)
+    C(await pg.evaluate("document.documentElement.dataset.theme") == "score", "styles: a style chosen under LOG's look carries over")
     C(not errs, "styles: no page errors in the recorder", errs); await b.close()
-    for sid in ("house", "night", "poster"):
+    for sid in ("typewriter", "night", "poster"):
         for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
             b, pg, errs = await H.page(p, w, h, mob)
-            await pg.add_init_script(f"localStorage.setItem('log.style', '{sid}')")
+            await pg.add_init_script(f"localStorage.setItem('arzaghi-style', '{sid}')")
             await pg.goto(f"{base}/studio.html?id={H.AID}")
             await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(600)
-            C(await pg.evaluate("document.documentElement.dataset.log") == sid, f"styles: the studio follows the style ({sid}, {name})")
+            C(await pg.evaluate("document.documentElement.dataset.theme") == sid, f"styles: the studio follows the style ({sid}, {name})")
             await pg.screenshot(path=f"{H.OUT}/styles_{sid}_studio_{name}.png")
             C(not errs, f"styles: no page errors in the studio ({sid}, {name})", errs); await b.close()
 
@@ -665,7 +675,10 @@ async def t_transcript(p, base):
         C(await pg.evaluate("window.__studio.P.preset") == p0, f"transcript: undo takes the look back ({name})")
         await pg.evaluate("document.querySelector('#txctl [data-sec=colour]').open = true; document.querySelector('#txctl [data-sec=voice]').open = true")
         await pg.click("#txctl .pal[data-v=Cobalt]"); await pg.wait_for_timeout(200)
-        await pg.evaluate("(() => { const r = document.querySelector('#txctl input[data-k=lift]'); r.value = 1.4; r.dispatchEvent(new Event('input')); r.value = 1.6; r.dispatchEvent(new Event('input')); })()"); await pg.wait_for_timeout(300)
+        # sliders are meters (Arzaghi.meter): a drag across the cells is one change, and one undo step
+        cells = pg.locator("#txctl [data-k=lift] .cells"); await cells.scroll_into_view_if_needed(); bb = await cells.bounding_box()
+        await pg.mouse.move(bb["x"] + bb["width"] * 0.7, bb["y"] + bb["height"] / 2); await pg.mouse.down()
+        await pg.mouse.move(bb["x"] + bb["width"] * 0.75, bb["y"] + bb["height"] / 2); await pg.mouse.move(bb["x"] + bb["width"] * 0.8, bb["y"] + bb["height"] / 2); await pg.mouse.up(); await pg.wait_for_timeout(300)
         st = await pg.evaluate("[window.__studio.P.palette, window.__studio.P.lift, window.__tx.state.past.length]")
         C(st[0] == "Cobalt" and abs(st[1] - 1.6) < 1e-6, f"transcript: colour and a voice slider ({name})", st)
         await pg.click("#txundo"); await pg.wait_for_timeout(300)
@@ -681,7 +694,7 @@ async def t_transcript(p, base):
         C(await pg.evaluate("getComputedStyle(document.querySelector('.wrap')).display === 'none'"), f"studio: the LOG view is the studio; the old tabs are retired ({name})")
         # centre views: the video in the middle (the transcript beside it on desktop, under it on a phone), then the thumbnail
         await pg.evaluate("window.__studio.P.stage || 0"); await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(600)
-        v = await pg.evaluate("[document.getElementById('stage').parentElement.id, document.getElementById('txlogw').parentElement.id, document.getElementById('cv').width, document.querySelectorAll('#txstrip .lkblk').length]")
+        v = await pg.evaluate("[document.getElementById('stage').parentElement.id, document.getElementById('txlogw').parentElement.id, document.getElementById('cv').width, document.querySelectorAll('#txtl .lkblk').length]")
         C(v[3] == 1, f"studio: the video view's timeline shows the stretch ({name})", v)
         C(v[0] == "txvbox" and v[1] == ("txcol" if not mob else "") or (mob and v[0] == "txvbox"), f"studio: video view puts the picture in the middle ({name})", v)
         C(v[2] > (600 if not mob else 200), f"studio: the picture is drawn large ({name})", v)
@@ -699,7 +712,175 @@ async def t_transcript(p, base):
         C(not errs, f"transcript: no page errors ({name})", errs); await b.close()
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript}
+
+async def t_timeline(p, base):
+    """The video view's timeline (zoom, cuts, the pause finder, looks and slides on it), the slide card, the cards' motion, and word timing."""
+    OPEN = "window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20"
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, h, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000)
+        S = "window.__studio"
+        # held words on a phone dock as a sheet; a drag down on its grab closes it
+        await pg.evaluate("""(() => { const ws = [...document.querySelectorAll('#txc .xw')].slice(6, 9), r = document.createRange();
+            r.setStartBefore(ws[0]); r.setEndAfter(ws[2]); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()""")
+        await pg.wait_for_selector("#txsel:not([hidden])", timeout=3000); await pg.wait_for_timeout(350)
+        dock = await pg.evaluate("document.getElementById('txsel').classList.contains('dock')")
+        C(dock == mob, f"cards: the held words' card docks as a sheet on a phone, sits by the words on a computer ({name})", dock)
+        if mob:
+            await pg.screenshot(path=f"{H.OUT}/tl_seldock_{name}.png")
+            g = await pg.locator("#txsel .xgrab").bounding_box()
+            await pg.mouse.move(g["x"] + g["width"] / 2, g["y"] + 6); await pg.mouse.down(); await pg.mouse.move(g["x"] + g["width"] / 2, g["y"] + 120, steps=6); await pg.mouse.up(); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("document.getElementById('txsel').hidden && !document.querySelector('#tx .pop.xgone')"), f"cards: dragged down, the sheet closes and its copy fades away ({name})")
+        else:
+            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+        # cutting from the held words: their sound leaves the video, and undo brings it back
+        await pg.evaluate("window.__tx.openSel([10, 11, 12])"); await pg.wait_for_timeout(250)
+        await pg.click("#txsel [data-k=cut]"); await pg.wait_for_timeout(300)
+        cu = await pg.evaluate(f"[{S}.P.cuts, {S}.data.words[10].s, {S}.data.words[13].s]")
+        C(len(cu[0]) == 1 and cu[0][0][0] <= cu[1] and cu[0][0][1] < cu[2], f"cuts: held words cut from where they start to just before the next word ({name})", cu)
+        C(await pg.evaluate("document.querySelector('#txc [data-i=\"11\"]').classList.contains('cut')"), f"cuts: cut words are marked in the transcript ({name})")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate(f"{S}.P.cuts.length") == 0, f"cuts: undo keeps them again ({name})")
+
+        await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(700)
+        z0 = await pg.evaluate("window.__txi.timeline.pps")
+        await pg.click("#txtl [data-z=in]"); await pg.wait_for_timeout(150); await pg.click("#txtl [data-z=in]"); await pg.wait_for_timeout(250)
+        z1 = await pg.evaluate("[window.__txi.timeline.pps, document.getElementById('tlin').offsetWidth, document.getElementById('tlv').clientWidth, document.getElementById('tlz').textContent]")
+        C(z1[0] > z0 * 3 and z1[1] > z1[2] * 3 and z1[3] != "all", f"timeline: zooms in ({name})", [z0, z1])
+        await pg.evaluate("document.getElementById('tlv').scrollLeft = 0")
+        await pg.screenshot(path=f"{H.OUT}/tl_zoom_{name}.png")
+        await pg.click("#txtl [data-z=fit]"); await pg.wait_for_timeout(250)
+        C(abs(await pg.evaluate("window.__txi.timeline.pps") - z0) < 1e-6, f"timeline: 'whole' fits the recording again ({name})")
+        # a drag across the sound marks a stretch; its tile cuts it; the length readout follows; one undo step
+        hb = await pg.locator("#tlhit").bounding_box(); y = hb["y"] + 40
+        await pg.mouse.move(hb["x"] + hb["width"] * 0.3, y); await pg.mouse.down(); await pg.mouse.move(hb["x"] + hb["width"] * 0.38, y, steps=4); await pg.mouse.move(hb["x"] + hb["width"] * 0.45, y, steps=4); await pg.mouse.up(); await pg.wait_for_timeout(250)
+        C(await pg.evaluate("!document.getElementById('tlfloat').hidden && /cut/.test(document.querySelector('#tlfloat .acc').textContent)"), f"timeline: a drag across the sound offers to cut it ({name})")
+        await pg.click("#tlfloat .acc"); await pg.wait_for_timeout(350)
+        cu = await pg.evaluate(f"[{S}.P.cuts, document.getElementById('tllen').textContent, document.querySelectorAll('#tlcuts .cutb').length, {S}.data.duration]")
+        C(len(cu[0]) == 1 and 0.1 * cu[3] < cu[0][0][1] - cu[0][0][0] < 0.2 * cu[3] and "video" in cu[1] and cu[2] == 1, f"timeline: the stretch is cut; the video's length shows ({name})", cu)
+        await pg.screenshot(path=f"{H.OUT}/tl_cut_{name}.png")
+        # playback steps over a cut
+        await pg.evaluate(f"(() => {{ const c = {S}.P.cuts[0]; au.currentTime = c[0] - 0.05; au.muted = true; return au.play(); }})()"); await pg.wait_for_timeout(500)
+        t = await pg.evaluate(f"[au.currentTime, {S}.P.cuts[0]]"); await pg.evaluate("au.pause()")
+        C(t[0] >= t[1][1], f"cuts: playback steps over a cut ({name})", t)
+        # a cut's edge drags (a trim), and the cut itself can be kept again
+        cb = await pg.locator("#tlcuts .cutb .edge.b").bounding_box(); c0 = await pg.evaluate(f"{S}.P.cuts[0].slice()")
+        await pg.mouse.move(cb["x"] + cb["width"] / 2, cb["y"] + 30); await pg.mouse.down(); await pg.mouse.move(cb["x"] - 25, cb["y"] + 30, steps=5); await pg.mouse.up(); await pg.wait_for_timeout(300)
+        c1 = await pg.evaluate(f"{S}.P.cuts[0]")
+        C(abs(c1[0] - c0[0]) < 1e-6 and c1[1] < c0[1] - 0.5, f"timeline: a cut's edge drags shorter ({name})", [c0, c1])
+        await pg.click("#tlcuts .cutb"); await pg.wait_for_timeout(250)
+        await pg.click("#tlfloat .acc"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate(f"{S}.P.cuts.length") == 0, f"timeline: a cut, tapped, can be kept again ({name})")
+        # the pause finder: every pause over a length, cut down in one step
+        await pg.evaluate("window.__txi.prefs.pfMin = 0.5; window.__txi.prefs.pfKeep = 0.3")
+        await pg.click("#tlpf"); await pg.wait_for_timeout(300)
+        n = await pg.evaluate("[!document.getElementById('tlpfrow').hidden, document.querySelector('#tlpfrow .read').textContent, document.querySelector('#tlpfrow .acc').disabled]")
+        await pg.screenshot(path=f"{H.OUT}/tl_pauses_{name}.png")
+        C(n[0] and "pause" in n[1] and not n[2], f"timeline: the pause finder finds pauses ({name})", n)
+        past = await pg.evaluate("window.__tx.state.past.length")
+        await pg.click("#tlpfrow .acc"); await pg.wait_for_timeout(350)
+        k = await pg.evaluate(f"[{S}.P.cuts.length, window.__tx.state.past.length, document.getElementById('tlpfrow').hidden]")
+        C(k[0] >= 1 and k[1] == past + 1 and k[2], f"timeline: they are cut in one undo step ({name})", k)
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate(f"{S}.P.cuts.length") == 0, f"timeline: one undo keeps them all ({name})")
+        # a stretch's edge on the looks track moves to another word
+        await pg.evaluate("window.__tx.spanSet([20, 21, 22, 23, 24, 25], window.__tx.looks().find(L => L.name === 'Poster'))"); await pg.wait_for_timeout(300)
+        await pg.evaluate("window.__txi.timeline.zoomTo(80)"); await pg.wait_for_timeout(200)
+        await pg.evaluate("(() => { const b = document.querySelector('#tllk .lkblk'), v = document.getElementById('tlv'); v.scrollLeft = b.offsetLeft - 40; })()"); await pg.wait_for_timeout(200)
+        eb = await pg.locator("#tllk .lkblk .edge.b").bounding_box(); sp0 = await pg.evaluate(f"{S}.P.spans[0].b")
+        await pg.mouse.move(eb["x"] + eb["width"] / 2, eb["y"] + eb["height"] / 2); await pg.mouse.down(); await pg.mouse.move(eb["x"] + 140, eb["y"] + eb["height"] / 2, steps=6); await pg.mouse.up(); await pg.wait_for_timeout(300)
+        sp1 = await pg.evaluate(f"{S}.P.spans[0].b")
+        C(sp1 > sp0, f"timeline: a look's edge drags to a later word ({name})", [sp0, sp1])
+        await pg.click("#txtl [data-z=fit]"); await pg.wait_for_timeout(200)
+        # slides: + slide opens the slide card; layout, title and deletion go through undo
+        await pg.evaluate("au.currentTime = 20"); await pg.wait_for_timeout(100)
+        n0 = await pg.evaluate("window.__txi.deck.list().length")
+        await pg.click("#tlsl .tile >> nth=0"); await pg.wait_for_timeout(500)
+        d = await pg.evaluate("[window.__txi.deck.list().length, !document.getElementById('txdeck').hidden, document.getElementById('txdeck').className]")
+        C(d[0] == n0 + 1 and d[1], f"slides: + slide adds one at the playhead and opens its card ({name})", d)
+        C(("dock" in d[2]) if mob else ("aside" in d[2]), f"slides: the card sits over the side column on a computer, docks on a phone ({name})", d)
+        await pg.click("#txdeck .lay[data-v=full-stage-media]"); await pg.wait_for_timeout(300)
+        sid = await pg.evaluate("window.__txi.deck.id")
+        lay = await pg.evaluate(f"window.__txi.deck.list().find(s => s.id === '{sid}').layout")
+        C(lay == "full-stage-media", f"slides: a layout tile sets the layout ({name})", lay)
+        await pg.fill("#txdeck [data-f=title]", "Concrescence"); await pg.wait_for_timeout(600)
+        tt = await pg.evaluate(f"window.__txi.deck.list().find(s => s.id === '{sid}').title")
+        C(tt == "Concrescence", f"slides: the title is saved as it is typed ({name})", tt)
+        await pg.screenshot(path=f"{H.OUT}/deck_{name}.png")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        tt = await pg.evaluate(f"(window.__txi.deck.list().find(s => s.id === '{sid}') || {{}}).title")
+        C(tt == "", f"slides: undo takes the title back ({name})", tt)
+        dl = pg.locator("#txdeck [data-a=delete]")
+        await dl.click(); await pg.wait_for_timeout(150)
+        C(await pg.evaluate("window.__txi.deck.list().length") == n0 + 1 and "sure" in await dl.text_content(), f"slides: delete asks in place first ({name})")
+        await dl.click(); await pg.wait_for_timeout(400)
+        C(await pg.evaluate("window.__txi.deck.list().length") == n0 and await pg.evaluate("document.getElementById('txdeck').hidden"), f"slides: the second tap deletes it and the card closes ({name})")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        # a slide's edge on the timeline
+        e0 = await pg.evaluate(f"window.__txi.deck.list().find(s => s.id === '{sid}').endMs")
+        await pg.evaluate("window.__txi.timeline.zoomTo(30)"); await pg.wait_for_timeout(200)
+        await pg.evaluate("(() => { const b = document.querySelector('#tlsd .sblk'), v = document.getElementById('tlv'); v.scrollLeft = b.offsetLeft - 40; })()"); await pg.wait_for_timeout(200)
+        sb = await pg.locator("#tlsd .sblk .edge.b").bounding_box()
+        await pg.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2); await pg.mouse.down(); await pg.mouse.move(sb["x"] + 60, sb["y"] + sb["height"] / 2, steps=5); await pg.mouse.up(); await pg.wait_for_timeout(300)
+        e1 = await pg.evaluate(f"window.__txi.deck.list().find(s => s.id === '{sid}').endMs")
+        C(e1 > e0, f"timeline: a slide's end drags later ({name})", [e0, e1])
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
+
+        # word timing
+        await pg.click("#txviews [data-v=transcript]"); await pg.wait_for_timeout(500)
+        i = await pg.evaluate("+[...document.querySelectorAll('#txc .xw')].find(e => e.textContent.trim().startsWith('Whitehead')).dataset.i")
+        s0 = await pg.evaluate(f"{S}.data.words[{i}].s")
+        if not mob:
+            # held: press and hold, drag, let go
+            wb = await pg.locator(f"#txc [data-i='{i}']").bounding_box()
+            await pg.mouse.move(wb["x"] + wb["width"] / 2, wb["y"] + wb["height"] / 2); await pg.mouse.down(); await pg.wait_for_timeout(520)
+            hd = await pg.evaluate("[!document.getElementById('txtime').hidden, document.getElementById('txtime').classList.contains('held')]")
+            C(hd[0] and hd[1], f"timing: holding a word lays it over its sound ({name})", hd)
+            await pg.mouse.move(wb["x"] + wb["width"] / 2 + 30, wb["y"] + 5, steps=4); await pg.mouse.move(wb["x"] + wb["width"] / 2 + 60, wb["y"] + 5, steps=4)
+            await pg.screenshot(path=f"{H.OUT}/timing_held_{name}.png")
+            await pg.mouse.up(); await pg.wait_for_timeout(450)
+            tm = await pg.evaluate(f"[{S}.P.times, document.getElementById('txtime').hidden, document.getElementById('txinsp').hidden]")
+            C(str(i) in tm[0] and tm[0][str(i)][0] > s0 + 0.05 and tm[1] and tm[2], f"timing: dragged and let go, the word keeps its new time and the overlay closes ({name})", tm)
+            C(await pg.evaluate(f"document.querySelector('#txc [data-i=\"{i}\"]').classList.contains('tm')"), f"timing: a moved word is marked in the transcript ({name})")
+            sc = await pg.evaluate(f"(() => {{ const d = VC.timed({S}.data, {S}.P); return d.words[{i}].s; }})()")
+            C(abs(sc - tm[0][str(i)][0]) < 1e-6, f"timing: the engine plays the word at its new time ({name})", sc)
+            await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            C(await pg.evaluate(f"Object.keys({S}.P.times).length") == 0, f"timing: undo gives it back its time ({name})")
+            # a long drag: the next word gives way
+            await pg.mouse.move(wb["x"] + wb["width"] / 2, wb["y"] + wb["height"] / 2); await pg.mouse.down(); await pg.wait_for_timeout(520)
+            await pg.mouse.move(wb["x"] + 300, wb["y"] + 5, steps=8); await pg.mouse.up(); await pg.wait_for_timeout(450)
+            tm = await pg.evaluate(f"{S}.P.times")
+            C(str(i) in tm and str(i + 1) in tm and abs(tm[str(i + 1)][0] - tm[str(i)][1]) < 0.002, f"timing: the word beside it gives way ({name})", tm)
+            await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            # a double-click keeps it open: arrows nudge, esc closes
+            await pg.dblclick(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("!document.getElementById('txtime').hidden && !document.getElementById('txtime').classList.contains('held')"), f"timing: a double-click keeps it open ({name})")
+            await pg.keyboard.press("ArrowRight"); await pg.keyboard.press("ArrowRight"); await pg.wait_for_timeout(200)
+            tm = await pg.evaluate(f"[{S}.P.times['{i}'], window.__tx.state.past.length]")
+            C(tm[0] and abs(tm[0][0] - (s0 + 0.02)) < 0.002, f"timing: the arrows nudge it by 10 ms ({name})", tm)
+        else:
+            # on a phone: the word card's "timing"
+            await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_selector("#txinsp:not([hidden])"); await pg.keyboard.press("Escape")
+            await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(200)
+            await pg.click("#txinsp [data-a=timing]"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("!document.getElementById('txtime').hidden"), f"timing: the word card's timing opens it ({name})")
+        # kept open: the lit word drags over its sound, its edge stretches it
+        wb = await pg.locator("#txtime .tmw.on").bounding_box()
+        await pg.mouse.move(wb["x"] + wb["width"] / 2, wb["y"] + wb["height"] / 2); await pg.mouse.down(); await pg.mouse.move(wb["x"] + wb["width"] / 2 + 40, wb["y"] + wb["height"] / 2, steps=5); await pg.mouse.up(); await pg.wait_for_timeout(300)
+        t1 = await pg.evaluate(f"{S}.P.times['{i}']")
+        C(t1 and t1[0] > s0 + 0.05, f"timing: kept open, the word drags to a new time ({name})", t1)
+        hb = await pg.locator("#txtime .tmw.on .h.b").bounding_box()
+        await pg.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2); await pg.mouse.down(); await pg.mouse.move(hb["x"] + hb["width"] / 2 + 30, hb["y"] + hb["height"] / 2, steps=4); await pg.mouse.up(); await pg.wait_for_timeout(300)
+        t2 = await pg.evaluate(f"{S}.P.times['{i}']")
+        C(t2 and abs(t2[0] - t1[0]) < 1e-6 and t2[1] > t1[1] + 0.02, f"timing: its edge stretches it ({name})", [t1, t2])
+        await pg.screenshot(path=f"{H.OUT}/timing_{name}.png")
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
+        C(await pg.evaluate("document.getElementById('txtime').hidden"), f"timing: esc closes it ({name})")
+        H.SAVES.clear(); await pg.evaluate(f"{S}.flush()"); await pg.wait_for_timeout(400)
+        C(any('"times":{"' + str(i) + '"' in x for x in H.SAVES), f"timing: moved words are saved with the recording's edits ({name})")
+        C(not errs, f"timeline: no page errors ({name})", errs); await b.close()
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline}
 
 
 async def main(names):

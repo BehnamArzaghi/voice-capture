@@ -1126,8 +1126,76 @@ def text(out):
     print(" ".join(w["w"].strip() for w in json.load(open(f"{out}/words.json"))["words"]))
 
 
-def srt(out):
-    W = [dict(w, w=w.get("wh", w["w"])) for w in json.load(open(f"{out}/data.json"))["words"] if not w.get("fl")]
+def norm_cuts(P, total=None):
+    """The studio's cuts ([[from, to], ...] seconds of the recording, left out of the video): sorted, merged, inside the recording."""
+    xs = []
+    for c in (P or {}).get("cuts") or []:
+        try:
+            a, b = max(0.0, float(c[0])), float(c[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        b = min(b, total) if total else b
+        if b - a >= 0.01:
+            xs.append([a, b])
+    out = []
+    for a, b in sorted(xs):
+        if out and a <= out[-1][1] + 0.001:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def out_time(t, cuts):
+    """Recording time -> video time (as engine.js outTime)."""
+    o = t
+    for a, b in cuts:
+        if t >= b:
+            o -= b - a
+        else:
+            if t > a:
+                o -= t - a
+            break
+    return o
+
+
+def kept_segments(total, cuts):
+    segs, at = [], 0.0
+    for a, b in cuts:
+        if a > at:
+            segs.append((at, a))
+        at = max(at, b)
+    if total > at:
+        segs.append((at, total))
+    return segs
+
+
+def cut_audio(src, cuts, total, dest):
+    """The sound with the cuts left out: the kept stretches joined, each edge faded over 6 ms so a join never clicks."""
+    segs = kept_segments(total, cuts)
+    parts = []
+    for k, (a, b) in enumerate(segs):
+        d = b - a; f = min(0.006, d / 3)
+        parts.append(f"[0:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS,afade=t=in:d={f:.4f},afade=t=out:st={max(0.0, d - f):.4f}:d={f:.4f}[s{k}]")
+    graph = ";".join(parts) + ";" + "".join(f"[s{k}]" for k in range(len(segs))) + f"concat=n={len(segs)}:v=0:a=1[out]"
+    sh(["ffmpeg", "-v", "error", "-y", "-i", src, "-filter_complex", graph, "-map", "[out]", "-c:a", "flac", dest])
+    return dest
+
+
+def srt(out, params=None):
+    """Subtitles in video time: words moved in the studio (P.times) sit where they were moved, and cut words are left out."""
+    P = load_params(params)
+    data = json.load(open(f"{out}/data.json"))
+    cuts, times = norm_cuts(P, data.get("duration")), P.get("times") or {}
+    W = []
+    for i, w in enumerate(data["words"]):
+        if w.get("fl"):
+            continue
+        t = times.get(str(i)) or times.get(i)
+        s, e = (float(t[0]), float(t[1])) if t else (w["s"], w["e"])
+        if cuts and any(a <= (s + e) / 2 < b for a, b in cuts):
+            continue
+        W.append(dict(w, w=w.get("wh", w["w"]), s=out_time(s, cuts), e=out_time(e, cuts)))
     prev = 0.0
     for w in W:  # gaps relative to the previous visible word
         w["gap"] = max(0.0, w["s"] - prev); prev = w["e"]
@@ -1203,8 +1271,9 @@ async function vcChunk(f0, n, fps, bitrate) {
   const useQ = (await VideoEncoder.isConfigSupported(qcfg)).supported;
   enc.configure(useQ ? qcfg : Object.assign({ bitrate, bitrateMode: "variable" }, base));
   for (let i = 0; i < n; i++) {
-    if (scene.vv) await VV.prepare(scene, (f0 + i) / fps);
-    VC.draw(ctx, scene, (f0 + i) / fps);
+    const t = VC.srcTime((f0 + i) / fps, scene.P.cuts || []);  // video time -> recording time (cuts are left out)
+    if (scene.vv) await VV.prepare(scene, t);
+    VC.draw(ctx, scene, t);
     const fr = new VideoFrame(cv, { timestamp: Math.round(((f0 + i) * 1e6) / fps), duration: Math.round(1e6 / fps) });
     enc.encode(fr, useQ ? { keyFrame: i % (fps * 10) === 0, avc: { quantizer: QP } } : { keyFrame: i % (fps * 10) === 0 }); fr.close();
     while (enc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 0));
@@ -1366,7 +1435,8 @@ def frames(out, params, times, prefix, media_dir=None):
 def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k", chunk=60.0, bitrate=2_500_000, audio=None, media_dir=None):
     """Draws every frame with the same engine as the player (headless Chrome), encodes H.264 in resumable chunks, muxes audio."""
     P = load_params(params); data = json.load(open(f"{out}/data.json"))
-    total = data["duration"]
+    cuts = norm_cuts(P, data["duration"])
+    total = data["duration"] - sum(b - a for a, b in cuts)  # the video's length: the recording without its cuts
     dur = min(dur or total, total - start)
     tag = "preview" if dur < total - 0.5 else "full"
     dest = dest or f"{out}/voicecap_{tag}.mp4"
@@ -1406,8 +1476,13 @@ def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k",
             with open(f"{cdir}/c{i:04d}.h264", "rb") as f:
                 shutil.copyfileobj(f, o)
     log("muxing audio…")
+    sound = audio or f"{out}/master.flac"
+    if cuts:  # the sound without the cuts, made once per set of cuts
+        ck = hashlib.md5((json.dumps(cuts) + sound + str(os.path.getmtime(sound))).encode()).hexdigest()[:8]
+        dest_a = f"{out}/sound_cut_{ck}.flac"
+        sound = dest_a if os.path.exists(dest_a) else cut_audio(sound, cuts, data["duration"], dest_a)
     sh(["ffmpeg", "-v", "error", "-y", "-r", str(fps), "-f", "h264", "-i", allp, "-ss", str(start), "-t", str(dur),
-        "-i", audio or f"{out}/master.flac", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-bsf:v", f"h264_metadata=tick_rate={2 * fps}",
+        "-i", sound, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-bsf:v", f"h264_metadata=tick_rate={2 * fps}",
         "-c:a", "aac", "-b:a", abr, "-ar", "48000",
         "-t", str(dur), "-movflags", "+faststart", dest])
     os.remove(allp)
@@ -1435,7 +1510,7 @@ def main():
     th = sp.add_parser("thumb"); th.add_argument("dir"); th.add_argument("--spec", required=True, help='{"thumb": ..., "params": ...} or a file with it')
     th.add_argument("--out"); th.add_argument("--scale", type=float, default=2.0); th.add_argument("--data", help="captions.json or data.json (default DIR/data.json)")
     pl = sp.add_parser("player"); pl.add_argument("dir"); pl.add_argument("--params"); pl.add_argument("--title", default="Voice captions")
-    sp.add_parser("text").add_argument("dir"); sp.add_parser("srt").add_argument("dir")
+    sp.add_parser("text").add_argument("dir"); st = sp.add_parser("srt"); st.add_argument("dir"); st.add_argument("--params")
     A = ap.parse_args()
     if A.cmd == "setup":
         setup()
@@ -1465,7 +1540,7 @@ def main():
     elif A.cmd == "text":
         text(A.dir)
     elif A.cmd == "srt":
-        srt(A.dir)
+        srt(A.dir, A.params)
 
 
 if __name__ == "__main__":

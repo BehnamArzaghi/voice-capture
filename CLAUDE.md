@@ -13,13 +13,18 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `index.html`, `app.js` | Recorder and Library tabs |
 | `studio.html` | Caption studio: state, saving, drawing, the word, term and slide sheets. Its own tabs (Look, Voice, Motion, Words, Thumbnail, Stage) are retired from view; `?classic=1` shows them (old tests, repair) |
 | `viavoce.js`, `studio-stage.js` | Via Voce (Gen 2): the stage around the captions (slides, images, clips, tetris, caption plate, grain), shared by studio and renderer; and the slide editing (`window.__stage`: `deckNow`, `openSlide`, `addSlide`, `useDraft`, `askDraft`) |
-| `transcript.js`, `transcript.css` | The studio's interface, in LOG's form: three centre views (transcript, video, thumbnail) over the studio's code, one home per function, one undo history; stretches in their own looks |
+| `transcript.js`, `transcript.css` | The studio's interface: three centre views (transcript, video, thumbnail) over the studio's code, one home per function, one undo history; stretches in their own looks; cards (`place`/`show`/`shut`), cuts and word times (`cutAdd`, `cutDrop`, `timeSet`). Shares its internals with the three files below as `window.__txi` |
+| `deck.js` | The slide card (`__txi.deck`): layout, time, text, cards, media, captions. Beside the picture on a desktop (over the transcript column), a sheet on a phone. `window.__stage.card` |
+| `timeline.js` | The video view's timeline (`__txi.timeline`): zoom, sound, words, looks and slides tracks with draggable edges, cuts (select, trim, keep, hear the join), the pause finder |
+| `timing.js` | The word-timing overlay (`__txi.timing`): hold a word and drag (closes on release), or double-click to keep it open (move, stretch edges, nudge, zoom) |
 | `viavoce.tokens.js` | **Generated** by `tools/build_styles.py` from `design/viavoce.json` + `design/tokens.json`: the stage's themes, idioms, layouts and polyominoes |
 | `engine.js` | Caption engine (video frames, stretches in other looks with their transitions, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
 | `shared.js` | `VCDrive`: Drive helpers used by both pages |
-| `log.css`, `log.js` | LOG's look for every page: house look plus eight style options (Typewriter, Manuscript, Poster, Mission, Night, Score, Ticker, Plain) and two idioms (pixel, rounded), picked in Settings, remembered per device (`log.style`, `log.idiom`). Keeps the old `window.ArzStyle` API |
-| `arzaghi.css`, `arzaghi.js` | The retired Arzaghi app styles. **Generated** by `tools/build_styles.py`; no page loads them now. Kept so they can come back |
-| `design/` | Copies of the Arzaghi design-system tokens and style registry (artifact https://claude.ai/artifact/ViXiudKbELAJ25QwuaUy7G) |
+| `arzaghi.css`, `arzaghi.js` | The Arzaghi2.0 design system for every page: tokens, eight styles, two idioms, the 2.0 controls (tile, chip, meter, tip, first-time note) and `window.Arzaghi`. **Generated** by `tools/build_styles.py` from `design/` |
+| `app.css` | The app's layer over Arzaghi2.0: older page variables mapped onto the 2.0 roles, and the shared parts (section heads, buttons, tiles, fields, sheets, toast) |
+| `ui.js` | `window.UI`: sheets that drag away, confirm in place (`sure`), FLIP size changes (`flip`), `arrive`/`leave`, the i behind a section (`info`) |
+| `log.css`, `log.js` | LOG's look, retired: no page loads them. Kept so they can come back |
+| `design/` | Exact copies of the Arzaghi2.0 design system (artifact https://claude.ai/artifact/ViXiudKbELAJ25QwuaUy7G): `tokens.json`, `styles.json`, `idioms.json`, plus the Via Voce stage registry (`viavoce.json`, `viavoce-palette.json`) |
 | `sw.js` | Service worker, network first with revalidation. **Run `python3 tools/bump.py` whenever a shipped file changes**: it raises `CACHE` (vc-shell-vN) and the `?v=N` on every local script and stylesheet in `index.html` and `studio.html`, so phones holding older files fetch the new ones |
 | `tools/notes.py` | Pipeline commands: prepare, apply, retime, clean, glossary, tag, publish, render, thumb (see its docstring) |
 | `tools/vc.py` | Analysis, alignment and rendering (headless Chrome running `engine.js`) |
@@ -42,10 +47,11 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - End the message with the attribution lines the session asks for (Co-Authored-By and Claude-Session).
 - After a change to shipped files: `python3 tools/bump.py`, run the tests, push. Tell him to pull to refresh in the app.
 
-## Styles (LOG's look)
-- Every page loads `log.js` (in `<head>`, before first paint) and `log.css`, and has `class="lg"` on `<body>` (the studio's view is `#tx`). `log.js` sets LOG's variables (`--paper --card --ink --ink2 --ink3 --line --acc --accsoft --acclit --on-acc --sans --serif --radius-arz`) and the pixel-frame images (`--px-btn --px-pop --px-accb --px-inv`); `log.css` maps every older page variable (`--ground`, `--surface`, `--accent`, `--fill`, `--hi`, status colours, radii, fonts) onto them, so page CSS keeps its tokens.
-- The style values live in `log.js` (`THEMES`), copied from Behnam's LOG artifact. Adding or retuning one: change it there, run `python3 tools/bump.py`, run `python3 tests/run_tests.py styles`.
-- `data-log` (style) and `data-idiom` (`game` = pixel frames, `studio` = rounded lines) sit on `<html>`. Page CSS may branch on the idiom, never on a style name.
+## Styles (Arzaghi2.0)
+- Every page loads `arzaghi.js` (in `<head>`, before first paint), then `arzaghi.css`, then `app.css`; `ui.js` before the page script. `arzaghi.js` puts `data-theme` (style: typewriter, manuscript, poster, mission, night, score, ticker, plain) and `data-idiom` (`studio` = rounded lines, `game` = pixel frames) on `<html>`, remembered per device (`arzaghi-style`, `arzaghi-idiom`; older `log.style`/`log.idiom` choices carry over). The Library's Settings holds the picker (`Arzaghi.picker`).
+- Page CSS uses the 2.0 roles (`--ground --surface --ink --muted --neutral --accent --accent-text --field --on-field`), durations (`--duration-tap/word/settle/arm/tip`) and easings (`--i-ease`, `--i-ease-leave`, `--i-ease-move`). `app.css` maps the older names (`--paper`, `--card`, `--acc`, `--fill` ...) onto them. Page CSS may branch on the idiom, never on a style name.
+- The design system's principles, followed everywhere: chosen on a tint, help as `data-tip` ("name\n\none line"), confirm in place (`UI.sure`), no modal dialogs beyond the word-timing overlay, first-time notes (`Arzaghi.firstTime`), meters in place of sliders (`Arzaghi.meter`), arrive/leave with leaving at about two-thirds the time, size changes animated from where things were, never move what the pointer is on, reduced motion honoured, nothing hover-only on a phone.
+- Adding or retuning a style or idiom: edit `design/*.json` (the artifact's copies), run `python3 tools/build_styles.py`, `python3 tools/bump.py`, `python3 tests/run_tests.py styles`.
 - The app style is separate from caption looks (`engine.js` presets), which belong to each recording.
 
 ## Via Voce stage (Gen 2 caption renderer)
@@ -57,19 +63,23 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Only public-domain works or Behnam's own pictures go into production renders. The style card keeps Tolkien's drawings, Jung's Red Book and Alan Lee's art as moodboard only.
 
 ## The studio (LOG view)
-- `studio.html` opens straight into the LOG view (`transcript.js`), built from Behnam's LOG artifact (https://claude.ai/artifact/TVxQGdFmDkQpJhpLA4HoLP). The old tabs stay in the page, hidden (`html.logui .wrap`), and their code keeps running: saving, rendering, thumbnails, sheets. `?classic=1` shows the old page instead.
+- `studio.html` opens straight into the LOG view (`transcript.js`), first built from Behnam's LOG artifact (https://claude.ai/artifact/TVxQGdFmDkQpJhpLA4HoLP) and now drawn in Arzaghi2.0. The old tabs stay in the page, hidden (`html.logui .wrap`), and their code keeps running: saving, rendering, thumbnails, sheets. `?classic=1` shows the old page instead.
 - Header: `‹ library`, the pixel title (VIA VOCE), the recording's name, save state, undo/redo, the panel buttons (looks, picture), and the view switch (transcript · video · thumbnail; keys 1 2 3; remembered per device). LOG's filter, sets, theme filter cards, time map and page/mark/select tools were taken out as not serving captioning.
 - One home per function:
   - Words (corrections, strikes, emphasis, marks, themes, glossary requests): the transcript (word card on tap, selection card on drag or hold). A word tapped on the picture opens the same card (`openWord` is overridden).
   - Stretches (held words played in another look, then back to the default): the "play this stretch in" row of the held-words card; each stretch's chip in the transcript opens its card (look, transition in, transition out, length, preview, back to the default). The left panel lists them; the video view's timeline shows them as a looks track.
   - The default look (looks, colour, typeface, format, voice, meaning with the theme colour switches, motion, sound, stage, render): the left panel.
-  - Slides: the timeline under the picture in the video view; a block opens the slide sheet (`studio-stage.js`).
+  - Slides: the timeline under the picture in the video view; a block opens the slide card (`deck.js`), and its edges move its start and end.
+  - Cuts: the timeline (drag across the sound, then "cut"; a cut's edges trim it; tap for keep or hear the join; "pauses" cuts long silences in one step) and the held-words card.
+  - Word timing: the overlay (`timing.js`), from a held word (mouse or pen), a double-click, the word card's "timing", or T with words held.
   - The thumbnail: its own view, with the studio's thumbnail panel (`#p-thumb`) moved beside the picture (desktop) or under it (phone).
 - One canvas: the studio's `#stage` moves between the picture section of the tools (transcript view) and the middle (`#txvbox`, video and thumbnail views); `stageBox` is overridden to fit where it is. In the video view on desktop the transcript moves to the side column (`#txcol`) and the picture takes the middle; on a phone the picture sits above the transcript. The picture panel (picture, keys) shows only in the transcript view.
 - It writes only what the old controls wrote (`fixes`, `P.*`, `GL`, `TH`), through `act()`, `look()` and a wrapped `setT()`, so one undo history covers words, look and thumbnail (a slider drag is one step). Struck words are `fixes[i] = ""`: out of the captions, still shown crossed out.
 - Theme colours in the captions are switched in the left panel's meaning section (`P.thOff`); words are themed from their cards.
 - Studio messages that used to replace the page (not signed in, not processed yet) show in the transcript area (`block` is wrapped).
 - Class names carry an `x` prefix where the studio's CSS uses the same name.
+- Cards: `place(pop, rect, how)` positions a card by its anchor, or docks it as a bottom sheet on a phone when it has `data-dock="narrow"` (held words, stretch, slide), with a grab that drags it away. `show` swaps a card's contents with a FLIP; `shut` lets a copy fade out while the real card is hidden at once. Undo, redo, the picture, the timeline and the play bar never close an open card.
+- Every change runs `__txi.hooks` (`changed()`), so the timeline, the slide card and the timing overlay redraw from the same state.
 
 ## Stretches (P.spans, drawn by engine.js)
 - `P.spans`: `[{id, a, b, name, look, tin, tout, ms}]`; `a`..`b` are word indices (inclusive), `look` is a look recipe (`{preset}` or a saved look's `params`), `tin`/`tout` are keys of `VC.TRANSITIONS` (cut, fade, wipe, push, pixel, mosaic, blocks, rhizome), `ms` the transition length. Per recording (in `KEEP`, never in a look).
@@ -87,6 +97,8 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
   - `params.thOff` lists hidden themes. Like `edits` and `thEdits`, it belongs to the recording and is never saved in a look.
   - `params.marks` maps a word index to `strike`, `accent`, `tag` or `none` (typed marks `~~x~~`, `^x^`, `[X]` work too). Per recording.
   - `params.spans`: stretches in other looks (see Stretches).
+  - `params.times`: words moved in the studio, `{index: [s, e]}` in seconds of the recording. The engine (`VC.timed`), the renderer and the subtitles (`vc.srt`) use them in place of Claude's timing. Per recording.
+  - `params.cuts`: `[[from, to], ...]` seconds of the recording left out of the video (`VC.normCuts` sorts and merges them). The studio skips them while playing; the render joins the kept sound with 6 ms fades (`vc.cut_audio`) and maps video time to recording time; subtitles leave cut words out and shift the rest (`vc.out_time`). Per recording.
   - `params.deck`: the Via Voce slides once edited in the studio (per recording; null = use Claude's draft, `data.deck`). A slide: `{id, startMs, endMs, layout, kicker, title, body, note, part, captions, cards[{text, voice, tone}], media{src, type, name, clip, fit, loop, start, parts}, speaker{...}}`. Stage look keys: `stage, vvTheme, vvIdiom, vvVoice, upcoming, history, grain, decayFloor, hairlines, deckOn`.
   - `deckReq`: `{at}` when he asks Claude for a slide draft. Claude answers with `notes.py deck` (sets `data.deck` and the captions' `deckAt`, same rev).
 - `Studio/<id>.thumbnail.png`: the thumbnail, saved from the Thumbnail tab.

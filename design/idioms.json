@@ -1,0 +1,35 @@
+{
+ "version": 1,
+ "default": "studio",
+ "note": "The idiom registry. An idiom is how things are drawn and how they move, independent of style (colour, type, layout). Every style renders in every idiom. Adding an idiom: add an entry here, add its rules to the generator, rebuild.",
+ "idioms": [
+  {
+   "id": "studio",
+   "name": "Studio",
+   "source": "Voice Caption Studio",
+   "summary": "Smooth, voice-driven motion; soft or ruled panels per style; type set as type.",
+   "ease": "ease-arrive",
+   "ease-leave": "ease-leave",
+   "ease-move": "ease-move",
+   "frame": "style",
+   "titles": "type",
+   "decay": "fade",
+   "dots": "round",
+   "grain": false
+  },
+  {
+   "id": "game",
+   "name": "Game",
+   "source": "Re-minding",
+   "summary": "Pixel frames, stepped motion, pixel titles, neglect shown as dust, rust and moss.",
+   "ease": "ease-step",
+   "ease-leave": "ease-step",
+   "ease-move": "ease-step",
+   "frame": "pixel",
+   "titles": "pixel",
+   "decay": "overgrowth",
+   "dots": "square",
+   "grain": false
+  }
+ ]
+}

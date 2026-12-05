@@ -61,6 +61,7 @@
     whenBuilt(() => openSlide(Math.max(0, P.deck.findIndex((s) => s.id === id)), true));
   }
   function openSlide(i, keep) {
+    if (window.__stage.card) return window.__stage.card.open(i, null, keep);  // the studio's LOG view has its own slide card (deck.js)
     const d = deckNow(), s = d[i]; if (!s) return;
     selSlide = i; drawSlides();
     if (!keep) { au.currentTime = s.startMs / 1000 + 0.05; dirty = true; }
@@ -103,6 +104,7 @@
     S("slDone").onclick = () => { selSlide = -1; sheetClose(); drawSlides(); };
   }
   function addSlide() {
+    if (window.__stage.card) return window.__stage.card.add();
     const t = ms(au.currentTime || 0), d = editable().slice();
     const nx = d.find((s) => s.startMs > t), end = Math.min(nx ? nx.startMs : Infinity, t + 10000, ms(data.duration));
     // a slide that starts inside another ends that one here
@@ -188,7 +190,8 @@
     toast("Draft requested. The next time Claude processes your voice notes it drafts slides from the transcript; they show here.", 6000);
   };
   $("addSlide").onclick = addSlide; $("useDraft").onclick = useDraft; $("askDraft").onclick = askDraft;
-  window.__stage = { deckNow, openSlide, addSlide, useDraft, askDraft };  // the studio's video view draws its slide timeline from these
+  // the studio's video view draws its slide timeline from these; its slide card (deck.js) uses the Drive helpers and sets .card
+  window.__stage = { deckNow, openSlide, addSlide, useDraft, askDraft, upload, listAssets, layName, CLIPS, VOICES, card: null };
   // keep the slide list in step with playback and with the recording (Claude's draft arrives after boot)
   let lastCur = -2, lastN = -1;
   document.querySelector('#tabs [data-t="stage"]').addEventListener("click", () => drawSlides());

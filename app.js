@@ -63,6 +63,20 @@
   const fmtSize = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
   const stamp = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}`; };
   const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  /* a day, shortened but never cut: "today", "yesterday", "fri 4 dec", "fri 4 dec 2025" */
+  const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+  function dayName(t) {
+    const d = new Date(t), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
+    if (dayKey(d) === dayKey(n)) return "today"; if (dayKey(d) === dayKey(y)) return "yesterday";
+    const s = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "").toLowerCase();
+    return d.getFullYear() === n.getFullYear() ? s : `${s} ${d.getFullYear()}`;
+  }
+  /* rows grouped by day, newest first: [{t, html}] -> the time line's markup */
+  const byDay = (rows) => { const out = []; let cur = null;
+    rows.forEach((r) => { const k = dayKey(r.t); if (!cur || cur.k !== k) { cur = { k, t: r.t, rows: [] }; out.push(cur); } cur.rows.push(r.html); });
+    return `<div class="days">${out.map((d) => `<div class="day"><div class="dayhd">${esc(dayName(d.t))}</div><div class="rows">${d.rows.join("")}</div></div>`).join("")}</div>`; };
+  const badge = (cls, word, tip) => `<span class="badge ${cls}" data-tip="${esc(tip)}"><i></i>${esc(word)}</span>`;
   const baseMime = (m) => (m || "audio/mp4").split(";")[0];
   const extFor = (m) => ({ "audio/mp4": ".m4a", "audio/webm": ".webm", "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/mpeg": ".mp3" }[baseMime(m)] || ".m4a");
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -461,11 +475,11 @@
     document.body.classList.toggle("recording", recording);
     $("rec").setAttribute("aria-label", recording ? "Stop and save" : "Start recording");
     const t = $("timer");
-    if (!recording) { t.className = "timer idle"; t.textContent = "Tap to record"; }
+    if (!recording) { t.className = "timer idle"; t.textContent = "tap to record"; }
     else t.className = "timer";
     const signed = !!Auth.token(), email = S.get("email", "");
-    $("acct").className = "chip " + (signed ? "ok" : "off");
-    $("acct").textContent = signed ? (email || "Google Drive") : (email ? "Sign-in needed" : "Not connected");
+    const acctSay = signed ? `Connected${email ? " as " + email : ""}.` : email ? "Sign-in needed; tap to sign in again." : "Not connected; tap to connect.";
+    $("acct").className = "tile acct " + (signed ? "ok" : email ? "warn" : "off"); $("acct").setAttribute("data-tip", "Google Drive\n\n" + acctSay); $("acct").setAttribute("aria-label", "Google Drive: " + acctSay);
     const recs = (await DB.allRecs()).filter((m) => m.status !== "recording").sort((a, b) => b.startedAt - a.startedAt);
     const waiting = recs.filter((m) => m.status === "saved" || m.status === "parts").length, onlyParts = waiting && !recs.some((m) => m.status === "saved");
     if (!recording) {
@@ -473,19 +487,25 @@
         : recs.length ? `Everything is in “${conf().folderName}”.` : "Recordings are kept on this phone until they reach Google Drive.";
     }
     $("syncBtn").hidden = !waiting || recording;
-    $("syncBtn").textContent = Queue.needAuth ? "Sign in to upload" : "Upload now";
+    $("syncBtn").textContent = Queue.needAuth ? "sign in to upload" : "upload now";
     const list = $("list");
-    if (!recs.length) { list.innerHTML = `<div class="empty">No recordings yet.</div>`; return; }
-    list.innerHTML = recs.slice(0, 60).map((m) => {
+    if (list.querySelector(".item.editing")) return;  // a name being typed is never redrawn away
+    if (!recs.length) { list.innerHTML = `<div class="empty">no recordings yet.</div>`; return; }
+    list.innerHTML = byDay(recs.slice(0, 60).map((m) => {
       const up = m.status === "uploaded", parts = m.status === "parts", busy = progress[m.id] != null, P = m.parts;
-      const badge = up ? `<span class="badge b-up">In Drive</span>` : busy ? `<span class="badge b-go">${parts ? "Sending parts" : "Uploading"}</span>` : m.lastError ? `<span class="badge b-err">Will retry</span>` : `<span class="badge b-wait">${parts ? "Parts waiting" : "On phone"}</span>`;
-      const partsNote = parts && P ? ` · part ${Math.min(P.ids.length + 1, P.n)} of ${P.n}` : parts ? " · splitting into parts" : up && P ? ` · ${P.n} parts` : "";
-      const err = !up && m.lastError ? ` · ${esc(m.lastError)}` : "";
-      return `<div class="item" data-id="${m.id}"><div class="top"><div class="name">${esc(m.name)}</div>${badge}</div>
-        <div class="meta">${when(m.startedAt)} · ${fmtDur(m.duration)} · ${fmtSize(m.size)}${m.recovered ? " · recovered" : ""}${partsNote}${err}</div>
-        <div class="bar" style="display:${busy ? "block" : "none"}"><i style="width:${Math.round((progress[m.id] || 0) * 100)}%"></i></div>
-        <div class="acts">${m.audioGone ? "" : `<button data-a="play">Play</button>`}<button data-a="rename">Rename</button>${(up || parts) && m.driveId ? `<a href="https://drive.google.com/file/d/${m.driveId}/view" target="_blank" rel="noopener">Open in Drive</a>` : ""}<button data-a="delete">${up || parts ? "Remove from phone" : "Delete"}</button></div></div>`;
-    }).join("");
+      const st = up ? badge("b-up", "in drive", `In Drive\n\nIn “${conf().folderName}”. The phone keeps a copy for ${conf().keepDays < 0 ? "good" : conf().keepDays + " day" + (conf().keepDays === 1 ? "" : "s")}.`)
+        : busy ? badge("b-go", parts ? "sending parts" : "uploading", "Uploading\n\nOn its way to Google Drive.")
+        : m.lastError ? badge("b-err", "will retry", "Will retry\n\n" + m.lastError)
+        : badge("b-wait", parts ? "parts waiting" : "on phone", parts ? "Parts waiting\n\nThe recording is in Drive; its pieces for Claude follow." : "On the phone\n\nUploads when Drive is reachable.");
+      const partsNote = parts && P ? `part ${Math.min(P.ids.length + 1, P.n)} of ${P.n}` : parts ? "splitting into parts" : up && P ? `${P.n} parts` : "";
+      const notes = [fmtSize(m.size), m.recovered ? "recovered" : "", partsNote].filter(Boolean).map(esc).join(" · ");
+      const html = `<div class="item${busy ? " busy" : ""}" data-id="${m.id}"><span class="tm">${clock(m.startedAt)}</span><div class="mid">
+        <div class="top"><div class="name">${esc(m.name)}</div><span class="dur">${fmtDur(m.duration)}</span></div>
+        <div class="meta">${st}<span>${notes}</span></div>
+        <div class="bar ds-bar${busy ? " on" : ""}"><i style="width:${Math.round((progress[m.id] || 0) * 100)}%"></i></div>
+        <div class="acts">${m.audioGone ? "" : `<button class="tile" type="button" data-a="play">play</button>`}<button class="tile" type="button" data-a="rename">rename</button>${(up || parts) && m.driveId ? `<a class="tile" href="https://drive.google.com/file/d/${m.driveId}/view" target="_blank" rel="noopener">drive</a>` : ""}<button class="tile" type="button" data-a="delete" data-tip="${up || parts ? "Remove from the phone\n\nThe copy in Drive stays." : "Delete\n\nThis recording has not reached Drive; it is lost for good."}">${up || parts ? "remove" : "delete"}</button></div></div></div>`;
+      return { t: m.startedAt, html };
+    }));
   }
   function paintProgress(id) { const el = document.querySelector(`.item[data-id="${id}"] .bar i`); if (el) el.style.width = Math.round((progress[id] || 0) * 100) + "%"; }
   $("list").addEventListener("click", async (e) => {
@@ -496,8 +516,8 @@
       if (!a) { a = document.createElement("audio"); a.controls = true; a.src = URL.createObjectURL(await assemble(m)); item.appendChild(a); }
       a.play().catch(() => {});
     } else if (b.dataset.a === "rename") {
-      const name = prompt("Name this recording", m.name); if (!name || name.trim() === m.name) return;
-      m.name = name.trim(); await DB.putRec(m);
+      const name = await renameInPlace(b.closest(".item"), m.name); if (!name || name === m.name) { render(); return; }
+      m.name = name; await DB.putRec(m);
       if (m.driveId) {
         const named = [[m.driveId, m.name + extFor(m.mime)]].concat(((m.parts && m.parts.ids) || []).map((pid, i) => [pid, partName(m, i, m.parts.n)]));
         try { for (const [fid, nm] of named) if (fid) await api("PATCH", `https://www.googleapis.com/drive/v3/files/${fid}?fields=id`, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nm }) }); }
@@ -505,18 +525,30 @@
       }
       render();
     } else if (b.dataset.a === "delete") {
-      if (m.status === "parts" && !confirm("The full recording is in Drive, but its pieces for processing haven't all uploaded. Remove it from the phone anyway?")) return;
-      if (m.status === "saved" && !confirm("This recording hasn't reached Google Drive yet. Delete it for good?")) return;
-      if (m.status === "uploaded") { await DB.dropAudio(m.id); await DB.remove(m.id); } else await DB.remove(m.id);
-      render();
+      // confirmed in place: the first tap asks, the second removes (no dialog)
+      UI.sure(b, async () => {
+        if (m.status === "uploaded") { await DB.dropAudio(m.id); await DB.remove(m.id); } else await DB.remove(m.id);
+        render();
+      }, m.status === "saved" ? "not in drive · tap again" : m.status === "parts" ? "pieces pending · tap again" : "sure? tap again");
     }
   });
+  /* a name typed where it stands: enter keeps it, esc or a tap elsewhere leaves it as it was */
+  function renameInPlace(item, name) {
+    return new Promise((res) => {
+      const el = item.querySelector(".name"), inp = document.createElement("input"); inp.className = "name"; inp.value = name; inp.setAttribute("aria-label", "Name this recording");
+      inp.setAttribute("autocapitalize", "sentences"); item.classList.add("editing"); el.replaceWith(inp); inp.focus(); inp.select();
+      let done = false; const end = (v) => { if (done) return; done = true; item.classList.remove("editing"); res(v); };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); end(inp.value.replace(/\s+/g, " ").trim()); } else if (e.key === "Escape") { e.preventDefault(); end(null); } });
+      inp.addEventListener("blur", () => end(null));
+    });
+  }
   $("rec").addEventListener("click", () => (cur ? stopRecording("stopped") : startRecording()));
   $("syncBtn").addEventListener("click", () => { if (Queue.needAuth) Auth.signIn(false); else { recsClearRetry().then(() => Queue.kick()); } });
   async function recsClearRetry() { for (const m of await DB.allRecs()) if ((m.status === "saved" || m.status === "parts") && m.retryAt) { m.retryAt = 0; await DB.putRec(m); } }
   $("acct").addEventListener("click", () => openSettings());
   $("gear").addEventListener("click", () => openSettings());
-  $("sheetBg").addEventListener("click", closeSheet);
+  UI.sheet($("sheet"), { bg: $("sheetBg"), close: closeSheet });
+  if (window.Arzaghi) Arzaghi.tips(document);
   window.addEventListener("beforeunload", (e) => { if (cur) { e.preventDefault(); e.returnValue = ""; } });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
@@ -535,25 +567,26 @@
     let storage = "";
     try { const e = await navigator.storage.estimate(); storage = `Using ${fmtSize(e.usage || 0)} of this phone's storage for recordings.`; } catch (e) {}
     $("sheetBody").innerHTML = `<h3>Settings</h3>
-      <div class="field"><label>Style</label><div id="sStyle"></div>
-        <div class="help">For this device. Captions keep their own look.</div></div>
-      <div class="field"><label>Google Drive</label>
-        <div class="help" style="margin:0 0 8px">${signed ? `Connected${email ? " as " + esc(email) : ""}.` : email ? `Signed out of ${esc(email)} (sign-ins last an hour; the app renews them quietly).` : "Not connected."}</div>
-        <button class="btn ${signed ? "" : "primary"}" id="sAuth">${signed ? "Disconnect" : "Connect Google Drive"}</button></div>
-      <div class="field"><label for="sFolder">Drive folder</label><input type="text" id="sFolder" value="${esc(c.folderName)}" autocapitalize="words">
-        <div class="help">Created in your Drive the first time something uploads.</div></div>
-      <div class="field"><label>Start recording when the app opens</label>${seg("autoStart", [[false, "Off"], [true, "On"]], c.autoStart)}
+      <h2>style</h2><div id="sStyle"></div>
+        <div class="field"><div class="help">For this device. Captions keep their own look.</div></div>
+      <h2>drive</h2>
+      <div class="field"><div class="help" style="margin:0 0 4px">${signed ? `Connected${email ? " as " + esc(email) : ""}.` : email ? `Signed out of ${esc(email)} (sign-ins last an hour; the app renews them quietly).` : "Not connected."}</div>
+        <button class="btn ${signed ? "" : "primary"}" id="sAuth" type="button">${signed ? "disconnect" : "connect Google Drive"}</button></div>
+      <div class="field"><label for="sFolder">folder</label><input type="text" id="sFolder" value="${esc(c.folderName)}" autocapitalize="words">
+        <div class="help">Created in Drive the first time something uploads.</div></div>
+      <h2>recording</h2>
+      <div class="field"><label>start when the app opens</label>${seg("autoStart", [[false, "off"], [true, "on"]], c.autoStart)}
         <div class="help">One tap on the Home Screen icon starts a recording.</div></div>
-      <div class="field"><label>Keep the screen on while recording</label>${seg("keepAwake", [[true, "On"], [false, "Off"]], c.keepAwake)}
-        <div class="help">iPhone usually pauses web apps when the screen locks, which would stop the recording, so leave this on.</div></div>
-      <div class="field"><label>Microphone</label>${seg("processing", [["raw", "Raw"], ["voice", "Phone voice processing"]], c.processing)}
-        <div class="help">Raw keeps the full sound for later clean-up. Voice processing applies the phone's call-style noise and echo reduction.</div></div>
-      <div class="field"><label>Quality</label>${seg("quality", [["standard", "Standard"], ["compact", "Smaller files"]], c.quality)}</div>
-      <div class="field"><label>Keep recordings on the phone after upload</label>${seg("keepDays", [[1, "1 day"], [7, "7 days"], [30, "30 days"], [-1, "Always"]], c.keepDays)}</div>
+      <div class="field"><label>screen on while recording</label>${seg("keepAwake", [[true, "on"], [false, "off"]], c.keepAwake)}
+        <div class="help">iPhone pauses web apps when the screen locks, which would stop the recording.</div></div>
+      <div class="field"><label>microphone</label>${seg("processing", [["raw", "raw"], ["voice", "voice processing"]], c.processing)}
+        <div class="help">Raw keeps the full sound for later clean-up; voice processing applies the phone's call-style noise and echo reduction.</div></div>
+      <div class="field"><label>quality</label>${seg("quality", [["standard", "standard"], ["compact", "smaller files"]], c.quality)}</div>
+      <div class="field"><label>keep on the phone after upload</label>${seg("keepDays", [[1, "1 day"], [7, "7 days"], [30, "30 days"], [-1, "always"]], c.keepDays)}</div>
       <div class="field"><label for="sCid">Google client ID</label><input type="text" id="sCid" value="${esc(c.clientId)}" placeholder="….apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-      <button class="btn primary" id="sDone">Done</button>
-      <div class="small">${esc(storage)} Recordings are written to the phone every few seconds while you record, so a crash or a closed app loses at most the last few seconds.</div>`;
-    if (window.ArzStyle) ArzStyle.picker($("sStyle"));
+      <button class="btn primary" id="sDone" type="button">done</button>
+      <div class="small">${esc(storage)} Recordings are written to the phone every few seconds while recording, so a crash or a closed app loses at most the last few seconds.</div>`;
+    if (window.Arzaghi) Arzaghi.picker($("sStyle"));
     $("sheet").classList.add("on"); $("sheetBg").classList.add("on");
     $("sheetBody").querySelectorAll(".seg").forEach((g) => g.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
@@ -576,7 +609,7 @@
   let curTab = "record";
   function showTab(t) {
     curTab = t; S.set("tab", t);
-    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+    document.querySelectorAll("#tabs button").forEach((b) => { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-pressed", String(b.dataset.t === t)); });
     ["record", "library"].forEach((x) => $("tab-" + x).classList.toggle("on", x === t));
     history.replaceState(null, "", APP_URL + location.search + (t === "library" ? "#library" : ""));
     if (t === "library") Lib.load();
@@ -727,20 +760,20 @@
       } catch (e) {
         this.splitting = false;
         if (el()) el().textContent = "Stopped: " + (e.message || e) + ". Tap again to carry on; finished pieces are kept.";
-        const card = $("bigCard"); if (card && !card.querySelector("[data-lib=split]")) card.insertAdjacentHTML("beforeend", `<button class="btn primary" data-lib="split"${only ? ` data-only="${esc(only)}"` : ""}>Carry on</button>`);
+        const card = $("bigCard"); if (card && !card.querySelector("[data-lib=split]")) card.insertAdjacentHTML("beforeend", `<button class="btn primary" data-lib="split"${only ? ` data-only="${esc(only)}"` : ""}>carry on</button>`);
       }
     },
     loading: false,
-    card(html, btn, act) { return `<div class="lib-card">${html}${btn ? `<button class="btn primary" data-lib="${act}">${btn}</button>` : ""}</div>`; },
+    card(html, btn, act) { return `<div class="lib-card">${html}${btn ? `<button class="btn primary" type="button" data-lib="${act}">${btn}</button>` : ""}</div>`; },
     async load() {
       const host = $("libBody");
-      if (!Auth.token()) { host.innerHTML = this.card(S.get("email", "") ? "Google sign-in has expired." : "Connect Google Drive to see your recordings and their captions.", "Connect Google Drive", "connect"); return; }
+      if (!Auth.token()) { host.innerHTML = this.card(S.get("email", "") ? "<b>Signed out</b>Google sign-in has expired." : "<b>Not connected</b>Connect Google Drive to see the recordings and their captions.", "connect Google Drive", "connect"); return; }
       if (!D.canRead()) {
-        host.innerHTML = this.card(`<b>One more permission.</b> To show the captions Claude prepares, the app needs to read Drive files it didn't create itself. Google will ask to let Voice capture “see and download all your Google Drive files”. The app only reads your “${esc(conf().folderName)}” folder.`, "Allow read access", "connect");
+        host.innerHTML = this.card(`<b>One more permission</b>To show the captions Claude prepares, the app needs to read Drive files it did not create itself. Google will ask to let Voice capture “see and download all your Google Drive files”. The app only reads the “${esc(conf().folderName)}” folder.`, "allow read access", "connect");
         return;
       }
       if (this.loading) return; this.loading = true;
-      if (!host.querySelector(".item")) host.innerHTML = `<div class="empty">Loading…</div>`;
+      if (!host.querySelector(".item")) host.innerHTML = `<div class="empty">loading…</div>`;
       try {
         const inbox = await ensureFolder();
         // recordings can sit in the inbox or in a folder of his inside it (not the app's and Claude's own folders)
@@ -770,7 +803,7 @@
         this.lib = lib;
         this.render(audio, caps, eds);
       } catch (e) {
-        host.innerHTML = this.card(esc(e.message || String(e)), e instanceof D.AuthError || e instanceof AuthError ? "Sign in again" : "Try again", e instanceof D.AuthError || e instanceof AuthError ? "connect" : "retry");
+        host.innerHTML = this.card("<b>Drive did not answer</b>" + esc(e.message || String(e)), e instanceof D.AuthError || e instanceof AuthError ? "sign in again" : "try again", e instanceof D.AuthError || e instanceof AuthError ? "connect" : "retry");
       } finally { this.loading = false; }
     },
     lib: {},
@@ -784,25 +817,39 @@
     },
     render(audio, caps, eds) {
       const host = $("libBody");
-      if (!audio.length) { host.innerHTML = `<div class="empty">Nothing in “${esc(conf().folderName)}” yet.</div>`; return; }
+      if (!audio.length) { host.innerHTML = `<div class="empty">nothing in “${esc(conf().folderName)}” yet.</div>`; return; }
       const waiting = audio.filter((f) => !caps[f.id]).length, big = audio.filter((f) => this.tooBig(f, caps));
       this.big = big;
       const mb = Math.round(big.reduce((t, f) => t + +f.size, 0) / 1e6), up = Math.round(big.reduce((t, f) => t + (isWav(f) ? 0 : +f.size), 0) / 1e6);
       const nwav = big.filter(isWav).length;
-      host.innerHTML = (big.length ? `<div class="lib-card" id="bigCard"><b>${big.length} recording${big.length > 1 ? "s are" : " is"} too large for Claude to download.</b> Claude's Drive connection takes files up to 10 MB. The app can copy ${big.length > 1 ? "them" : "it"} into pieces under 9 MB in “Parts”, which Claude joins back together. ${nwav ? `A WAV is copied as 16 kHz mono, which is all transcription needs and much smaller. ` : ""}This downloads about ${mb} MB and uploads ${up ? `about ${up} MB` : ""}${up && nwav ? " plus " : ""}${nwav ? "about 2 MB per minute of WAV" : ""}; Wi-Fi is better. The originals stay as they are.<div class="meta" id="bigProgress"></div>${this.splitting ? "" : `<button class="btn primary" data-lib="split">${big.length > 1 ? `Prepare all ${big.length}` : "Prepare for Claude"}</button>`}${big.length > 1 && !this.splitting ? `<div class="meta">Or prepare one at a time with the button on each recording below.</div>` : ""}</div>` : "") +
-        (waiting ? `<div class="lib-note">${waiting} recording${waiting > 1 ? "s" : ""} waiting for Claude. Say “process my voice notes” in Claude to transcribe ${waiting > 1 ? "them" : "it"}, make captions and add ${waiting > 1 ? "them" : "it"} to Notion.</div>` : "") +
-        audio.map((f) => {
-          const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};
-          const asked = em.renderAt && em.renderAt > (cm.videoAt || 0), pending = em.fixes && (em.base || 1) >= (cm.rev || 1);
-          const badge = this.tooBig(f, caps) ? `<span class="badge b-err">Too large</span>` : !c ? `<span class="badge b-wait">Waiting for Claude</span>` : asked ? `<span class="badge b-go">Render requested</span>` : cm.videoId ? `<span class="badge b-video">Video ready</span>` : `<span class="badge b-ready">Ready to tune</span>`;
-          const dur = (f.appProperties && +f.appProperties.durationSec) || cm.duration || 0;
-          const name = (cm.title || f.name.replace(/\.[^.]+$/, ""));
-          const tb = this.tooBig(f, caps);
-          const notes = [when(Date.parse(f.createdTime)), dur ? fmtDur(dur) : "", tb ? `${Math.round(+f.size / 1e6)} MB` : "", pending ? `${em.fixes} correction${em.fixes > 1 ? "s" : ""} for Claude` : ""].filter(Boolean).join(" · ");
-          return `<div class="item${c ? " tap" : ""}" data-aid="${f.id}" data-ready="${c ? 1 : 0}"><div class="top"><div class="name">${esc(name)}</div>${badge}</div>
-            <div class="meta">${esc(notes)}</div>
-            <div class="acts">${tb && !this.splitting ? `<button data-lib="prep">Prepare for Claude</button>` : ""}${c ? `<button data-lib="open">Open studio</button>` : ""}${cm.notion ? `<a href="${esc(cm.notion)}" target="_blank" rel="noopener">Notion</a>` : ""}${cm.videoId ? `<a href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">Video</a>` : ""}<a href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">Audio</a></div></div>`;
-        }).join("");
+      const bigCard = big.length ? `<div class="lib-card" id="bigCard"><b>${big.length} too large for Claude</b>Claude's Drive connection takes files up to 10 MB. The app can copy ${big.length > 1 ? "them" : "it"} into pieces under 9 MB in “Parts”, which Claude joins back together. ${nwav ? `A WAV is copied as 16 kHz mono, which is all transcription needs and much smaller. ` : ""}This downloads about ${mb} MB and uploads ${up ? `about ${up} MB` : ""}${up && nwav ? " plus " : ""}${nwav ? "about 2 MB per minute of WAV" : ""}; Wi-Fi is better. The originals stay as they are.<div class="meta" id="bigProgress"></div>${this.splitting ? "" : `<button class="btn primary" type="button" data-lib="split">${big.length > 1 ? `prepare all ${big.length}` : "prepare for Claude"}</button>`}${big.length > 1 && !this.splitting ? `<div class="meta">Or one at a time, from each recording below.</div>` : ""}</div>` : "";
+      // waiting for Claude: a sign, with the instruction once (then behind its i)
+      const how = `Say “process my voice notes” in Claude: it transcribes ${waiting > 1 ? "them" : "it"}, makes captions and files ${waiting > 1 ? "them" : "it"} in Notion.`;
+      const sign = waiting ? `<div class="sign-wrap"><div class="sign"><span class="ds-dots" aria-hidden="true">${"<i class=\"on\"></i>".repeat(Math.min(waiting, 12))}</span><span class="lib-note">${waiting} waiting for Claude</span><button class="ib-i" type="button" aria-label="How" data-tip="Waiting for Claude\n\n${esc(how)}">i</button></div><div class="note-i">${esc(how)}</div><p class="first" id="libFirst">${esc(how)}</p></div>` : "";
+      const rows = audio.map((f) => {
+        const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};
+        const asked = em.renderAt && em.renderAt > (cm.videoAt || 0), pending = em.fixes && (em.base || 1) >= (cm.rev || 1);
+        const tb = this.tooBig(f, caps);
+        const st = tb ? badge("b-err", "too large", "Too large for Claude\n\nOver 10 MB; prepare it in pieces first.")
+          : !c ? badge("b-wait", "waiting", "Waiting for Claude\n\nNot transcribed yet.")
+          : asked ? badge("b-go", "render asked", "Render requested\n\nClaude renders the video on its next run.")
+          : cm.videoId ? badge("b-video", "video", "Video ready\n\nThe rendered video is in Drive.")
+          : badge("b-ready", "ready", "Ready to tune\n\nCaptions are ready; open the studio.");
+        const dur = (f.appProperties && +f.appProperties.durationSec) || cm.duration || 0;
+        const name = (cm.title || f.name.replace(/\.[^.]+$/, ""));
+        const notes = [tb ? `${Math.round(+f.size / 1e6)} MB` : "", pending ? `${em.fixes} correction${em.fixes > 1 ? "s" : ""} for Claude` : ""].filter(Boolean).join(" · ");
+        const t = Date.parse(f.createdTime);
+        const html = `<div class="item${c ? " tap" : ""}" data-aid="${f.id}" data-ready="${c ? 1 : 0}" data-days="${c ? 0 : Math.floor((Date.now() - t) / 864e5)}"${c ? ` tabindex="0" role="link" aria-label="${esc(name)}: open the studio"` : ""}><span class="tm">${clock(t)}</span><div class="mid">
+            <div class="top"><div class="name">${esc(name)}</div>${dur ? `<span class="dur">${fmtDur(dur)}</span>` : ""}</div>
+            <div class="meta">${st}${notes ? `<span>${esc(notes)}</span>` : ""}</div>
+            <div class="acts">${tb && !this.splitting ? `<button class="tile acc" type="button" data-lib="prep">prepare for Claude</button>` : ""}${c ? `<button class="tile" type="button" data-lib="open">studio</button>` : ""}${cm.notion ? `<a class="tile" href="${esc(cm.notion)}" target="_blank" rel="noopener">notion</a>` : ""}${cm.videoId ? `<a class="tile" href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">video</a>` : ""}<a class="tile" href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">audio</a></div></div></div>`;
+        return { t, html };
+      });
+      host.innerHTML = bigCard + sign + byDay(rows);
+      const fi = $("libFirst"); if (fi && window.Arzaghi) Arzaghi.firstTime("library-waiting", fi, host);
+      const ib = host.querySelector(".sign .ib-i"); if (ib) UI.info(ib, host.querySelector(".sign-wrap .note-i"));
+      // neglect shows as change over days (2.0 idioms): a recording left waiting fades, or gathers dust in the game idiom
+      if (window.Arzaghi) host.querySelectorAll(".item[data-ready='0']").forEach((it) => { const d = +it.dataset.days || 0; if (d > 0) Arzaghi.decay(it, Math.min(d, 8)); });
     },
   };
   $("libBody").addEventListener("click", (e) => {
@@ -814,6 +861,7 @@
     if (b && b.dataset.lib === "prep" && it) { Lib.split(it.dataset.aid); return; }
     if (it && it.dataset.ready === "1") location.href = "studio.html?id=" + encodeURIComponent(it.dataset.aid);
   });
+  $("libBody").addEventListener("keydown", (e) => { const it = e.target.closest && e.target.closest(".item[data-ready='1']"); if (it && e.target === it && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); it.click(); } });
   $("libRefresh").onclick = () => Lib.load();
 
   // ---------------------------------------------------------------- start

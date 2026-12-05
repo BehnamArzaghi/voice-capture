@@ -1,0 +1,143 @@
+{
+ "note": "The Via Voce stage's own colours: its palette and the role values of its two grounds (Nocturnal Heresy, Parchment Riso). Kept apart from tokens.json, which is an exact copy of the Arzaghi2.0 design system's tokens; tools/build_styles.py reads both to resolve design/viavoce.json.",
+ "themes": [
+  {
+   "id": "nocturnal-heresy",
+   "name": "Nocturnal Heresy"
+  },
+  {
+   "id": "parchment-riso",
+   "name": "Parchment Riso"
+  }
+ ],
+ "palette": [
+  {
+   "name": "palette-obsidian",
+   "value": "#110F0D",
+   "usage": "Nocturnal Heresy ground. Obsidian soot; never pure black."
+  },
+  {
+   "name": "palette-soot-surface",
+   "value": "#171412",
+   "usage": "Nocturnal Heresy surface: slide cards, caption plates."
+  },
+  {
+   "name": "palette-riso-cream",
+   "value": "#FBF4E6",
+   "usage": "Warm uncoated Riso cream. Nocturnal ink; Parchment surface; text on Klein Cobalt."
+  },
+  {
+   "name": "palette-weathered-stone",
+   "value": "#C9B58C",
+   "usage": "Weathered parchment stone. Nocturnal muted text (9.5:1 on obsidian); Parchment framing rules."
+  },
+  {
+   "name": "palette-marigold-ochre",
+   "value": "#E6A817",
+   "usage": "Marigold Ochre spot pigment. Top borders, celestial hairlines, the active spoken word."
+  },
+  {
+   "name": "palette-marigold-text",
+   "value": "#F2B729",
+   "usage": "Gold for inline italics and links on obsidian (10.5:1)."
+  },
+  {
+   "name": "palette-klein-cobalt",
+   "value": "#1A3CE6",
+   "usage": "Klein Cobalt spot pigment. Solid tetris slabs, tags, active chips. Cream text on it reads 6.8:1."
+  },
+  {
+   "name": "palette-vermilion-red",
+   "value": "#D62E20",
+   "usage": "Vermilion Red spot pigment. Hard 0-blur offset shadows (dark), Riso overprint slabs (light)."
+  },
+  {
+   "name": "palette-vermilion-text",
+   "value": "#A92015",
+   "usage": "Dark vermilion for text on cream (6.6:1) and parchment."
+  },
+  {
+   "name": "palette-parchment-stone",
+   "value": "#E6DAC2",
+   "usage": "Parchment Riso ground. Weathered parchment stone."
+  },
+  {
+   "name": "palette-espresso-soot",
+   "value": "#141210",
+   "usage": "Parchment Riso ink (13.5:1 on parchment, 17.1:1 on cream)."
+  },
+  {
+   "name": "palette-warm-umber",
+   "value": "#5B5246",
+   "usage": "Parchment Riso muted text (5.5:1 on parchment)."
+  },
+  {
+   "name": "palette-decay-1",
+   "value": "#B8AE9E",
+   "usage": "Nocturnal caption history, one phrase back (Arzaghi.decay step 1)."
+  },
+  {
+   "name": "palette-decay-2",
+   "value": "#7C7468",
+   "usage": "Nocturnal caption history, two back. 4.15:1 on obsidian: below the 4.5:1 caption floor, so the stage lifts it unless decayFloor is lowered."
+  },
+  {
+   "name": "palette-decay-3",
+   "value": "#4A443D",
+   "usage": "Nocturnal caption history, three back. 2.0:1 on obsidian: lifted to the floor by default."
+  },
+  {
+   "name": "palette-riso-decay-1",
+   "value": "#2E2923",
+   "usage": "Parchment caption history, one back."
+  },
+  {
+   "name": "palette-riso-decay-2",
+   "value": "#4A433A",
+   "usage": "Parchment caption history, two back."
+  },
+  {
+   "name": "palette-riso-decay-3",
+   "value": "#6E6556",
+   "usage": "Parchment caption history, three back. Lifted to the 4.5:1 floor by default."
+  }
+ ],
+ "roles": {
+  "ground": {
+   "nocturnal-heresy": "{palette-obsidian}",
+   "parchment-riso": "{palette-parchment-stone}"
+  },
+  "surface": {
+   "nocturnal-heresy": "{palette-soot-surface}",
+   "parchment-riso": "{palette-riso-cream}"
+  },
+  "ink": {
+   "nocturnal-heresy": "{palette-riso-cream}",
+   "parchment-riso": "{palette-espresso-soot}"
+  },
+  "muted": {
+   "nocturnal-heresy": "{palette-weathered-stone}",
+   "parchment-riso": "{palette-warm-umber}"
+  },
+  "neutral": {
+   "nocturnal-heresy": "#2B2622",
+   "parchment-riso": "{palette-weathered-stone}"
+  },
+  "accent": {
+   "nocturnal-heresy": "{palette-marigold-ochre}",
+   "parchment-riso": "{palette-vermilion-red}"
+  },
+  "accent-text": {
+   "nocturnal-heresy": "{palette-marigold-text}",
+   "parchment-riso": "{palette-vermilion-text}"
+  },
+  "field": {
+   "nocturnal-heresy": "{palette-klein-cobalt}",
+   "parchment-riso": "{palette-klein-cobalt}"
+  },
+  "on-field": {
+   "nocturnal-heresy": "{palette-riso-cream}",
+   "parchment-riso": "{palette-riso-cream}"
+  }
+ }
+}

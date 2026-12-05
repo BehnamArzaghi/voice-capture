@@ -1,7 +1,7 @@
 {
  "version": 1,
  "default": "typewriter",
- "note": "The style registry. Every app offers every entry here. Adding a style: add its theme to tokens.json (a value for every role colour and shadow-lift), add an entry here, then run tools/build_styles.py.txt (as a .py) to regenerate components/bundle.css. No app code changes.",
+ "note": "The style registry. Every app offers every entry here, in every idiom (idioms.json). Adding a style: add its theme to tokens.json (a value for every role colour, decay colour and shadow-lift), add an entry here, then run tools/build_styles.py.txt (as a .py) to regenerate components/bundle.css and bundle.js. No app code changes.",
  "styles": [
   {
    "id": "typewriter",
@@ -9,11 +9,13 @@
    "fonts": {
     "display": "typewriter",
     "body": "typewriter",
-    "label": "ui"
+    "label": "ui",
+    "pixel": "pixel-mono"
    },
    "google": [
     "Newsreader:opsz,wght@6..72,200..800",
-    "Inter:wght@100..900"
+    "Inter:wght@100..900",
+    "Space+Mono:wght@700"
    ],
    "type": {
     "display": [
@@ -54,7 +56,8 @@
    "motion": {
     "unit": "letter",
     "rise": "0em",
-    "after": "live"
+    "after": "live",
+    "energy": 1
    }
   },
   {
@@ -63,10 +66,12 @@
    "fonts": {
     "display": "manuscript",
     "body": "manuscript",
-    "label": "manuscript"
+    "label": "manuscript",
+    "pixel": "ui"
    },
    "google": [
-    "EB+Garamond:ital,wght@0,400..800;1,400..800"
+    "EB+Garamond:ital,wght@0,400..800;1,400..800",
+    "Inter:wght@100..900"
    ],
    "type": {
     "display": [
@@ -107,7 +112,8 @@
    "motion": {
     "unit": "word",
     "rise": "0em",
-    "after": "settle"
+    "after": "settle",
+    "energy": 0.55
    }
   },
   {
@@ -116,10 +122,12 @@
    "fonts": {
     "display": "poster",
     "body": "poster",
-    "label": "poster"
+    "label": "poster",
+    "pixel": "pixel-block"
    },
    "google": [
-    "Bricolage+Grotesque:opsz,wght@12..96,200..800"
+    "Bricolage+Grotesque:opsz,wght@12..96,200..800",
+    "Archivo+Black"
    ],
    "type": {
     "display": [
@@ -160,7 +168,8 @@
    "motion": {
     "unit": "syllable",
     "rise": "0em",
-    "after": "live"
+    "after": "live",
+    "energy": 1.25
    }
   },
   {
@@ -169,7 +178,8 @@
    "fonts": {
     "display": "mission",
     "body": "mission",
-    "label": "mission"
+    "label": "mission",
+    "pixel": "ui"
    },
    "google": [
     "Inter:wght@100..900"
@@ -213,7 +223,8 @@
    "motion": {
     "unit": "word",
     "rise": "0em",
-    "after": "live"
+    "after": "live",
+    "energy": 0.6
    }
   },
   {
@@ -222,11 +233,13 @@
    "fonts": {
     "display": "night",
     "body": "night",
-    "label": "ui"
+    "label": "ui",
+    "pixel": "pixel-mono"
    },
    "google": [
     "Fraunces:opsz,wght@9..144,100..900",
-    "Inter:wght@100..900"
+    "Inter:wght@100..900",
+    "Space+Mono:wght@700"
    ],
    "type": {
     "display": [
@@ -267,121 +280,176 @@
    "motion": {
     "unit": "word",
     "rise": "0.25em",
-    "after": "settle"
+    "after": "settle",
+    "energy": 0.5
    }
   },
   {
-   "id": "nocturnal-heresy",
-   "name": "Nocturnal Heresy",
+   "id": "score",
+   "name": "Score",
    "fonts": {
-    "display": "fell",
-    "body": "plexmono",
-    "label": "pixel"
+    "display": "score",
+    "body": "score",
+    "label": "ui",
+    "pixel": "pixel-grotesk"
    },
    "google": [
-    "IM+Fell+English:ital@0;1",
-    "IBM+Plex+Mono:wght@400;500;600",
-    "Special+Elite",
-    "Silkscreen",
-    "Syne+Tactile"
+    "Fraunces:opsz,wght@9..144,100..900",
+    "Inter:wght@100..900",
+    "Space+Grotesk:wght@700"
    ],
    "type": {
     "display": [
-     "56px",
-     1.02,
-     400,
+     "58px",
+     1.06,
+     340,
      "0"
     ],
     "title": [
-     "30px",
-     1.12,
-     400,
+     "27px",
+     1.2,
+     450,
+     "0"
+    ],
+    "body": [
+     "18px",
+     1.55,
+     380,
+     "0"
+    ],
+    "label": [
+     "13px",
+     1.3,
+     500,
+     "0"
+    ]
+   },
+   "layout": {
+    "align": "center",
+    "radius": "radius-soft",
+    "control-radius": "radius-pill",
+    "separation": "panel",
+    "rule": "0px",
+    "rule-color": "neutral",
+    "numbering": false,
+    "measure": "34em"
+   },
+   "motion": {
+    "unit": "word",
+    "rise": "0.2em",
+    "after": "settle",
+    "energy": 0.85
+   }
+  },
+  {
+   "id": "ticker",
+   "name": "Ticker",
+   "fonts": {
+    "display": "ticker",
+    "body": "ticker",
+    "label": "ticker",
+    "pixel": "pixel-silk"
+   },
+   "google": [
+    "Hanken+Grotesk:wght@100..900",
+    "Silkscreen"
+   ],
+   "type": {
+    "display": [
+     "60px",
+     1.0,
+     700,
+     "-0.02em"
+    ],
+    "title": [
+     "26px",
+     1.1,
+     600,
      "0"
     ],
     "body": [
      "16px",
-     1.42,
+     1.45,
      400,
      "0"
     ],
     "label": [
      "12px",
      1.3,
-     400,
-     "0.08em"
+     600,
+     "0"
     ]
    },
    "layout": {
     "align": "left",
     "radius": "radius-none",
     "control-radius": "radius-none",
-    "separation": "panel",
+    "separation": "rule",
     "rule": "2px",
-    "rule-color": "accent",
-    "numbering": false,
-    "measure": "44ch"
+    "rule-color": "ink",
+    "numbering": true,
+    "measure": "30em"
    },
    "motion": {
     "unit": "word",
     "rise": "0em",
-    "after": "settle"
+    "after": "live",
+    "energy": 1.1
    }
   },
   {
-   "id": "parchment-riso",
-   "name": "Parchment Riso",
+   "id": "plain",
+   "name": "Plain",
    "fonts": {
-    "display": "fell",
-    "body": "plexmono",
-    "label": "pixel"
+    "display": "ui",
+    "body": "ui",
+    "label": "ui",
+    "pixel": "ui"
    },
    "google": [
-    "IM+Fell+English:ital@0;1",
-    "IBM+Plex+Mono:wght@400;500;600",
-    "Special+Elite",
-    "Silkscreen",
-    "Syne+Tactile"
+    "Inter:wght@100..900"
    ],
    "type": {
     "display": [
-     "56px",
-     1.02,
-     400,
+     "52px",
+     1.08,
+     500,
      "0"
     ],
     "title": [
-     "30px",
-     1.12,
-     400,
+     "24px",
+     1.2,
+     600,
      "0"
     ],
     "body": [
      "16px",
-     1.42,
+     1.5,
      400,
      "0"
     ],
     "label": [
      "12px",
      1.3,
-     400,
-     "0.08em"
+     500,
+     "0"
     ]
    },
    "layout": {
     "align": "left",
-    "radius": "radius-none",
-    "control-radius": "radius-none",
-    "separation": "panel",
-    "rule": "2px",
-    "rule-color": "accent",
+    "radius": "radius-hair",
+    "control-radius": "radius-hair",
+    "separation": "rule",
+    "rule": "1px",
+    "rule-color": "neutral",
     "numbering": false,
-    "measure": "44ch"
+    "measure": "32em"
    },
    "motion": {
     "unit": "word",
     "rise": "0em",
-    "after": "settle"
+    "after": "live",
+    "energy": 0.3
    }
   }
  ]

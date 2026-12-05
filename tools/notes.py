@@ -375,7 +375,7 @@ def cmd_render(a):
             D["deck"] = cap0["data"].get("deck"); json.dump(D, open(f"{d}/data.json", "w"), separators=(",", ":"))
     audio, level = render_audio(d, params, json.load(open(f"{d}/captions.json")))
     sh(sys.executable, VC, "render", d, "--params", f"{d}/params.json", *(["--audio", audio] if audio else []))
-    sh(sys.executable, VC, "srt", d)
+    sh(sys.executable, VC, "srt", d, "--params", f"{d}/params.json")
     cap = json.load(open(f"{d}/captions.json"))
     meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
     meta["video"] = {"at": req.get("at") or int(time.time() * 1000), "params": params, "denoise": level}

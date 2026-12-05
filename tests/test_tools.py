@@ -104,5 +104,28 @@ mid = [open(f, "rb").read() for f in f1]
 C(mid[1] != mid[0] and mid[1] != mid[2] and mid[3] != mid[2], "stretch: the edges are drawn through their transitions", hexs)
 C(all(open(x, "rb").read() == open(y, "rb").read() for x, y in zip(f1, f2)), "stretch: transitions render the same frames every time")
 
+# cuts and moved words (the studio's P.cuts and P.times): subtitles in video time, and the sound without the cuts
+cuts = vc.norm_cuts({"cuts": [[5, 6], [2, 3], [2.5, 3.5], [10, 10.005], ["x"]]}, 60)
+C(cuts == [[2, 3.5], [5, 6]], "cuts: sorted, merged; the too short and the malformed dropped", cuts)
+C([round(vc.out_time(t, cuts), 6) for t in (1, 2.7, 4, 7)] == [1, 2, 2.5, 4.5], "cuts: recording time becomes video time", [vc.out_time(t, cuts) for t in (1, 2.7, 4, 7)])
+def cues(params):
+    vc.srt(w, json.dumps(params)); txt = open(f"{w}/captions.srt").read()
+    return txt, [l for l in txt.splitlines() if "-->" in l]
+k = next(i for i, x in enumerate(ws) if x["w"].strip().strip(",.") == "Whitehead")
+t_plain, c_plain = cues({})
+L = ws[k + 1]["s"] - 0.01 - (ws[k]["s"] - 0.01)
+t_cut, c_cut = cues({"cuts": [[ws[k]["s"] - 0.01, ws[k + 1]["s"] - 0.01]]})
+srt_s = lambda line: (lambda h, m, s: int(h) * 3600 + int(m) * 60 + float(s.replace(",", ".")))(*line.split(" --> ")[0].split(":"))
+C("Whitehead" in t_plain and "Whitehead" not in t_cut, "cuts: a cut word leaves the subtitles")
+C(abs((srt_s(c_plain[-1]) - srt_s(c_cut[-1])) - L) < 0.002, "cuts: later subtitles come earlier by the cut's length", (c_plain[-1], c_cut[-1], round(L, 3)))
+f0 = next(i for i, x in enumerate(ws) if not x.get("fl"))
+_, c_mv = cues({"times": {str(f0): [ws[f0]["s"] + 0.5, ws[f0]["e"] + 0.5]}})
+C(abs(srt_s(c_mv[0]) - (ws[f0]["s"] + 0.5)) < 0.002, "times: a moved word starts its subtitle where it was moved", (c_plain[0], c_mv[0]))
+sine = f"{w}/sine.flac"
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", sine], check=True)
+vc.cut_audio(sine, [[1.0, 2.0]], 3.0, f"{w}/sine_cut.flac")
+dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f"{w}/sine_cut.flac"], capture_output=True, text=True).stdout)
+C(abs(dur - 2.0) < 0.02, "cuts: the video's sound is the recording without its cuts", dur)
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)

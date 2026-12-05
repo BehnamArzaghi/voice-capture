@@ -1,0 +1,325 @@
+/* The video view's timeline. It zooms from the whole recording down to single words (pinch, ⌘ or ctrl with the wheel, + and −),
+   and shows, on one time line: the voice (its loudness, or its waveform once decoded), the words when zoomed in, the cuts, the
+   looks (stretches, with their transitions in and out), and the slides. Edges of looks, slides and cuts drag; a drag across the
+   sound marks a stretch to cut. "pauses" finds every pause longer than a length and cuts it down in one step.
+   Uses the studio's internals (window.__txi, transcript.js) and the slide card (deck.js). Each change is one undo step. */
+"use strict";
+(() => {
+  const X = window.__txi; if (!X) return;
+  const { h, esc, tc, clamp, plural, $, TX, prefs, savePrefs } = X;
+  const host = $("#txtl"), TOP = 76, MAXPPS = 600;
+  const TL = { pps: 0, fit: true, sel: null, cutK: null, userAt: 0, drag: null, found: null, stop: 0 };
+  host.innerHTML = `
+    <div class="tlbar">
+      <span class="grp" role="group" aria-label="Zoom"><button class="tile" type="button" data-z="out" aria-label="Zoom out" data-tip="zoom out\n\n− key · ⌘ or ctrl with the wheel · pinch">−</button><span class="zlab" id="tlz">all</span><button class="tile" type="button" data-z="in" aria-label="Zoom in" data-tip="zoom in\n\n+ key · ⌘ or ctrl with the wheel · pinch">+</button><button class="tile" type="button" data-z="fit" data-tip="whole\n\nThe whole recording fits the timeline again.">whole</button></span>
+      <span class="read" id="tllen"></span>
+      <span class="sp"></span>
+      <button class="tile" type="button" id="tlpf" aria-pressed="false" data-tip="pauses\n\nFinds the long pauses and cuts them down, in one step.">pauses</button>
+      <span class="grp" id="tlsl"></span>
+    </div>
+    <div class="tlpf" id="tlpfrow" hidden></div>
+    <div class="tlv" id="tlv"><div class="tlin" id="tlin">
+      <canvas class="tlcv" id="tlcv"></canvas>
+      <div class="tlhit" id="tlhit" aria-label="The sound: tap to play from there, drag across to mark a stretch"></div>
+      <div id="tlcuts"></div>
+      <div class="tlsel" id="tlsel" hidden></div>
+      <div class="tlfloat" id="tlfloat" hidden></div>
+      <div class="tlrow looks" id="tllk"></div>
+      <div class="tlrow slides" id="tlsd"></div>
+      <i class="tlph" id="tlph"></i>
+    </div></div>
+    <p class="tlfirst" id="tlfirst">drag across the sound to cut a stretch · pinch or ⌘-wheel to zoom · drag the edge of a look, a slide or a cut to move it</p>`;
+  host.innerHTML = host.innerHTML.replace(/\\n\\n/g, "&#10;&#10;");
+  const tlv = $("#tlv"), tlin = $("#tlin"), cv = $("#tlcv"), sel = $("#tlsel"), flt = $("#tlfloat"), ph = $("#tlph");
+  { const fi = $("#tlfirst"); if (window.Arzaghi) Arzaghi.firstTime("timeline", fi, host); }
+
+  const vw = () => tlv.clientWidth || 0;
+  const tAt = (e) => clamp((e.clientX - tlin.getBoundingClientRect().left) / TL.pps, 0, X.DUR());
+  const fmtS = (s) => (s < 60 ? `${s < 10 ? s.toFixed(1) : Math.round(s)} s` : `${Math.floor(s / 60)} min${s % 60 >= 1 ? " " + Math.round(s % 60) + " s" : ""}`);
+  const css = (k) => getComputedStyle(X.tx).getPropertyValue(k).trim();
+
+  // ---------- the voice: loudness from the captions (50 Hz), or the waveform decoded from the playing copy (500 Hz)
+  let PK = null, PKbusy = false;
+  async function decode() {
+    const dur = X.DUR(); if (PKbusy || !dur || dur > 900 || !au.src) return; if (PK && PK.src === au.src) return;
+    PKbusy = true;
+    try {
+      const buf = await (await fetch(au.src)).arrayBuffer(); if (buf.byteLength > 60e6) throw new Error("large");
+      const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext, ac = new AC(1, 8000, 8000);
+      const ab = await new Promise((res, rej) => { const p = ac.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); });
+      const hz = 500, per = ab.sampleRate / hz, n = Math.ceil(ab.duration * hz), v = new Uint8Array(n), chs = [];
+      for (let c = 0; c < ab.numberOfChannels; c++) chs.push(ab.getChannelData(c));
+      for (let k = 0; k < n; k++) { let m = 0; const a = Math.floor(k * per), b = Math.min(chs[0].length, Math.floor((k + 1) * per));
+        for (const ch of chs) for (let q = a; q < b; q++) { const x = ch[q] < 0 ? -ch[q] : ch[q]; if (x > m) m = x; }
+        v[k] = Math.min(255, Math.round(255 * Math.sqrt(m))); }
+      PK = { hz, v, src: au.src }; paint(); if (X.timing) X.timing.paint();
+    } catch (e) { PK = { hz: 0, v: null, src: au.src }; }
+    PKbusy = false;
+  }
+  /* the voice from t0 to t1 in cols columns, each 0..1 */
+  function wave(t0, t1, cols) {
+    const out = new Float32Array(Math.max(0, cols)), L = X.loudness(), fine = PK && PK.v && PK.src === au.src && cols / Math.max(1e-6, t1 - t0) > L.hz * 0.8;
+    const src = fine ? PK : L, hz = src.hz, v = src.v; if (!v || !v.length) return out;
+    for (let c = 0; c < cols; c++) {
+      const a = Math.floor((t0 + ((t1 - t0) * c) / cols) * hz), b = Math.max(a + 1, Math.floor((t0 + ((t1 - t0) * (c + 1)) / cols) * hz)); let m = 0;
+      for (let q = Math.max(0, a); q < b && q < v.length; q++) if (v[q] > m) m = v[q];
+      out[c] = m / 255;
+    }
+    return out;
+  }
+
+  // ---------- drawing
+  function draw() {
+    if (!TX.open || TX.view !== "video" || typeof data === "undefined" || !data) return;
+    const dur = X.DUR(), w = vw(); if (!dur || !w) return;
+    const fitP = w / dur; if (TL.fit || !TL.pps) TL.pps = fitP; TL.pps = clamp(TL.pps, fitP, MAXPPS); TL.fit = TL.pps <= fitP * 1.0005;
+    const pps = TL.pps; tlin.style.width = Math.ceil(dur * pps) + "px";
+    $("#tlz").textContent = TL.fit ? "all" : fmtS(w / pps); host.querySelector('[data-z="fit"]').hidden = TL.fit; host.querySelector('[data-z="out"]').disabled = TL.fit;
+    const cl = VC.cutLength(P.cuts || []);
+    $("#tllen").innerHTML = cl > 0.05 ? `recording <b>${fmt(dur)}</b> → video <b>${fmt(dur - cl)}</b> · ${plural((P.cuts || []).length, "cut")}` : `<b>${fmt(dur)}</b> · nothing cut`;
+    // slides' tiles
+    const S = window.__stage, draft = (data.deck || []).length, own = Array.isArray(P.deck);
+    const sl = $("#tlsl"); sl.replaceChildren();
+    const t = (label, tip, fn) => { const b = h("button", { class: "tile", type: "button", "data-tip": tip }, label); b.onclick = fn; sl.append(b); };
+    if (S) {
+      t("+ slide", "+ slide\n\nA slide from the playhead; its card opens.", () => (X.deck ? X.deck.add() : S.addSlide()));
+      t("ask Claude", "ask Claude\n\nClaude drafts slides from the transcript on its next run.", () => { S.askDraft(); X.toast("slide draft asked for · Claude drafts it on its next run"); });
+      if (own && draft) t("Claude's draft", "Claude's draft\n\nPuts back the slides Claude drafted; undo brings yours back.", () => X.look({ deck: null }, "slides · Claude's draft"));
+    }
+    // looks: the default look's name, and each stretch with its way in and way out
+    const sps = X.SPANS(), lk = $("#tllk");
+    lk.replaceChildren(h("span", { class: "tlname" }, `looks · ${(P.preset || "").toLowerCase()}`), ...sps.map((sp, k) => {
+      const { pal, font } = X.lookPal(sp.look), a = X.WT(sp.a)[0], b = X.WT(sp.b)[1], wd = Math.max(6, (b - a) * pps), rm = Math.min(wd / 2, ((sp.ms == null ? 700 : +sp.ms) / 1000) * pps);
+      return h("button", { type: "button", class: "lkblk" + (wd < 44 ? " narrow" : ""), "data-s": k, style: `left:${a * pps}px;width:${wd}px;background:${pal.bg};color:${pal.ink};font-family:'${font}'`,
+        "data-tip": `${sp.name}\n\n${tc(a)} → ${tc(b)} · ${(VC.TRANSITIONS[sp.tin] || "").toLowerCase()} in, ${(VC.TRANSITIONS[sp.tout] || "").toLowerCase()} out. Tap for its card; drag an edge to another word.` },
+        h("span", { class: "ramp", style: `left:0;width:${rm}px` }), h("span", { class: "ramp out", style: `right:0;width:${rm}px` }), h("span", { class: "nm" }, sp.name),
+        h("span", { class: "edge a" }), h("span", { class: "edge b" }));
+    }));
+    // slides
+    const d = X.deck ? X.deck.list() : S ? S.deckNow() : [], on = +P.stage === 1, sd = $("#tlsd");
+    sd.replaceChildren(h("span", { class: "tlname" }, on ? "slides" : "slides · stage off"), ...d.map((s, i) => {
+      const e = s.endMs || (d[i + 1] ? d[i + 1].startMs : dur * 1000), ln = X.deck ? X.deck.layName(s.layout) : s.layout;
+      const sw = Math.max(6, ((e - s.startMs) / 1000) * pps);
+      return h("button", { type: "button", class: "sblk" + (on ? "" : " dim") + (TX.deckId && TX.deckId === s.id ? " on" : "") + (sw < 44 ? " narrow" : ""), "data-i": i, style: `left:${(s.startMs / 1000) * pps}px;width:${Math.max(6, ((e - s.startMs) / 1000) * pps)}px`,
+        "data-tip": `${ln}\n\n${tc(s.startMs / 1000)} → ${tc(e / 1000)}${s.title ? " · " + s.title : ""}. Tap for its card; drag it, or its edges.` },
+        h("b", {}, ln), h("span", {}, s.title || s.kicker || (s.media && s.media.name) || ""), h("span", { class: "edge a" }), h("span", { class: "edge b" }));
+    }));
+    // cuts
+    $("#tlcuts").replaceChildren(...(P.cuts || []).map((c, k) => { const wd = Math.max(4, (c[1] - c[0]) * pps);
+      return h("div", { class: "cutb" + (TL.cutK === k ? " on" : "") + (wd < 44 ? " narrow" : ""), "data-k": k, style: `left:${c[0] * pps}px;width:${wd}px`, "data-tip": `cut · ${(c[1] - c[0]).toFixed(1)} s\n\nLeft out of the video, sound and all. Tap it to keep it or hear the join; drag an edge to trim.` },
+        wd > 46 ? h("span", { class: "ck" }, `${(c[1] - c[0]).toFixed(1)} s`) : null, h("span", { class: "edge a" }), h("span", { class: "edge b" })); }));
+    drawSel(); paint(); tick(true);
+    if (pps > 30) decode();
+  }
+  function paint() {
+    const w = vw(); if (!w || !TL.pps || TX.view !== "video") return;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(TOP * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(TOP * dpr); cv.style.width = w + "px"; cv.style.height = TOP + "px"; }
+    const g = cv.getContext("2d"), I = X.INK, pps = TL.pps, sl = tlv.scrollLeft, t0 = sl / pps, t1 = (sl + w) / pps, x = (t) => t * pps - sl;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, TOP);
+    const lab = css("--font-label-role") || "sans-serif", body = css("--font-body-role") || "serif";
+    // ruler: a tick step that leaves room for its label
+    const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800], st = steps.find((s) => s * pps >= 64) || 3600, mi = st / (st >= 60 ? 6 : 5);
+    g.fillStyle = I.neutral; g.globalAlpha = 0.9;
+    for (let t = Math.floor(t0 / mi) * mi; t <= t1; t += mi) g.fillRect(Math.round(x(t)), 0, 1, Math.abs(t / st - Math.round(t / st)) < 1e-6 ? 8 : 4);
+    g.globalAlpha = 1; g.fillStyle = I.ink2; g.font = `500 10px ${lab}`; g.textBaseline = "top";
+    for (let t = Math.floor(t0 / st) * st; t <= t1; t += st) { const s = st < 1 ? tc(t).replace(/0$/, "") : fmt(t); g.fillText(s, Math.round(x(t)) + 3, 1); }
+    // the voice
+    const cols = Math.floor(w / 3), vals = wave(t0, t1, cols), cy = 38, amp = 20, now = au.currentTime || 0;
+    for (let c = 0; c < cols; c++) {
+      const tm = t0 + ((t1 - t0) * (c + 0.5)) / cols, hh = Math.max(1, vals[c] * amp * 2), cut = P.cuts && P.cuts.length && VC.cutAt(P.cuts, tm);
+      g.fillStyle = cut ? I.neutral : tm <= now ? I.ink : I.ink2; g.globalAlpha = cut ? 0.35 : tm <= now ? 0.85 : 0.55;
+      g.fillRect(c * 3, Math.round(cy - hh / 2), 2, Math.round(hh));
+    }
+    g.globalAlpha = 1;
+    // pauses the finder would cut
+    if (TL.found) { g.fillStyle = I.acc; TL.found.forEach(([a, b]) => { if (b < t0 || a > t1) return; g.globalAlpha = 0.16; g.fillRect(x(a), 14, (b - a) * pps, 48); g.globalAlpha = 0.9; g.fillRect(x(a), 14, Math.max(1, (b - a) * pps), 2); }); g.globalAlpha = 1; }
+    // words, once there is room for them
+    if (pps >= 14) {
+      const k0 = Math.max(0, X.nowIndex(t0) - 1), N = X.N(); g.font = `${pps >= 60 ? 11 : 10}px ${body}`; g.textBaseline = "alphabetic";
+      for (let i = k0; i < N; i++) {
+        if (!X.exists(i)) continue; const [s, e] = X.WT(i); if (s > t1) break; if (e < t0) continue;
+        const I2 = X.info(i), xa = x(s), wd = Math.max(1, (e - s) * pps);
+        g.fillStyle = I2.moved ? I.acc : I.neutral; g.globalAlpha = I2.cut ? 0.35 : 0.9; g.fillRect(xa, 62, Math.max(1, wd - 1), I2.moved ? 2 : 1);
+        if (pps >= 45 && wd > 8) { g.save(); g.beginPath(); g.rect(xa, 63, wd - 1, 14); g.clip(); g.fillStyle = I2.rm || I2.cut ? I.ink3 : I.ink; g.globalAlpha = I2.cut ? 0.45 : 1; g.fillText(I2.text || I2.orig, xa + 1, 74); if (I2.rm) g.fillRect(xa, 70, wd - 1, 1); g.restore(); }
+      }
+      g.globalAlpha = 1;
+    }
+  }
+  function tick(force) {
+    if (typeof data === "undefined" || !data || !TL.pps) return;
+    const t = au.currentTime || 0, xx = t * TL.pps; ph.style.left = xx + "px";
+    if (TL.stop && t >= TL.stop) { au.pause(); TL.stop = 0; }
+    if (!au.paused && !TL.drag && performance.now() - TL.userAt > 2500) { const sl = tlv.scrollLeft, w = vw(); if (xx > sl + w * 0.92 || xx < sl - 2) tlv.scrollLeft = xx - w * 0.15; }
+    if (!au.paused && performance.now() - (TL.painted || 0) > (TL.fit ? 250 : 60)) { TL.painted = performance.now(); paint(); }
+  }
+
+  // ---------- zoom: anchored where the pointer is, else at the playhead when it is in sight, else the middle
+  function zoomTo(pps, cx) {
+    const w = vw(), dur = X.DUR(); if (!w || !dur) return;
+    const r = tlv.getBoundingClientRect(), phx = (au.currentTime || 0) * TL.pps - tlv.scrollLeft;
+    const ax = cx != null ? cx - r.left : phx >= 0 && phx <= w ? phx : w / 2, tA = (tlv.scrollLeft + ax) / TL.pps;
+    TL.pps = clamp(pps, w / dur, MAXPPS); TL.fit = TL.pps <= (w / dur) * 1.0005; TL.userAt = performance.now();
+    draw(); tlv.scrollLeft = tA * TL.pps - ax; paint(); placeFloat();
+  }
+  const zoomBy = (k, cx) => zoomTo(TL.pps * k, cx);
+  $$z("[data-z]").forEach((b) => (b.onclick = () => (b.dataset.z === "fit" ? (TL.fit = true, draw()) : zoomBy(b.dataset.z === "in" ? 1.8 : 1 / 1.8))));
+  function $$z(s) { return [...host.querySelectorAll(s)]; }
+  tlv.addEventListener("wheel", (e) => {
+    TL.userAt = performance.now();
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.012), e.clientX); }
+    else if (!TL.fit && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); tlv.scrollLeft += e.deltaY; }
+  }, { passive: false });
+  { let P2 = null; const dist = (a, b) => Math.max(1, Math.abs(a.clientX - b.clientX));
+    tlv.addEventListener("touchstart", (e) => { TL.userAt = performance.now(); if (e.touches.length === 2) { P2 = { d: dist(e.touches[0], e.touches[1]), pps: TL.pps }; if (TL.drag) { clearTimeout(TL.drag.timer); TL.drag = null; } } }, { passive: true });
+    tlv.addEventListener("touchmove", (e) => {
+      if (P2 && e.touches.length === 2) { e.preventDefault(); const a = e.touches[0], b = e.touches[1]; zoomTo((P2.pps * dist(a, b)) / P2.d, (a.clientX + b.clientX) / 2); }
+      else if (TL.drag && (TL.drag.armed || TL.drag.kind === "edge")) e.preventDefault();
+    }, { passive: false });
+    tlv.addEventListener("touchend", (e) => { if (e.touches.length < 2) P2 = null; }, { passive: true }); }
+  tlv.addEventListener("scroll", () => { requestAnimationFrame(paint); placeFloat(); }, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (TX.view === "video") draw(); }).observe(tlv);
+
+  // ---------- a marked stretch: cut it, hear it, or (a cut) keep it
+  function snapT(t) {  // to a word's edge when one is within 8 px
+    const k = X.nowIndex(t); let best = t, bd = 8 / TL.pps;
+    for (let i = Math.max(0, k - 1); i <= k + 1 && i < X.N(); i++) { if (i < 0 || !X.exists(i)) continue; for (const b of X.WT(i)) if (Math.abs(b - t) < bd) { bd = Math.abs(b - t); best = b; } }
+    return best;
+  }
+  function drawSel() {
+    const S0 = TL.sel; if (!S0 || S0[1] - S0[0] < 0.02) { sel.hidden = true; flt.hidden = true; return; }
+    sel.hidden = false; sel.style.left = S0[0] * TL.pps + "px"; sel.style.width = Math.max(2, (S0[1] - S0[0]) * TL.pps) + "px";
+    if (TL.drag && TL.drag.kind === "sel") { flt.hidden = true; return; }
+    const L = (S0[1] - S0[0]).toFixed(1) + " s", b = (label, fn, acc, tip) => { const x = h("button", { class: "tile" + (acc ? " acc" : ""), type: "button", "data-tip": tip || null }, label); x.onclick = fn; return x; };
+    if (TL.cutK != null) flt.replaceChildren(b(`keep · ${L}`, () => { const c = (P.cuts || [])[TL.cutK]; clear(); if (c) X.cutDrop(c[0], c[1], `kept · ${(c[1] - c[0]).toFixed(1)} s`); }, true, "keep\n\nPuts this stretch back in the video."),
+      b("hear the join", () => { X.seek(Math.max(0, S0[0] - 2)); au.play().catch(() => {}); TL.stop = S0[1] + 2; }), b("×", clear));
+    else flt.replaceChildren(b(`cut · ${L}`, () => { const [a, c] = S0; clear(); X.cutAdd(a, c, `cut · ${L}`); }, true, "cut\n\nLeaves this stretch out of the video, sound and all."),
+      b("play", () => { X.seek(S0[0]); au.play().catch(() => {}); TL.stop = S0[1]; }), b("×", clear));
+    flt.hidden = false; placeFloat();
+  }
+  function placeFloat() {
+    if (flt.hidden || !TL.sel) return; const sl = tlv.scrollLeft, w = vw(), fw = flt.offsetWidth || 160;
+    const mid = ((TL.sel[0] + TL.sel[1]) / 2) * TL.pps; flt.style.left = clamp(mid, sl + fw / 2 + 4, sl + w - fw / 2 - 4) + "px";
+  }
+  function clear() { TL.sel = null; TL.cutK = null; drawSel(); $$z(".cutb.on").forEach((c) => c.classList.remove("on")); }
+
+  // ---------- pointers: one handler for the sound, the blocks and their edges
+  tlin.addEventListener("pointerdown", (e) => {
+    if (e.button > 0 || e.target.closest(".tlfloat")) return;
+    TL.userAt = performance.now();
+    const edge = e.target.closest(".edge"), blk = e.target.closest(".lkblk,.sblk,.cutb"), touch = e.pointerType === "touch";
+    const D = TL.drag = { id: e.pointerId, x0: e.clientX, t0: tAt(e), moved: false, touch, blk, kind: "", side: edge ? (edge.classList.contains("a") ? "a" : "b") : "" };
+    if (edge && blk) { D.kind = "edge"; edge.classList.add("live"); tlin.setPointerCapture(e.pointerId); e.preventDefault(); begin(D); }
+    else if (blk && blk.classList.contains("sblk") && !touch) { D.kind = "body"; tlin.setPointerCapture(e.pointerId); begin(D); }
+    else if (blk) D.kind = "tap";
+    else if (!touch) { D.kind = "sel"; D.ts = snapT(D.t0); tlin.setPointerCapture(e.pointerId); }
+    else { D.kind = "press"; D.timer = setTimeout(() => { if (TL.drag !== D || D.moved) return; D.kind = "sel"; D.armed = true; D.ts = snapT(D.t0); try { tlin.setPointerCapture(D.id); } catch (er) {} if (navigator.vibrate) navigator.vibrate(8); }, 380); }
+  });
+  tlin.addEventListener("pointermove", (e) => {
+    const D = TL.drag; if (!D || e.pointerId !== D.id) return;
+    const dx = e.clientX - D.x0; if (Math.abs(dx) > (D.touch ? 8 : 3)) D.moved = true;
+    if (D.kind === "press") { if (D.moved) { clearTimeout(D.timer); TL.drag = null; } return; }
+    if (D.kind === "sel" && D.moved) { const t = snapT(tAt(e)); TL.sel = [Math.min(D.ts, t), Math.max(D.ts, t)]; TL.cutK = null; drawSel(); edgePan(e); }
+    if ((D.kind === "edge" || D.kind === "body") && D.moved) { move(D, tAt(e)); edgePan(e); }
+  });
+  const up = (e) => {
+    const D = TL.drag; if (!D || (e && e.pointerId !== D.id)) return; TL.drag = null; clearTimeout(D.timer); cancelAnimationFrame(PAN.raf); PAN.v = 0;
+    $$z(".edge.live").forEach((x) => x.classList.remove("live"));
+    if (e && e.type === "pointercancel") { if (D.kind === "edge" || D.kind === "body") draw(); return; }
+    if (D.kind === "tap") { if (!D.moved) tapBlock(D.blk, e); return; }
+    if (D.kind === "body" && !D.moved) { tapBlock(D.blk, e); return; }
+    if (D.kind === "press" || (D.kind === "sel" && !D.moved)) { clear(); X.seek(D.t0); return; }
+    if (D.kind === "sel") { drawSel(); return; }
+    if (D.kind === "edge" || D.kind === "body") { if (D.moved) commit(D); else draw(); }
+  };
+  tlin.addEventListener("pointerup", up); tlin.addEventListener("pointercancel", up);
+  // dragging near either end of the timeline carries it along
+  const PAN = { v: 0, raf: 0, e: null };
+  function edgePan(e) {
+    const r = tlv.getBoundingClientRect(), z = 36; PAN.e = e;
+    PAN.v = e.clientX < r.left + z ? -(r.left + z - e.clientX) / z : e.clientX > r.right - z ? (e.clientX - (r.right - z)) / z : 0;
+    if (PAN.v && !PAN.raf) { const step = () => { PAN.raf = 0; if (!PAN.v || !TL.drag) return; tlv.scrollLeft += PAN.v * 14; const D = TL.drag, t = tAt(PAN.e);
+      if (D.kind === "sel") { const s = snapT(t); TL.sel = [Math.min(D.ts, s), Math.max(D.ts, s)]; drawSel(); } else if (D.kind === "edge" || D.kind === "body") move(D, t);
+      PAN.raf = requestAnimationFrame(step); }; PAN.raf = requestAnimationFrame(step); }
+  }
+  function tapBlock(blk, e) {
+    if (blk.classList.contains("lkblk")) X.openSpan(+blk.dataset.s, blk.getBoundingClientRect());
+    else if (blk.classList.contains("sblk")) { if (X.deck) X.deck.open(+blk.dataset.i, blk.getBoundingClientRect()); else if (window.__stage) __stage.openSlide(+blk.dataset.i); }
+    else if (blk.classList.contains("cutb")) { const k = +blk.dataset.k, c = (P.cuts || [])[k]; if (!c) return; TL.sel = [c[0], c[1]]; TL.cutK = k; $$z(".cutb").forEach((x) => x.classList.toggle("on", x === blk)); drawSel(); }
+  }
+  // the value a drag would give, shown on the block as it moves, kept on release
+  function begin(D) {
+    const b = D.blk; D.left0 = parseFloat(b.style.left); D.w0 = parseFloat(b.style.width);
+    if (b.classList.contains("lkblk")) { const sp = X.SPANS()[+b.dataset.s]; D.what = "look"; D.sp = sp; D.k = +b.dataset.s; }
+    else if (b.classList.contains("sblk")) { const d = X.deck.list(), i = +b.dataset.i, s = d[i]; D.what = "slide"; D.s = s; D.i = i; D.e0 = s.endMs || (d[i + 1] ? d[i + 1].startMs : X.DUR() * 1000);
+      D.lo = i > 0 ? d[i - 1].endMs || d[i].startMs : 0; D.hi = d[i + 1] ? d[i + 1].startMs : X.DUR() * 1000; }
+    else { const k = +b.dataset.k, c = P.cuts[k]; D.what = "cut"; D.c = c.slice(); D.k = k; D.lo = k > 0 ? P.cuts[k - 1][1] : 0; D.hi = P.cuts[k + 1] ? P.cuts[k + 1][0] : X.DUR(); }
+  }
+  /* a look's edge lands on a word: the first word that starts after it (its start), or the last that ends before it (its end) */
+  function wordAt(t, side, lo, hi) {
+    let best = -1, bd = Infinity;
+    for (let i = Math.max(lo, X.nowIndex(t) - 3); i <= Math.min(hi, X.nowIndex(t) + 3); i++) { if (!X.exists(i)) continue; const v = X.WT(i)[side === "a" ? 0 : 1], d = Math.abs(v - t); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
+  function move(D, t) {
+    const b = D.blk, pps = TL.pps;
+    if (D.what === "look") {
+      const list = X.SPANS(), k = D.k, prev = list[k - 1], next = list[k + 1];
+      if (D.side === "a") { const i = wordAt(t, "a", prev ? prev.b + 1 : 0, D.sp.b); if (i < 0) return; D.val = i; const a = X.WT(i)[0], e = X.WT(D.sp.b)[1]; b.style.left = a * pps + "px"; b.style.width = Math.max(6, (e - a) * pps) + "px"; tipAt(b, X.info(i).text); }
+      else { const i = wordAt(t, "b", D.sp.a, next ? next.a - 1 : X.N() - 1); if (i < 0) return; D.val = i; const a = X.WT(D.sp.a)[0], e = X.WT(i)[1]; b.style.width = Math.max(6, (e - a) * pps) + "px"; tipAt(b, X.info(i).text); }
+    } else if (D.what === "slide") {
+      let s = D.s.startMs, e = D.e0; const ms = Math.round(snapT(t) * 1000), dt = Math.round((t - D.t0) * 1000);
+      if (D.kind === "body") { const len = e - s; s = clamp(D.s.startMs + dt, D.lo, D.hi - len); e = s + len; }
+      else if (D.side === "a") s = clamp(ms, D.lo, e - 500); else e = clamp(ms, s + 500, D.hi);
+      D.val = [s, e]; b.style.left = (s / 1000) * pps + "px"; b.style.width = Math.max(6, ((e - s) / 1000) * pps) + "px"; tipAt(b, `${tc(s / 1000)} → ${tc(e / 1000)}`);
+    } else {
+      let [a, c] = D.c; const v = snapT(t);
+      if (D.side === "a") a = clamp(v, D.lo, c - 0.05); else c = clamp(v, a + 0.05, D.hi);
+      D.val = [a, c]; b.style.left = a * pps + "px"; b.style.width = Math.max(4, (c - a) * pps) + "px"; tipAt(b, `${(c - a).toFixed(2)} s`);
+    }
+  }
+  function tipAt(b, text) { let t = b.querySelector(".dtip"); if (!t) { t = h("span", { class: "dtip" }); b.append(t); } t.textContent = text; }
+  function commit(D) {
+    if (D.val == null) { draw(); return; }
+    if (D.what === "look") { const w = X.info(D.val).text; X.spanEdit(D.k, { [D.side]: D.val }, `${D.sp.name} · ${D.side === "a" ? "starts at" : "ends at"} “${w}”`); }
+    else if (D.what === "slide") X.deck.patch(D.s.id, { startMs: D.val[0], endMs: D.val[1] }, `slide · ${tc(D.val[0] / 1000)} → ${tc(D.val[1] / 1000)}`);
+    else { const list = (P.cuts || []).map((c) => c.slice()); list[D.k] = D.val; TL.cutK = null; TL.sel = null; X.cutsSet(list, `cut trimmed · ${(D.val[1] - D.val[0]).toFixed(1)} s`); }
+    draw();
+  }
+
+  // ---------- the pause finder: every pause longer than a length, cut down to a little breath, in one undo step
+  function found() {
+    const min = prefs.pfMin || 1.2, keep = prefs.pfKeep || 0.4, dur = X.DUR(), out = []; let pe = null;
+    const add = (a, b) => { if (b - a < 0.05) return; const have = (P.cuts || []).reduce((n, c) => n + Math.max(0, Math.min(b, c[1]) - Math.max(a, c[0])), 0); if (have < (b - a) * 0.9) out.push([a, b]); };
+    for (let i = 0; i < X.N(); i++) {
+      if (!X.exists(i)) continue; const [s, e] = X.WT(i);
+      if (pe == null) { if (s >= min) add(0, Math.max(0, s - keep / 2)); }
+      else if (s - pe >= min) add(pe + keep / 2, s - keep / 2);
+      pe = Math.max(pe == null ? 0 : pe, e);
+    }
+    if (pe != null && dur - pe >= min) add(pe + keep / 2, dur);
+    return out;
+  }
+  function pfRow() {
+    const row = $("#tlpfrow"); if (!TL.found) { row.hidden = true; $("#tlpf").setAttribute("aria-pressed", "false"); return; }
+    $("#tlpf").setAttribute("aria-pressed", "true"); TL.found = found();
+    const n = TL.found.length, sec = TL.found.reduce((a, c) => a + c[1] - c[0], 0);
+    const m1 = h("div"), m2 = h("div");
+    X.meter(m1, { label: "longer than", min: 0.5, max: 4, step: 0.1, value: prefs.pfMin || 1.2, format: (v) => v.toFixed(1) + " s", tip: "Pauses at least this long are found.", onInput: (v) => { prefs.pfMin = v; savePrefs(); upd(); } });
+    X.meter(m2, { label: "leave", min: 0.1, max: 1, step: 0.05, value: prefs.pfKeep || 0.4, format: (v) => v.toFixed(2) + " s", tip: "How much of each pause stays, as a breath.", onInput: (v) => { prefs.pfKeep = v; savePrefs(); upd(); } });
+    const read = h("span", { class: "read" }), go = h("button", { class: "tile acc", type: "button" }), x = h("button", { class: "tile", type: "button" }, "close");
+    const upd = () => { TL.found = found(); const n2 = TL.found.length, s2 = TL.found.reduce((a, c) => a + c[1] - c[0], 0);
+      read.textContent = n2 ? `${plural(n2, "pause")} · ${fmtS(s2)} in all` : "no pause that long, outside the cuts"; go.textContent = n2 ? `cut ${fmtS(s2)}` : "cut"; go.disabled = !n2; paint(); };
+    go.onclick = () => { const f = TL.found || []; if (!f.length) return; const s2 = f.reduce((a, c) => a + c[1] - c[0], 0); TL.found = null; pfRow(); X.cutsSet([...(P.cuts || []), ...f], `pauses cut · ${plural(f.length, "pause")} · ${fmtS(s2)}`); };
+    x.onclick = () => { TL.found = null; pfRow(); paint(); };
+    row.replaceChildren(m1, m2, read, go, x); row.hidden = false; upd(); if (window.UI && n >= 0) UI.arrive(row, "above");
+  }
+  $("#tlpf").onclick = () => { TL.found = TL.found ? null : []; pfRow(); paint(); };
+
+  // ---------- kept in step with the studio
+  X.hooks.push(() => { if (TX.view === "video") draw(); if (TL.found) { TL.found = found(); paint(); } });
+  { let last = ""; setInterval(() => { if (!TX.open || TX.view !== "video") return; const d = X.deck ? X.deck.list() : [];
+      const k = JSON.stringify([d.map((s) => [s.id, s.startMs, s.endMs, s.layout, s.title]), P.stage, P.preset, (data && data.duration) || 0]); if (k !== last) { last = k; draw(); } }, 700); }
+  X.timeline = { draw, paint, tick: () => tick(false), zoomBy, zoomTo, clear, stopAt: (t) => (TL.stop = t), get pps() { return TL.pps; } };
+  X.wave = wave; X.decode = decode;
+})();

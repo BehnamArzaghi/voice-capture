@@ -47,6 +47,10 @@
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
     spans: [],
+    // word timing moved in the studio: {word index: [start, end]} in seconds. Per recording.
+    times: {},
+    // cuts: stretches of the recording left out of the video, [[from, to], ...] in seconds of the recording. Per recording.
+    cuts: [],
   };
   /* transitions between looks, at the edges of a stretch */
   const TRANSITIONS = {
@@ -82,7 +86,53 @@
     out.marks = Object.assign({}, p.marks || {});
     if (Array.isArray(p.deck)) out.deck = JSON.parse(JSON.stringify(p.deck));
     out.spans = Array.isArray(p.spans) ? p.spans.map((x) => Object.assign({}, x)) : [];
+    out.times = normTimes(p.times);
+    out.cuts = normCuts(p.cuts);
     return out;
+  }
+  // ---------- time: moved words and cuts
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  /* {index: [s, e]}: only well-formed entries, rounded to the millisecond */
+  function normTimes(t) {
+    const out = {};
+    if (t && typeof t === "object") for (const [k, v] of Object.entries(t)) {
+      if (!Array.isArray(v) || !(+v[1] > +v[0]) || !(+k >= 0)) continue;
+      out[k] = [r3(Math.max(0, +v[0])), r3(+v[1])];
+    }
+    return out;
+  }
+  /* cuts sorted, merged where they touch, at least 10 ms long, inside the recording when its length is known */
+  function normCuts(list, dur) {
+    const xs = (Array.isArray(list) ? list : []).map((c) => [Math.max(0, +(c && c[0]) || 0), Math.min(dur == null ? Infinity : dur, +(c && c[1]) || 0)])
+      .filter((c) => c[1] - c[0] >= 0.01).sort((x, y) => x[0] - y[0]);
+    const out = [];
+    xs.forEach((c) => { const L = out[out.length - 1]; if (L && c[0] <= L[1] + 0.001) L[1] = Math.max(L[1], c[1]); else out.push(c.slice()); });
+    return out.map((c) => [r3(c[0]), r3(c[1])]);
+  }
+  function cutAt(cuts, t) { for (const c of cuts || []) { if (t < c[0]) return null; if (t < c[1]) return c; } return null; }
+  const cutLength = (cuts) => (cuts || []).reduce((a, c) => a + c[1] - c[0], 0);
+  /* recording time -> video time (a moment inside a cut lands where the cut is joined) */
+  function outTime(t, cuts) { let o = t; for (const c of cuts || []) { if (t >= c[1]) o -= c[1] - c[0]; else { if (t > c[0]) o -= t - c[0]; break; } } return o; }
+  /* video time -> recording time */
+  function srcTime(T, cuts) { let t = T; for (const c of cuts || []) { if (t >= c[0]) t += c[1] - c[0]; else break; } return t; }
+  /* the words where they now sit: moved words take their new start and end (their letters keep their places in proportion), and
+     each word's gap (the pause before it) is measured as the video plays it, without the cuts. Applying it twice changes nothing. */
+  function timed(data, P) {
+    const times = (P && P.times) || {}, cuts = (P && P.cuts) || [];
+    if (!Object.keys(times).length && !cuts.length) return data;
+    envelope(data);
+    const words = data.words.map((d, i) => {
+      const t = times[i]; if (!t) return d;
+      const k = (t[1] - t[0]) / Math.max(0.001, d.e - d.s), c = Object.assign({}, d, { s: t[0], e: t[1] });
+      if (Array.isArray(d.lo) && Math.abs(k - 1) > 1e-6) c.lo = d.lo.map((v) => Math.round(v * k));
+      return c;
+    });
+    for (let i = 1; i < words.length; i++) {
+      if (!cuts.length && !times[i] && !times[i - 1]) continue;
+      const g = r3(Math.max(0, outTime(words[i].s, cuts) - outTime(words[i - 1].e, cuts)));
+      if (g !== words[i].gap) { if (words[i] === data.words[i]) words[i] = Object.assign({}, words[i]); words[i].gap = g; }
+    }
+    return Object.assign({}, data, { words });
   }
   // ---------- color
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -197,7 +247,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -205,7 +255,8 @@
     return out;
   }
   function buildScene(data, Pin, measure) {
-    const P = params(Pin);
+    const P = params(Pin), cuts = P.cuts;
+    data = timed(data, P);
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"];
     const S = P.size * (Math.min(W, H) / 1080);
     const F = FONTS[P.font] || FONTS.Inter, [wmin, wmax] = F.w;
@@ -249,6 +300,7 @@
     data.words.forEach((d, i) => {
       if (d.fl && hideF) return;
       if (spans.length && runK[runOf[i]] !== seg) return;
+      if (cuts.length && cutAt(cuts, (d.s + d.e) / 2)) return;  // cut out of the video, with its sound
       let src = hideF && d.wh != null ? d.wh : d.w;
       const mk = markOf(src); let mark = P.marks[i] || mk.mark; src = mk.text;
       if (mark === "none") mark = null;
@@ -386,10 +438,12 @@
         ph.top = top; ph.bottom = top + n * pitchLH;
         ph.x0 = Math.min(...ph.lines.map((L) => L.words[0].x)); ph.x1 = Math.max(...ph.lines.map((L) => L.words[0].x + L.width));
       });
+      // a phrase's hold is measured in video time, so a cut pause doesn't leave a blank between two phrases
+      const O = (t) => (cuts.length ? outTime(t, cuts) : t), Sx = (T) => (cuts.length ? srcTime(T, cuts) : T);
       phrases.forEach((ph, k) => {
-        const nx = phrases[k + 1];
+        const nx = phrases[k + 1], oe = O(ph.end);
         ph.on = ph.start - 0.05;
-        ph.off = nx ? Math.min(ph.end + P.hold, Math.max(ph.end + 0.05, nx.start - 0.06)) : ph.end + P.hold + 1.5;
+        ph.off = Sx(nx ? Math.min(oe + P.hold, Math.max(oe + 0.05, O(nx.start) - 0.06)) : oe + P.hold + 1.5);
         const nr = runT[ph.words[ph.words.length - 1].run + 1];  // the next run, in whatever look, takes over where it starts
         if (spans.length && nr != null) ph.off = Math.min(ph.off, Math.max(ph.end + 0.05, nr - 0.02));
       });
@@ -951,7 +1005,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, cutAt, cutLength, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

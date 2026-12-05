@@ -1,0 +1,130 @@
+/* The app's own layer over Arzaghi2.0 (arzaghi.css, generated). Every page loads arzaghi.js in <head>, then arzaghi.css, then this.
+   1. The older page variables (--paper, --card, --ink2, --acc, --f-ui ...) mapped onto the 2.0 roles, so page CSS keeps its tokens.
+   2. The parts both pages share, drawn the 2.0 way: section heads, buttons, choices as tiles, fields, sheets, the toast.
+   Page CSS may branch on the idiom ([data-idiom]); it never names a style. */
+
+/* ---------- 1. older variables, declared with every theme so a nested [data-theme] (the picker's chips) resolves its own */
+:root, [data-theme] {
+  --paper: var(--ground); --card: var(--surface);
+  --ink2: color-mix(in srgb, var(--ink) 45%, var(--muted)); --ink3: var(--muted);
+  --line: color-mix(in srgb, var(--neutral) 55%, var(--ground)); --line2: var(--neutral);
+  --acc: var(--accent); --acc-t: var(--accent-text);
+  --accsoft: color-mix(in srgb, var(--accent) 12%, var(--surface)); --acclit: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  --tint: color-mix(in srgb, var(--accent) var(--tint-chosen, 9%), var(--surface));
+  --on-acc: var(--on-field);
+  --fill: color-mix(in srgb, var(--ink) 6%, var(--ground)); --hi: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --red: var(--accent); --sel: var(--ink);
+  --ok: color-mix(in srgb, #3F7D4E 72%, var(--ink)); --warn: color-mix(in srgb, #B7791F 72%, var(--ink)); --err: var(--accent-text); --info: color-mix(in srgb, #2F5D8A 72%, var(--ink));
+  --ok-bg: color-mix(in srgb, #3F7D4E 22%, var(--surface)); --warn-bg: color-mix(in srgb, #B7791F 24%, var(--surface)); --err-bg: color-mix(in srgb, var(--accent) 20%, var(--surface)); --info-bg: color-mix(in srgb, #2F5D8A 20%, var(--surface));
+  --scrim: color-mix(in srgb, #0B0A09 34%, transparent);
+  --sans: var(--font-label-role); --serif: var(--font-body-role);
+  --f-ui: var(--font-label-role); --f-text: var(--font-body-role); --f-display: var(--font-display-role);
+  --r-card: var(--radius); --r-ctl: var(--control-radius); --r-in: min(var(--radius), 10px);
+  --ease: var(--i-ease-move);
+  /* motion roles (motion.md): arriving, leaving at about two-thirds of the time, moving */
+  --t-in: var(--duration-settle); --t-out: calc(var(--duration-settle) * .67); --t-word: var(--duration-word);
+  --pix: none;
+}
+[data-idiom="game"] { --pix: polygon(2px 0,calc(100% - 2px) 0,100% 2px,100% calc(100% - 2px),calc(100% - 2px) 100%,2px 100%,0 calc(100% - 2px),0 2px); }
+html { background: var(--ground); color: var(--ink); }
+body { font-family: var(--font-label-role); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- 2. shared parts */
+/* the mark: no logo; the name set in the style's display face */
+.mark { margin: 0; font-family: var(--font-display-role); font-weight: var(--title-weight); letter-spacing: var(--title-tracking); font-size: 22px; line-height: 1.05; color: var(--ink); white-space: nowrap; }
+
+/* section heads: the module name, as .ds-head (pixel face in the game idiom) */
+.lg h2, .sheet h2 { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-6) 0 var(--space-3); padding: 0; border: 0;
+  font-family: var(--i-head-font); font-size: 11px; font-weight: 500; line-height: 1; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); -webkit-font-smoothing: var(--i-smoothing); }
+.lg h2::before, .sheet h2::before { content: ""; width: 5px; height: 5px; flex: none; background: var(--accent); border-radius: var(--i-dot-radius); }
+.lg h2 > button, .lg h2 > .tile { margin-left: auto; text-transform: none; letter-spacing: 0; }
+
+/* tiles: the 2.0 control (.ds-tile), for page buttons that are not primary */
+.tile { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: var(--control-height, 28px); min-width: var(--control-min, 40px); padding: 0 8px;
+  background: var(--surface); color: var(--ink); border: var(--stroke-hair) solid var(--neutral); border-radius: var(--radius); font: 500 12px/1 var(--font-label-role);
+  text-decoration: none; cursor: pointer; white-space: nowrap; transition: background-color var(--duration-tap) var(--i-ease-move), color var(--duration-tap) var(--i-ease-move), transform var(--duration-tap) var(--i-ease-move); }
+.tile:hover { background: var(--tint); }
+.tile:active { transform: translateY(1px); }
+.tile:disabled { opacity: .4; cursor: default; }
+.tile.sure { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.tile.acc { background: var(--field); color: var(--on-field); border-color: var(--field); }
+[data-idiom="game"] .tile { border-radius: 0; clip-path: var(--pix); border: var(--stroke-rule) solid var(--ink); }
+@media (pointer: coarse) { .tile { height: 34px; padding: 0 10px; } .seg button { min-height: 34px; } }
+
+/* buttons: primary is the field colour (.ds-button); the rest are quiet */
+.btn { appearance: none; display: flex; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; min-height: 46px; margin-top: var(--space-3); padding: 0 var(--space-4);
+  border: 0; border-radius: var(--control-radius); background: transparent; color: var(--ink); box-shadow: inset 0 0 0 var(--stroke-hair) var(--neutral);
+  font: var(--label-weight) 14px/1 var(--font-label-role); cursor: pointer; transition: transform var(--duration-tap) var(--i-ease-move), background-color var(--duration-tap) var(--i-ease-move); }
+.btn:active { transform: translateY(1px); }
+.btn:hover { background: var(--tint); }
+.btn.primary { background: var(--field); color: var(--on-field); box-shadow: none; }
+.btn.danger, .btn.sure { color: var(--accent-text); }
+.btn:disabled { opacity: .45; cursor: default; }
+[data-idiom="game"] .btn { border-radius: 0; clip-path: var(--pix); box-shadow: inset 0 0 0 var(--stroke-rule) var(--ink); }
+[data-idiom="game"] .btn.primary { box-shadow: none; }
+
+/* choices: a row of tiles; the chosen one at full strength on a light tint, the others faded until pointed at (never an underline) */
+.seg { display: flex; flex-wrap: wrap; gap: 4px; background: none; padding: 0; border-radius: 0; }
+.seg button { appearance: none; flex: 0 0 auto; min-height: var(--control-height, 28px); min-width: var(--control-min, 40px); padding: 0 10px; border: var(--stroke-hair) solid var(--neutral); border-radius: var(--radius);
+  background: var(--surface); color: var(--muted); font: 500 12.5px/1 var(--font-label-role); cursor: pointer; box-shadow: none;
+  transition: background-color var(--duration-tap) var(--i-ease-move), color var(--duration-tap) var(--i-ease-move); }
+.seg button:hover { color: var(--ink); }
+.seg button.on { color: var(--ink); background: var(--tint); box-shadow: none; }
+[data-idiom="game"] .seg button { border-radius: 0; clip-path: var(--pix); border: var(--stroke-rule) solid var(--ink); }
+
+/* fields: a hairline under the text, drawn in ink while typing */
+.field { margin: 0 0 var(--space-4); }
+.field > label { display: block; margin: 0 0 var(--space-2); font: 500 11px/1.2 var(--font-label-role); letter-spacing: .02em; color: var(--muted); }
+.field .help { margin-top: var(--space-1); font: 11.5px/1.45 var(--font-label-role); color: var(--muted); }
+.field input[type=text], input.name { width: 100%; height: 40px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink);
+  box-shadow: inset 0 -1px 0 var(--neutral); font: 16px/1.3 var(--font-label-role); outline: none; transition: box-shadow var(--duration-tap) var(--i-ease-move); }
+.field input[type=text]:focus, input.name:focus { box-shadow: inset 0 -2px 0 var(--ink); }
+
+/* sheets: rise from the bottom (arriving), sink at two-thirds of the time (leaving); the grab drags them away */
+.sheet-bg { position: fixed; inset: 0; z-index: 310; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity var(--t-out) var(--i-ease-leave); }
+.sheet-bg.on { opacity: 1; pointer-events: auto; transition: opacity var(--t-in) var(--i-ease); }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 320; margin: 0 auto; max-width: 560px; max-height: 88vh; overflow: auto; overscroll-behavior: contain;
+  background: var(--surface); color: var(--ink); border-radius: var(--radius) var(--radius) 0 0; box-shadow: var(--shadow-lift), 0 -1px 0 var(--neutral);
+  padding: var(--space-2) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom));
+  transform: translateY(calc(100% + 24px)); visibility: hidden; transition: transform var(--t-out) var(--i-ease-leave), visibility 0s linear var(--t-out); }
+.sheet.on { transform: translateY(var(--drag, 0px)); visibility: visible; transition: transform var(--t-in) var(--i-ease), visibility 0s; }
+.sheet.dragging { transition: none; }
+.sheet .grab { display: block; width: 100%; height: 22px; margin: 0 0 var(--space-2); border: 0; background: none; cursor: grab; touch-action: none; position: relative; }
+.sheet .grab::before { content: ""; position: absolute; left: 50%; top: 9px; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--i-dot-radius); background: var(--neutral); }
+.sheet h3 { margin: 0 0 var(--space-4); font-family: var(--font-display-role); font-weight: var(--title-weight); letter-spacing: var(--title-tracking); font-size: 22px; line-height: 1.15; }
+.sheet .w { font: var(--title-weight) 19px/1.25 var(--font-display-role); letter-spacing: var(--title-tracking); margin-bottom: var(--space-3); color: var(--ink); }
+.sheet .muted, .lg .small, .lg .sub, .lg .meta { color: var(--muted); }
+[data-idiom="game"] .sheet { border-radius: 0; box-shadow: none; border-top: var(--stroke-rule) solid var(--ink); }
+[data-idiom="game"] .sheet .grab::before { height: 4px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--ink) 0 4px, transparent 4px 8px); }
+
+/* the toast: what just happened, in a line */
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 400; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; max-width: 88vw;
+  background: var(--ink); color: var(--ground); border-radius: var(--radius); padding: 9px 14px; font: 500 12.5px/1.35 var(--font-label-role); text-align: center;
+  transition: opacity var(--t-out) var(--i-ease-leave), transform var(--t-out) var(--i-ease-leave); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; transition: opacity var(--duration-word) var(--i-ease), transform var(--duration-word) var(--i-ease); }
+[data-idiom="game"] .toast { border-radius: 0; clip-path: var(--pix); }
+
+/* a status: a dot in the status colour, then its word; its sentence in the tip */
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none !important; border: 0; font: 500 11.5px/1 var(--font-label-role); letter-spacing: .01em; color: var(--muted); white-space: nowrap; text-transform: none; }
+.badge > i { width: 7px; height: 7px; flex: none; border-radius: var(--i-dot-radius); background: var(--st, var(--neutral)); }
+.b-up, .b-video { --st: var(--ok); } .b-wait { --st: var(--warn); } .b-err { --st: var(--accent); } .b-go { --st: var(--info); } .b-ready { --st: var(--ink); }
+
+/* first-time notes and the i behind a section */
+.first { margin: var(--space-2) 0; }
+.ib-i { appearance: none; width: 20px; height: 20px; padding: 0; border: var(--stroke-hair) solid var(--neutral); border-radius: 50%; background: transparent; color: var(--muted); font: italic 500 11px/1 var(--font-body-role); cursor: pointer; flex: none; }
+.ib-i[aria-expanded="true"] { background: var(--tint); color: var(--ink); }
+[data-idiom="game"] .ib-i { border-radius: 0; border: var(--stroke-rule) solid var(--ink); }
+.note-i { font: 11.5px/1.45 var(--font-label-role); color: var(--muted); overflow: hidden; max-height: 0; opacity: 0; transition: max-height var(--t-out) var(--i-ease-leave), opacity var(--t-out) var(--i-ease-leave); }
+.note-i.on { max-height: 12em; opacity: 1; transition: max-height var(--t-in) var(--i-ease), opacity var(--t-in) var(--i-ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .sheet.on, .sheet-bg, .toast, .toast.on, .note-i { transition-duration: 1ms !important; }
+}
+
+/* tips sit above the studio and its cards */
+.ds-tip { z-index: 600; }
+
+/* hidden means hidden, whatever display a class gives */
+[hidden] { display: none !important; }
