@@ -154,6 +154,28 @@ C(R[4]["s"] == 5.0 and near(R[4]["e"], 5.36), "edges: a word that runs on into t
 C(R[0] == Ww[0] and R[2] == Ww[2] and R[5] == Ww[5] and rep == {"moved": 1, "start": 1, "end": 1}, "edges: words placed right stay put", rep)
 quiet = (rumble).astype(np.float32)
 C(vc.refine_edges(Ww, quiet)[0] == Ww, "edges: with no voice at all, nothing moves")
+# Three more of the aligners' faults, as heard in a 34-minute note (checked against a second aligner, PocketSphinx):
+# a word in a pause whose neighbour's sound runs on into the gap before it ("as if ... so well"): not moved onto that tail;
+# a word whose sound starts inside its span and runs past its end ("but ... perhaps the"): starts where its sound starts;
+# a word whose span opens on the word before, still sounding, then crosses a pause ("even ... planets"): starts after the pause.
+def voiced(runs_):
+    v = np.zeros_like(tt)
+    for a_, b_ in runs_:
+        m = (tt >= a_) & (tt < b_); env = np.sin(np.pi * (tt[m] - a_) / (b_ - a_)) ** 0.3
+        v[m] = env * sum(0.05 / h * np.sin(2 * np.pi * 160 * h * tt[m]) for h in range(1, 14))
+    return (rumble + v).astype(np.float32)
+xs2 = voiced([(0.5, 1.0), (3.2, 3.5), (3.55, 4.0), (5.6, 6.1), (6.25, 6.7)])
+W2 = [{"w": " as", "s": 0.5, "e": 0.7}, {"w": " if", "s": 0.7, "e": 0.8}, {"w": " so", "s": 1.2, "e": 3.55},
+      {"w": " well", "s": 3.55, "e": 4.0}, {"w": " perhaps", "s": 4.3, "e": 5.9}, {"w": " the", "s": 6.25, "e": 6.7}]
+R2, _ = vc.refine_edges(W2, xs2)
+C(near(R2[2]["s"], 3.2, 0.05) and R2[2]["e"] == 3.55, "edges: a word in a pause is not moved onto the sound running on from "
+  "the word before; it starts with its own voice", R2[2])
+C(near(R2[4]["s"], 5.62, 0.05) and near(R2[4]["e"], 6.09, 0.05), "edges: a word whose sound starts inside its span and runs past "
+  "its end starts and ends with that sound, not at its old end", R2[4])
+xs3 = voiced([(0.5, 1.2), (3.3, 3.8), (3.85, 4.3)])
+W3 = [{"w": " even", "s": 0.5, "e": 1.0}, {"w": " planets", "s": 0.9, "e": 3.6}, {"w": " and", "s": 3.6, "e": 4.3}]
+R3, _ = vc.refine_edges(W3, xs3)
+C(near(R3[1]["s"], 3.3, 0.05), "edges: a word whose span opens on the word before, still sounding, starts after the pause", R3[1])
 ew = tempfile.mkdtemp()
 o = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "notes.py"), "edges", FX["audio"], FX["captions"]],
                    capture_output=True, text=True, env=dict(os.environ, VN_WORK=ew))
