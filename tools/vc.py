@@ -1244,10 +1244,41 @@ def text(out):
     print(" ".join(w["w"].strip() for w in json.load(open(f"{out}/words.json"))["words"]))
 
 
-def norm_cuts(P, total=None):
-    """The studio's cuts ([[from, to], ...] seconds of the recording, left out of the video): sorted, merged, inside the recording."""
+def _r3(x):
+    """Rounded to the millisecond the way engine.js rounds (Math.round), so both sides cut at the same place."""
+    return math.floor(x * 1000 + 0.5) / 1000
+
+
+def squeeze_cuts(words, P):
+    """Long pauses smoothed (P.squeeze), as engine.js squeezeCuts: a pause longer than about a second keeps 1 s + 3.5% of its
+    length (3 s -> 1.1 s, 6 s -> 1.2 s, 20 s -> 1.7 s); its middle is left out, 45% of what stays before the cut and 55% after.
+    Pauses that one of the studio's cuts touches stay, and so do ones that would lose under 0.25 s."""
+    times = (P or {}).get("times") or {}
+    manual = [(float(c[0]), float(c[1])) for c in ((P or {}).get("cuts") or []) if isinstance(c, (list, tuple)) and len(c) >= 2]
+    ts = []
+    for i, d in enumerate(words or []):
+        t = times.get(str(i)) or times.get(i)
+        a, b = (float(t[0]), float(t[1])) if t else (float(d["s"]), float(d["e"]))
+        if b > a:
+            ts.append((a, b))
+    ts.sort()
+    out, end = [], -1.0
+    for a, b in ts:
+        if end >= 0 and a > end:
+            g = a - end
+            keep = min(g, 1 + 0.035 * g)
+            if g - keep >= 0.25 and not any(c1 > end and c0 < a for c0, c1 in manual):
+                out.append([_r3(end + keep * 0.45), _r3(a - keep * 0.55)])
+        end = max(end, b)
+    return out
+
+
+def norm_cuts(P, total=None, words=None):
+    """The studio's cuts ([[from, to], ...] seconds of the recording, left out of the video), with the smoothed pauses when
+    P.squeeze is on and the words are given: sorted, merged, inside the recording."""
     xs = []
-    for c in (P or {}).get("cuts") or []:
+    extra = squeeze_cuts(words, P) if words is not None and (P or {}).get("squeeze") else []
+    for c in list((P or {}).get("cuts") or []) + extra:
         try:
             a, b = max(0.0, float(c[0])), float(c[1])
         except (TypeError, ValueError, IndexError):
@@ -1300,27 +1331,71 @@ def cut_audio(src, cuts, total, dest):
     return dest
 
 
-def srt(out, params=None):
-    """Subtitles in video time: words moved in the studio (P.times) sit where they were moved, and cut words are left out."""
-    P = load_params(params)
-    data = json.load(open(f"{out}/data.json"))
-    cuts, times = norm_cuts(P, data.get("duration")), P.get("times") or {}
-    W = []
+def with_fixes(data, P):
+    """The studio's word corrections that Claude has not re-timed yet (P["fixes"], index -> text, "" strikes), applied the way
+    the studio shows them: the corrected word keeps its time, takes the new text, and loses its letter timing."""
+    fixes = (P or {}).get("fixes") or {}
+    if not fixes:
+        return data
+    words = list(data["words"])
+    for k, t in fixes.items():
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < len(words) and isinstance(t, str):
+            c = {x: v for x, v in words[i].items() if x not in ("lo", "lc", "la", "lp", "sy")}
+            c.update(w=" " + t if t else "", wh=" " + t if t else "", fl=False, fixed=True, p=1)
+            words[i] = c
+    return dict(data, words=words)
+
+
+GLUE_END, GLUE_START = re.compile(r"[^\W\d_][-‐‑]$"), re.compile(r"^[-‐‑][^\W\d_]")
+
+
+def shown_words(data, P):
+    """The words as the captions show them (engine.js): fillers left out, punctuation added in the studio (P.punctAdd) after
+    its word, a capital after an added sentence end, and each word's join to the one before (P.breaks, or a hyphen)."""
+    B, PA, out, cap = (P or {}).get("breaks") or {}, (P or {}).get("punctAdd") or {}, [], False
     for i, w in enumerate(data["words"]):
         if w.get("fl"):
             continue
+        t = (w.get("wh", w["w"]) or "").strip()
+        if not t:
+            continue
+        if cap and t[:1].islower():
+            t = t[:1].upper() + t[1:]
+        pa = PA.get(str(i), PA.get(i))
+        if isinstance(pa, str) and pa:
+            t += pa
+        cap = isinstance(pa, str) and pa[-1:] in ".?!"
+        b = B.get(str(i), B.get(i))
+        glue = bool(out) and (b == -1 or (b is None and (bool(GLUE_END.search(out[-1]["t"])) or bool(GLUE_START.search(t)))))
+        out.append({"i": i, "t": t, "glue": glue, "br": b})
+    return out
+
+
+def srt(out, params=None):
+    """Subtitles in video time: words moved in the studio (P.times) sit where they were moved, cut words are left out, the
+    studio's corrections, added punctuation and joined words read as they do in the captions."""
+    P = load_params(params)
+    data = with_fixes(json.load(open(f"{out}/data.json")), P)
+    cuts, times = norm_cuts(P, data.get("duration"), data["words"]), P.get("times") or {}
+    W = []
+    for x in shown_words(data, P):
+        i, w = x["i"], data["words"][x["i"]]
         t = times.get(str(i)) or times.get(i)
         s, e = (float(t[0]), float(t[1])) if t else (w["s"], w["e"])
         if cuts and any(a <= (s + e) / 2 < b for a, b in cuts):
             continue
-        W.append(dict(w, w=w.get("wh", w["w"]), s=out_time(s, cuts), e=out_time(e, cuts)))
+        W.append(dict(w, w=x["t"], glue=x["glue"] and bool(W), s=out_time(s, cuts), e=out_time(e, cuts)))
     prev = 0.0
     for w in W:  # gaps relative to the previous visible word
         w["gap"] = max(0.0, w["s"] - prev); prev = w["e"]
     cues, cur = [], []
-    txt = lambda c: " ".join(x["w"].strip() for x in c)
+    txt = lambda c: "".join(("" if (k == 0 or x.get("glue")) else " ") + x["w"].strip() for k, x in enumerate(c))
     for w in W:
-        if cur:
+        if cur and not (w.get("glue") and len(txt(cur + [w])) <= 100):  # a joined word stays with the word before
             if len(txt(cur + [w])) > 84 or (re.search(r"[.?!]$", cur[-1]["w"].strip()) and len(cur) >= 4) \
                or (w["gap"] >= 2.0 and len(cur) >= 6) or w["gap"] >= 4 or w["s"] - cur[0]["s"] > 8:
                 cues.append(cur); cur = []
@@ -1532,7 +1607,7 @@ def stage_media(out, P, data, media_dir, fps=30):
 
 def frames(out, params, times, prefix, media_dir=None):
     """PNG stills at given times (seconds) — for checking a look without rendering video."""
-    P = load_params(params); data = json.load(open(f"{out}/data.json")); page = _render_page(out)
+    P = load_params(params); data = with_fixes(json.load(open(f"{out}/data.json")), P); page = _render_page(out)
     mm = stage_media(out, P, data, media_dir)
 
     async def fn(pg, errors):
@@ -1552,8 +1627,8 @@ def frames(out, params, times, prefix, media_dir=None):
 
 def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k", chunk=60.0, bitrate=2_500_000, audio=None, media_dir=None):
     """Draws every frame with the same engine as the player (headless Chrome), encodes H.264 in resumable chunks, muxes audio."""
-    P = load_params(params); data = json.load(open(f"{out}/data.json"))
-    cuts = norm_cuts(P, data["duration"])
+    P = load_params(params); data = with_fixes(json.load(open(f"{out}/data.json")), P)
+    cuts = norm_cuts(P, data["duration"], data["words"])
     total = data["duration"] - sum(b - a for a, b in cuts)  # the video's length: the recording without its cuts
     dur = min(dur or total, total - start)
     tag = "preview" if dur < total - 0.5 else "full"

@@ -125,6 +125,39 @@ C(abs((srt_s(c_plain[-1]) - srt_s(c_cut[-1])) - L) < 0.002, "cuts: later subtitl
 f0 = next(i for i, x in enumerate(ws) if not x.get("fl"))
 _, c_mv = cues({"times": {str(f0): [ws[f0]["s"] + 0.5, ws[f0]["e"] + 0.5]}})
 C(abs(srt_s(c_mv[0]) - (ws[f0]["s"] + 0.5)) < 0.002, "times: a moved word starts its subtitle where it was moved", (c_plain[0], c_mv[0]))
+# smoothed pauses (P.squeeze): each long pause shortened in proportion; the studio (engine.js) and the render cut the same
+SQ = [{"w": " a", "s": 0, "e": 0.5}, {"w": " b", "s": 3.5, "e": 4}, {"w": " c", "s": 10, "e": 10.4}, {"w": " d", "s": 30.4, "e": 31},
+      {"w": " e", "s": 31.3, "e": 31.6}, {"w": " f", "s": 32.8, "e": 33}]
+sq = vc.squeeze_cuts(SQ, {"squeeze": 1})
+left = [round(g - (c[1] - c[0]), 3) for g, c in zip((3, 6, 20), sq)]
+C(len(sq) == 3 and left == [1.105, 1.21, 1.7], "smooth: 3 s plays as 1.1 s, 6 s as 1.2 s, 20 s as 1.7 s; short pauses stay as they are", [sq, left])
+SQP = {"squeeze": 1, "cuts": [[4.5, 5]], "times": {"1": [3.0, 4.0]}}
+C(vc.norm_cuts({"squeeze": 1}, 40, SQ) == sq and vc.norm_cuts({"squeeze": 0}, 40, SQ) == [], "smooth: the render adds them to the cuts only when on")
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); const W = JSON.parse(process.argv[2]);"
+                         "console.log(JSON.stringify([VC.squeezeCuts(W, {squeeze: 1}), VC.squeezeCuts(W, JSON.parse(process.argv[3]))]))",
+                         os.path.join(HERE, "..", "engine.js"), json.dumps(SQ), json.dumps(SQP)], capture_output=True, text=True)
+    jv = json.loads(js.stdout) if js.returncode == 0 else None
+except FileNotFoundError:
+    jv = "no node"
+C(jv == "no node" or jv == [sq, vc.squeeze_cuts(SQ, SQP)], "smooth: the studio and the render cut exactly the same (moved words and the studio's own cuts too)", [jv, vc.squeeze_cuts(SQ, SQP)])
+C(len(vc.squeeze_cuts(SQ, SQP)) == 2, "smooth: a pause one of the studio's cuts touches is left to that cut", vc.squeeze_cuts(SQ, SQP))
+
+# the studio's corrections, joins and added marks are final: the render and the subtitles read them without Claude
+m = next(i for i in range(k + 1, len(ws) - 1) if ws[i]["w"].strip().isalpha() and ws[i + 1]["w"].strip().isalpha()
+         and ws[i + 1]["w"].strip()[0].islower() and not ws[i].get("fl") and not ws[i + 1].get("fl"))
+a_, b_ = ws[m]["w"].strip(), ws[m + 1]["w"].strip()
+t_fx, _ = cues({"fixes": {str(k): "Whiteheads", str(m): ""}})
+C("Whiteheads" in t_fx and f" {a_} {b_}" not in t_fx and f" {b_}" in t_fx, "corrections: the subtitles read the studio's corrections and leave struck words out")
+t_pa, _ = cues({"punctAdd": {str(m): "."}})
+C(f"{a_}. {b_[0].upper() + b_[1:]}" in t_pa.replace("\n", " "), "marks: an added full stop follows its word and the next word takes a capital", (a_, b_))
+t_gl, _ = cues({"breaks": {str(m + 1): -1}})
+C(f"{a_}{b_}" in t_gl.replace("\n", " ") and f"{a_} {b_}" not in t_gl.replace("\n", " "), "joins: two joined words read as one, with no space", (a_, b_))
+t_hy, _ = cues({"punctAdd": {str(m): "-"}})
+C(f"{a_}-{b_}" in t_hy.replace("\n", " "), "joins: a hyphen joins the next word with no space", (a_, b_))
+D = json.load(open(f"{w}/data.json")); fx = vc.with_fixes(D, {"fixes": {str(k): "Whiteheads"}})
+C(fx["words"][k]["w"] == " Whiteheads" and fx["words"][k]["s"] == D["words"][k]["s"] and "lo" not in fx["words"][k] and D["words"][k]["w"] != " Whiteheads",
+  "corrections: the render draws a corrected word at its own time, without the old letter timing")
 sine = f"{w}/sine.flac"
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", sine], check=True)
 vc.cut_audio(sine, [[1.0, 2.0]], 3.0, f"{w}/sine_cut.flac")

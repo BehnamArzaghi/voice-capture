@@ -51,6 +51,13 @@
     times: {},
     // cuts: stretches of the recording left out of the video, [[from, to], ...] in seconds of the recording. Per recording.
     cuts: [],
+    // long pauses smoothed: 1 = every pause between words longer than about a second is shortened in proportion (squeezeCuts). Per recording.
+    squeeze: 0,
+    // the joins between words, set in the studio: {word index: 1 (a new phrase starts at the word), 0 (it stays in the phrase before,
+    // after a space), -1 (it is joined to the word before, with no space)}. Missing = as the pauses and a hyphen decide. Per recording.
+    breaks: {},
+    // punctuation added in the studio: {word index: the mark after the word}: , . … — ? ! ; : or "-" (a hyphen, joined to the next word). Per recording.
+    punctAdd: {},
   };
   /* transitions between looks, at the edges of a stretch */
   const TRANSITIONS = {
@@ -88,6 +95,8 @@
     out.spans = Array.isArray(p.spans) ? p.spans.map((x) => Object.assign({}, x)) : [];
     out.times = normTimes(p.times);
     out.cuts = normCuts(p.cuts);
+    out.breaks = {}; for (const [k, v] of Object.entries(p.breaks || {})) if (+k >= 0 && (v === 0 || v === 1 || v === -1)) out.breaks[k] = v;
+    out.punctAdd = {}; for (const [k, v] of Object.entries(p.punctAdd || {})) if (+k >= 0 && typeof v === "string" && v.length <= 2) out.punctAdd[k] = v;
     return out;
   }
   // ---------- time: moved words and cuts
@@ -108,6 +117,31 @@
     const out = [];
     xs.forEach((c) => { const L = out[out.length - 1]; if (L && c[0] <= L[1] + 0.001) L[1] = Math.max(L[1], c[1]); else out.push(c.slice()); });
     return out.map((c) => [r3(c[0]), r3(c[1])]);
+  }
+  /* long pauses smoothed (P.squeeze): a pause between words longer than about a second keeps 1 s plus 3.5% of its length
+     (3 s -> 1.1 s, 6 s -> 1.2 s, 20 s -> 1.7 s, 60 s -> 3.1 s), so a long silence still reads as longer than a short one. The middle
+     of the pause is left out (45% of what stays before the cut, 55% after it). A pause that one of the studio's own cuts touches
+     stays as it is, and so does one that would lose less than a quarter second. Every word counts as sound, struck or not.
+     tools/vc.py squeeze_cuts does the same sums in the same order, so the render cuts the sound where the studio does. */
+  const SQZ = { base: 1, k: 0.035, min: 0.25 };
+  const squeezeKeep = (g) => Math.min(g, SQZ.base + SQZ.k * g);
+  function squeezeCuts(words, P) {
+    const times = (P && P.times) || {}, manual = (P && P.cuts) || [], out = [];
+    const ts = (words || []).map((d, i) => times[i] || [d.s, d.e]).filter((t) => t[1] > t[0]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let end = -1;
+    for (const t of ts) {
+      if (end >= 0 && t[0] > end) {
+        const g = t[0] - end, keep = squeezeKeep(g);
+        if (g - keep >= SQZ.min && !manual.some((c) => c[1] > end && c[0] < t[0])) out.push([r3(end + keep * 0.45), r3(t[0] - keep * 0.55)]);
+      }
+      end = Math.max(end, t[1]);
+    }
+    return out;
+  }
+  /* everything left out of the video: the studio's cuts and, with P.squeeze, the smoothed pauses */
+  function cutsOf(P, data) {
+    const dur = data && data.duration, own = (P && P.cuts) || [];
+    return P && +P.squeeze && data && data.words ? normCuts(own.concat(squeezeCuts(data.words, P)), dur) : normCuts(own, dur);
   }
   function cutAt(cuts, t) { for (const c of cuts || []) { if (t < c[0]) return null; if (t < c[1]) return c; } return null; }
   const cutLength = (cuts) => (cuts || []).reduce((a, c) => a + c[1] - c[0], 0);
@@ -247,7 +281,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts", "squeeze", "breaks", "punctAdd"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -255,7 +289,9 @@
     return out;
   }
   function buildScene(data, Pin, measure) {
-    const P = params(Pin), cuts = P.cuts;
+    const P = params(Pin);
+    if (+P.squeeze) P.cuts = cutsOf(P, data);
+    const cuts = P.cuts, B = P.breaks, PA = P.punctAdd;
     data = timed(data, P);
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"];
     const S = P.size * (Math.min(W, H) / 1080);
@@ -296,7 +332,7 @@
     { let r = -1, prev = null; const sOf = new Int16Array(data.words.length).fill(-1);
       spans.forEach((sp, k) => { for (let q = sp.a; q <= sp.b; q++) sOf[q] = k; });
       data.words.forEach((d, i) => { if (sOf[i] !== prev) { r++; prev = sOf[i]; runT.push(d.s); runK.push(sOf[i]); } runOf[i] = r; }); }
-    let lastE = 0;
+    let lastE = 0, capNext = false;
     data.words.forEach((d, i) => {
       if (d.fl && hideF) return;
       if (spans.length && runK[runOf[i]] !== seg) return;
@@ -304,12 +340,21 @@
       let src = hideF && d.wh != null ? d.wh : d.w;
       const mk = markOf(src); let mark = P.marks[i] || mk.mark; src = mk.text;
       if (mark === "none") mark = null;
-      const text = displayText(mark === "tag" ? src.toUpperCase() : src, P); if (!text) return;
+      // punctuation added in the studio follows the word; after an added sentence end the next word starts with a capital
+      const pa = PA[i];
+      if (capNext && P.textCase === "as-is") src = src.replace(/^(\s*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase());
+      if (pa && src.trim()) src = src.replace(/\s+$/, "") + pa;
+      const hy = /\p{L}[-‐‑]$/u.test(src.trim());  // a hyphen at the end joins the next word, with no space between
+      let text = displayText(mark === "tag" ? src.toUpperCase() : src, P); if (!text) return;
+      if (hy && !/[-‐‑]$/.test(text)) text += "-";
+      capNext = !!pa && /[.?!]$/.test(pa);
       const raw = src.trim(), off = P.punct ? 0 : raw.length - raw.replace(/^[^\p{L}\p{N}']+/u, "").length;
       const ed = P.edits[i];
       // pauses count a hidden filler as speech (phrasing matches the shown version); sentence breaks use the visible gap
       const vgap = Math.max(0, d.s - lastE); lastE = d.e;
-      const w = { i, text, raw, s: d.s, e: d.e, gap: d.gap || 0, vgap, fn: (!!d.fn || !!d.fl) && ed !== "emph" && ed !== "normal", th: d.th, fl: !!d.fl,
+      const pw = words[words.length - 1], bj = B[i];
+      const glue = !!(pw && pw.run === runOf[i] && (bj === -1 || (bj == null && (pw.hy || /^[-‐‑]\p{L}/u.test(text)))));
+      const w = { i, text, raw, s: d.s, e: d.e, gap: d.gap || 0, vgap, hy, glue, fn: (!!d.fn || !!d.fl) && ed !== "emph" && ed !== "normal", th: d.th, fl: !!d.fl,
         emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= thr), quiet: ed === "quiet",
         pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p, mark, run: runOf[i] };
       // a marked word may speak in another voice: accent = the italic of P.accentFont, tag = P.tagFont
@@ -347,6 +392,15 @@
       words.push(w);
     });
     const space = measure(" ", P.font, (FONTS[P.font] || F).w[1] < P.weight ? (FONTS[P.font] || F).w[1] : P.weight, S);
+    const gapOf = (w) => (w.glue ? 0 : space);  // a joined word (after a hyphen, or joined in the studio) sits against the one before it
+    /* add w to line L, or say it doesn't fit; a joined word that doesn't fit takes the word before it along to the next line */
+    const fit = (L, w) => { if (L.width + gapOf(w) + w.width <= maxW) { L.words.push(w); L.width += gapOf(w) + w.width; return true; } return false; };
+    const carry = (L, w) => {  // the words that start the next line: w, and the word it is joined to when that can move
+      if (!w.glue || L.words.length < 2) return [w];
+      const pw = L.words.pop(); L.width -= gapOf(pw) + pw.width; return [pw, w];
+    };
+    const lineOf = (ws) => ({ words: ws, width: ws.reduce((x, w, k) => x + w.width + (k ? gapOf(w) : 0), 0) });
+    const brOf = (w) => (w.glue ? 0 : B[w.i] === -1 ? 0 : B[w.i]);  // 1 = the studio starts a phrase here, 0 = it keeps the word with the one before
     // ---- lines
     const lines = [];
     const newLine = (w, para) => { const L = { words: [w], width: w.width, para: !!para }; lines.push(L); return L; };
@@ -356,9 +410,11 @@
       let L = null;
       for (const w of words) {
         // a long silence starts a paragraph; with syntax phrasing, only where a sentence has ended
-        const para = L && ((w.gap >= Math.max(1.6, P.pauseBreak * 2.5) && (!syntax || sentenceEnd(L.words[L.words.length - 1], w))) || L.words[L.words.length - 1].run !== w.run);
-        if (!L || para || L.width + space + w.width > maxW) { L = newLine(w, para); continue; }
-        L.words.push(w); L.width += space + w.width;
+        const bk = brOf(w);
+        const para = L && (bk === 1 || (bk !== 0 && w.gap >= Math.max(1.6, P.pauseBreak * 2.5) && (!syntax || sentenceEnd(L.words[L.words.length - 1], w))) || L.words[L.words.length - 1].run !== w.run);
+        if (!L || para) { L = newLine(w, para); continue; }
+        if (fit(L, w)) continue;
+        L = Object.assign(lineOf(carry(L, w)), { para: false }); lines.push(L);
       }
       lines.forEach((L) => { L.start = L.words[0].s; L.end = L.words[L.words.length - 1].e; });
     } else if (syntax) {
@@ -368,16 +424,17 @@
       const flow = (ws) => {  // lay words into lines; null when they need more than maxLines
         const ls = []; let L = null;
         for (const w of ws) {
-          if (L && L.width + space + w.width <= maxW) { L.words.push(w); L.width += space + w.width; continue; }
+          if (L && fit(L, w)) continue;
           if (ls.length >= maxLines) return null;
-          L = { words: [w], width: w.width }; ls.push(L);
+          L = lineOf(L ? carry(L, w) : [w]); ls.push(L);
         }
         return ls;
       };
       let group = [];
       const close = () => { if (group.length) phrases.push({ words: group, lines: flow(group) || [{ words: group, width: group.reduce((x, w) => x + w.width, 0) }] }); group = []; };
       for (const w of words) {
-        if (group.length && (sentenceEnd(group[group.length - 1], w) || group[group.length - 1].run !== w.run)) close();
+        const bk = brOf(w);
+        if (group.length && (bk === 1 || (bk !== 0 && sentenceEnd(group[group.length - 1], w)) || group[group.length - 1].run !== w.run)) close();
         if (!group.length || flow(group.concat(w))) { group.push(w); continue; }
         let cut = -1;
         for (let q = group.length - 1; q >= 2; q--) if (clauseEnd(group[q])) { cut = q; break; }
@@ -390,11 +447,17 @@
     } else {
       for (const w of words) {
         const last = cur && cur.words[cur.words.length - 1];
-        const brk = !cur || w.gap >= P.pauseBreak || (cur.words.length >= 3 && /[.?!…]["')\]]?$/.test(last.text) && w.vgap >= 0.12) || last.run !== w.run;
+        // a phrase starts at a pause or a sentence end, unless the studio set the join (P.breaks); a joined word never starts one
+        const bk = brOf(w);
+        const auto = w.gap >= P.pauseBreak || (cur && cur.words.length >= 3 && /[.?!…]["')\]]?$/.test(last.text) && w.vgap >= 0.12);
+        const brk = !cur || last.run !== w.run || bk === 1 || (bk !== 0 && auto);
         if (!brk) {
           const L = cur.lines[cur.lines.length - 1];
-          if (L.width + space + w.width <= maxW) { L.words.push(w); L.width += space + w.width; cur.words.push(w); continue; }
-          if (cur.lines.length < maxLines) { cur.lines.push({ words: [w], width: w.width }); cur.words.push(w); continue; }
+          if (fit(L, w)) { cur.words.push(w); continue; }
+          if (cur.lines.length < maxLines) { cur.lines.push(lineOf(carry(L, w))); cur.words.push(w); continue; }
+          if (w.glue && L.words.length > 1) {  // full: the joined pair starts the next phrase together
+            const ws = carry(L, w); cur.words.pop(); cur = { words: ws, lines: [lineOf(ws)] }; phrases.push(cur); continue;
+          }
         }
         cur = { words: [w], lines: [{ words: [w], width: w.width }] }; phrases.push(cur);
       }
@@ -402,8 +465,9 @@
     const pitchPx = P.lift * S * 0.07;
     const placeLine = (L, base, ref) => {
       let x = align === "left" ? box.x0 : (box.x0 + box.x1 - L.width) / 2;
-      L.words.forEach((w) => {
-        w.x = x; w.base = base; x += w.width + space;
+      L.words.forEach((w, k) => {
+        if (k) x += gapOf(w);
+        w.x = x; w.base = base; x += w.width;
         // pitch per letter: fill unvoiced letters from neighbours, smooth, then lift = word level + damped contour
         const pv = w.chars.map((c) => c.pit), n = pv.length, known = pv.map((v, k) => (v == null ? -1 : k)).filter((k) => k >= 0);
         if (ref == null || !known.length) { w.chars.forEach((c) => (c.dy = 0)); }
@@ -467,7 +531,7 @@
         c.s = s; c.e = s + clamp(1.8 + c.def.split(/\s+/).length * 0.33, 4, 8); free = c.e; cards.push(c);
       }
     }
-    const scene = { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards };
+    const scene = { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards, cuts };
     // Via Voce: the stage builds its own caption scenes (one per caption plate) around this one
     if (+P.stage && root.VV && !P.region) scene.vv = root.VV.build(scene, data, P, measure);
     // the stretches' own scenes, and the order the runs play in (each run: its first word's time and its look, -1 = base)
@@ -1005,7 +1069,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, cutAt, cutLength, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

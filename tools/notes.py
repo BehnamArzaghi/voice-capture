@@ -380,7 +380,10 @@ def cmd_render(a):
     E = json.load(open(a.edits))
     req = E.get("render") or {}
     params = req.get("params") or E.get("params") or {}
-    json.dump(params, open(f"{d}/params.json", "w"))
+    # corrections made in the studio go into the video as the studio shows them, whether or not `apply` has re-timed them yet
+    cap_rev = json.load(open(f"{d}/captions.json")).get("rev", 1)
+    fixes = (E.get("fixes") or {}) if (E.get("base") or 1) >= cap_rev else {}
+    json.dump(dict(params, fixes=fixes) if fixes else params, open(f"{d}/params.json", "w"))
     if os.path.exists(f"{d}/data.json"):  # the work copy follows the captions' Via Voce draft
         cap0, D = json.load(open(f"{d}/captions.json")), json.load(open(f"{d}/data.json"))
         if cap0["data"].get("deck") != D.get("deck"):

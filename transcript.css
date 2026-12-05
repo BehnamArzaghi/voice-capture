@@ -113,7 +113,7 @@ html.touch #tx .sl .slx{display:block}
 #tx .xstage{order:1;position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
 #tx #txlogw{position:relative;flex:1;min-height:0}
 #tx #txlog{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:24px clamp(14px,4vw,48px) 60px;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 22px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to bottom,transparent 0,#000 22px,#000 calc(100% - 40px),transparent);scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
-#tx .logi{position:relative;max-width:var(--mw,64ch);margin:0 auto}
+#tx .logi{position:relative;max-width:var(--mw,64ch);margin:0 auto;padding-bottom:min(36vh,300px)} /* room to follow the last lines up to the reading line */
 #tx #txc ::selection{background:transparent}
 #tx #txsv{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity var(--duration-word) var(--i-ease)}
 #tx #txsv.xon{opacity:1}
@@ -131,7 +131,7 @@ html.touch #tx .sl .slx{display:block}
 #tx .gap::after{content:"";flex:1;border-top:var(--stroke-hair) dashed var(--line)}
 #tx .blk{position:relative;margin:0 0 .85em;font:var(--lfs,17px)/1.72 var(--font-body-role);overflow-wrap:break-word}
 #tx .blk .bt{position:absolute;right:100%;top:.5em;margin-right:14px;font:10.5px/1 var(--font-label-role);color:var(--muted);opacity:0;transition:opacity var(--duration-word) var(--i-ease-move);white-space:nowrap;font-variant-numeric:tabular-nums;cursor:pointer}
-#tx .blk:hover .bt,#tx .blk.playing .bt{opacity:1}
+#tx .blk.playing .bt{opacity:1}
 #tx .blk.playing .bt{color:var(--accent-text)}
 #tx .blk.playing::before{content:"";position:absolute;left:-14px;top:.45em;bottom:.45em;width:2px;background:var(--accent)}
 #tx .xw{border-radius:2px;cursor:default;-webkit-tap-highlight-color:transparent;transition:background-color var(--duration-tap) var(--i-ease-move),box-shadow var(--duration-tap) var(--i-ease-move)}
@@ -513,3 +513,52 @@ html:not(.touch) #tx .tw:hover .h{display:block}
 @media (pointer:coarse){ #tx .xswap,#tx #txrender,#tx #txplay{height:36px} #tx .ib.xi{height:36px;min-width:36px} #tx .tw .h{width:20px} #tx .tw .h.a{left:-10px} #tx .tw .h.b{right:-10px} #tx .xsnap button{width:34px;height:30px} #tx .opts button{height:32px;padding:0 9px} #tx .ib{height:36px;min-width:40px} #tx .acts.icons .ib{flex-direction:column;gap:3px;height:auto;min-height:44px;min-width:54px;padding:6px 6px 5px} #tx .acts.icons .ib .ibl{display:block;font:500 10.5px/1 var(--font-label-role);white-space:nowrap} #tx .xchip{height:32px} #txtime .tmw .h{width:24px} #txtime .tmw .h.a{left:-12px} #txtime .tmw .h.b{right:-12px} #tx .edge{width:20px} #tx .edge.a{left:-4px} #tx .edge.b{right:-4px} }
 html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!important;cursor:ew-resize!important}
 @media (prefers-reduced-motion:reduce){#tx *,#txtime *{animation:none!important;transition:none!important}}
+
+/* ---------- the transcript's row: lines or paragraph, punctuation, smoothed pauses (over the transcript, never scrolled away) */
+#tx #txtv{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;padding:7px 12px 5px;background:var(--ground);font:500 11.5px/1 var(--font-label-role)}
+#tx #txtv:empty{display:none}
+#tx #txtv:not(:empty) ~ #txlog{top:38px}
+#tx #txtv .xtg{appearance:none;height:26px;padding:0 9px 0 22px;border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius);background:var(--surface);color:var(--muted);font:inherit;cursor:pointer;position:relative}
+#tx #txtv .xtg::before{content:"";position:absolute;left:8px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;box-shadow:inset 0 0 0 var(--stroke-rule) var(--neutral)}
+#tx #txtv .xtg[aria-pressed="true"]{color:var(--ink);background:var(--tint)}
+#tx #txtv .xtg[aria-pressed="true"]::before{background:var(--accent);box-shadow:none}
+#tx #txtv .lnk{font-size:11.5px}
+#tx #txtv .lnk[disabled]{color:var(--muted);text-decoration:none;cursor:default}
+[data-idiom="game"] #tx #txtv .xtg{border-radius:0}
+[data-idiom="game"] #tx #txtv .xtg::before{border-radius:0}
+/* lines: one caption phrase per line, closer together than passages */
+#tx[data-flow="lines"] .blk{margin:0 0 .3em}
+#tx[data-flow="lines"] .gap{margin:10px 0 12px}
+#tx[data-flow="para"] .blk{margin:0 0 1.05em}
+/* the joins between words: a phrase's end in a paragraph, a joined pair with no space */
+#tx .sp.pb{position:relative;padding:0 .14em}
+#tx .sp.pb::after{content:"";position:absolute;left:50%;top:.32em;bottom:.22em;width:var(--stroke-hair);background:var(--neutral);opacity:.75}
+#tx .sp.gl{display:inline}
+/* punctuation: added (ink) and suggested (faint, a tap adds it) */
+#tx .pa{font-weight:inherit;color:var(--ink);cursor:text}
+#tx .pg{font-style:normal;color:var(--accent-text);opacity:.42;cursor:pointer;padding:0 .08em;border-radius:2px;transition:opacity var(--duration-tap) var(--i-ease-move),background-color var(--duration-tap) var(--i-ease-move)}
+#tx .pg:hover{opacity:1;background:var(--accsoft)}
+/* the cursor between words, and its row */
+#tx .xcaret{position:absolute;width:2px;background:var(--accent);border-radius:1px;pointer-events:none;z-index:5}
+#tx .xcaret.blink{animation:txblink 1.06s steps(1) infinite}
+@keyframes txblink{55%{opacity:0}}
+@media (prefers-reduced-motion:reduce){#tx .xcaret.blink{animation:none}}
+#tx .xjr{position:absolute;z-index:9;display:flex;align-items:center;gap:1px;padding:2px;background:var(--surface);color:var(--ink2);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) var(--neutral);font:500 11.5px/1 var(--font-label-role);white-space:nowrap;animation:txin var(--duration-tap) var(--i-ease) both}
+#tx .xjr[hidden]{display:none}
+#tx .xjr button{appearance:none;border:0;background:none;color:inherit;font:inherit;height:24px;min-width:24px;padding:0 6px;border-radius:calc(var(--radius) * .6);cursor:pointer}
+#tx .xjr button:hover{background:var(--tint);color:var(--ink)}
+#tx .xjr button[aria-pressed="true"]{color:var(--accent-text);background:var(--accsoft)}
+#tx .xjr button[disabled]{opacity:.38;cursor:default;background:none}
+#tx .xjr .sep{width:var(--stroke-hair);align-self:stretch;margin:3px 2px;background:var(--neutral)}
+[data-idiom="game"] #tx .xjr{border-radius:0;clip-path:var(--pix);box-shadow:none;border:var(--stroke-rule) solid var(--ink)}
+/* play from the line under the pointer */
+#tx .xgut{position:absolute;transform:translateY(-50%);display:flex;align-items:center;gap:5px;appearance:none;border:0;background:var(--ground);color:var(--muted);font:500 10.5px/1 var(--font-label-role);font-variant-numeric:tabular-nums;padding:4px 6px;border-radius:var(--radius);cursor:pointer;z-index:4;white-space:nowrap}
+#tx .xgut b{font-size:8px;color:var(--accent-text)}
+#tx .xgut:hover{color:var(--ink);background:var(--tint)}
+#tx .xgut[hidden]{display:none}
+@media (max-width:640px){ #tx .xgut{display:none} #tx #txtv{gap:5px 6px;padding:6px 8px 4px} }
+@media (pointer:coarse){ #tx .xjr button{height:34px;min-width:34px;padding:0 8px;font-size:13px} #tx #txtv .xtg{height:32px} }
+/* a narrow screen: the joins on one row, the marks and play on the next, so the row never runs off the screen */
+@media (max-width:640px){ #tx .xjr{flex-wrap:wrap;width:max-content;max-width:min(100%,264px);row-gap:2px} #tx .xjr .sep:first-of-type{flex-basis:100%;height:0;min-height:0;margin:0;align-self:auto;background:none} #tx .xjr .sep:last-of-type{display:none} }
+/* smoothed pauses on the timeline: faint, under the cuts */
+#tx .cutb.auto{pointer-events:none;z-index:2;background:color-mix(in srgb,var(--neutral) 22%,transparent);box-shadow:none}

@@ -15,7 +15,7 @@
       <span class="read" id="tllen"></span>
       <span class="tlfloat" id="tlfloat" role="group" aria-label="The marked stretch" hidden></span>
       <span class="sp"></span>
-      <button class="tile" type="button" id="tlpf" aria-pressed="false" data-tip="pauses\n\nFinds the long pauses and cuts them down, in one step.">pauses</button>
+      <button class="tile" type="button" id="tlsq" aria-pressed="false" data-tip="smooth pauses\n\nEvery pause over a second is shortened in proportion: 3 s plays as 1.1 s, 6 s as 1.2 s, 20 s as 1.7 s. A tap again plays them as recorded.">smooth</button><button class="tile" type="button" id="tlpf" aria-pressed="false" data-tip="pauses\n\nFinds the long pauses and cuts them down, in one step.">pauses</button>
       <span class="grp" id="tlsl"></span>
     </div>
     <div class="tlpf" id="tlpfrow" hidden></div>
@@ -76,8 +76,9 @@
     const fitP = w / dur; if (TL.fit || !TL.pps) TL.pps = fitP; TL.pps = clamp(TL.pps, fitP, MAXPPS); TL.fit = TL.pps <= fitP * 1.0005;
     const pps = TL.pps; tlin.style.width = Math.ceil(dur * pps) + "px";
     $("#tlz").textContent = TL.fit ? "all" : fmtS(w / pps); host.querySelector('[data-z="fit"]').hidden = TL.fit; host.querySelector('[data-z="out"]').disabled = TL.fit;
-    const cl = VC.cutLength(P.cuts || []);
-    $("#tllen").innerHTML = cl > 0.05 ? `recording <b>${fmt(dur)}</b> → video <b>${fmt(dur - cl)}</b> · ${plural((P.cuts || []).length, "cut")}` : `<b>${fmt(dur)}</b> · nothing cut`;
+    const AC = X.CUTS(), cl = VC.cutLength(AC), nOwn = (P.cuts || []).length, sq = +P.squeeze ? AC.length - nOwn : 0;
+    $("#tllen").innerHTML = cl > 0.05 ? `recording <b>${fmt(dur)}</b> → video <b>${fmt(dur - cl)}</b> · ${[nOwn ? plural(nOwn, "cut") : "", sq > 0 ? plural(sq, "pause") + " smoothed" : ""].filter(Boolean).join(" · ")}` : `<b>${fmt(dur)}</b> · nothing cut`;
+    $("#tlsq").setAttribute("aria-pressed", String(!!+P.squeeze));
     // slides' tiles
     const S = window.__stage, draft = (data.deck || []).length, own = Array.isArray(P.deck);
     const sl = $("#tlsl"); sl.replaceChildren();
@@ -106,7 +107,10 @@
         h("b", {}, ln), h("span", {}, s.title || s.kicker || (s.media && s.media.name) || ""), h("span", { class: "edge a" }), h("span", { class: "edge b" }));
     }));
     // cuts
-    $("#tlcuts").replaceChildren(...(P.cuts || []).map((c, k) => { const wd = Math.max(4, (c[1] - c[0]) * pps);
+    // smoothed pauses: drawn faint, under the cuts; they follow the words, so they have no edges to drag
+    const mine = P.cuts || [], auto = +P.squeeze ? AC.filter((c) => !mine.some((o) => o[0] < c[1] && o[1] > c[0])) : [];
+    $("#tlcuts").replaceChildren(...auto.map((c) => h("div", { class: "cutb auto", style: `left:${c[0] * pps}px;width:${Math.max(2, (c[1] - c[0]) * pps)}px`, "aria-hidden": "true" })),
+      ...mine.map((c, k) => { const wd = Math.max(4, (c[1] - c[0]) * pps);
       return h("div", { class: "cutb" + (TL.cutK === k ? " on" : "") + (wd < 44 ? " narrow" : ""), "data-k": k, style: `left:${c[0] * pps}px;width:${wd}px`, "data-tip": `cut · ${(c[1] - c[0]).toFixed(1)} s\n\nLeft out of the video, sound and all. Tap it to keep it or hear the join; drag an edge to trim.` },
         wd > 46 ? h("span", { class: "ck" }, `${(c[1] - c[0]).toFixed(1)} s`) : null, h("span", { class: "edge a" }), h("span", { class: "edge b" })); }));
     drawSel(); paint(); words(true); tick(true);
@@ -126,9 +130,9 @@
     g.globalAlpha = 1; g.fillStyle = I.ink2; g.font = `500 10px ${lab}`; g.textBaseline = "top";
     for (let t = Math.floor(t0 / st) * st; t <= t1; t += st) { const s = st < 1 ? tc(t).replace(/0$/, "") : fmt(t); g.fillText(s, Math.round(x(t)) + 3, 1); }
     // the voice
-    const cols = Math.floor(w / 3), vals = wave(t0, t1, cols), cy = 36, amp = 19, now = au.currentTime || 0;
+    const cols = Math.floor(w / 3), vals = wave(t0, t1, cols), cy = 36, amp = 19, now = au.currentTime || 0, AC = X.CUTS();
     for (let c = 0; c < cols; c++) {
-      const tm = t0 + ((t1 - t0) * (c + 0.5)) / cols, hh = Math.max(1, vals[c] * amp * 2), cut = P.cuts && P.cuts.length && VC.cutAt(P.cuts, tm);
+      const tm = t0 + ((t1 - t0) * (c + 0.5)) / cols, hh = Math.max(1, vals[c] * amp * 2), cut = AC.length && VC.cutAt(AC, tm);
       g.fillStyle = cut ? I.neutral : tm <= now ? I.ink : I.ink2; g.globalAlpha = cut ? 0.35 : tm <= now ? 0.85 : 0.55;
       g.fillRect(c * 3, Math.round(cy - hh / 2), 2, Math.round(hh));
     }
@@ -365,6 +369,7 @@
     x.onclick = () => { TL.found = null; pfRow(); paint(); };
     row.replaceChildren(m1, m2, read, go, x); row.hidden = false; upd(); if (window.UI && n >= 0) UI.arrive(row, "above");
   }
+  $("#tlsq").onclick = () => X.squeezeSet(!+P.squeeze);
   $("#tlpf").onclick = () => { TL.found = TL.found ? null : []; pfRow(); paint(); };
 
   // ---------- kept in step with the studio

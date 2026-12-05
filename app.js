@@ -86,10 +86,10 @@
      marks, emphasis, themes, glossary requests, slides. Five cells: none, a touch, some, a lot, heavily, reworked. */
   function editScore(em) {
     if (!em || !Object.keys(em).length) return { n: 0, lv: 0, parts: [] };
-    const parts = [[em.fixes, "correction"], [em.times, "word moved", "words moved"], [em.cuts, "cut"], [em.spans, "stretch", "stretches"], [em.marks, "mark"], [em.emph, "emphasis", "emphases"], [em.th, "theme change"], [em.glossary, "glossary request"], [em.deck, "slide"]].filter((x) => +x[0] > 0);
-    const n = (+em.fixes || 0) + (+em.times || 0) + 2 * (+em.cuts || 0) + 3 * (+em.spans || 0) + (+em.marks || 0) + (+em.emph || 0) + (+em.th || 0) + (+em.glossary || 0) + 2 * (+em.deck || 0);
+    const parts = [[em.fixes, "correction"], [em.times, "word moved", "words moved"], [em.cuts, "cut"], [em.squeeze, "~long pauses smoothed"], [em.spans, "stretch", "stretches"], [em.joins, "join"], [em.punct, "punctuation mark"], [em.marks, "mark"], [em.emph, "emphasis", "emphases"], [em.th, "theme change"], [em.glossary, "glossary request"], [em.deck, "slide"]].filter((x) => +x[0] > 0);
+    const n = (+em.fixes || 0) + (+em.times || 0) + 2 * (+em.cuts || 0) + 4 * (+em.squeeze || 0) + 3 * (+em.spans || 0) + (+em.joins || 0) + (+em.punct || 0) + (+em.marks || 0) + (+em.emph || 0) + (+em.th || 0) + (+em.glossary || 0) + 2 * (+em.deck || 0);
     const lv = n <= 0 ? 0 : n < 5 ? 1 : n < 15 ? 2 : n < 40 ? 3 : n < 100 ? 4 : 5;
-    return { n, lv, parts: parts.map(([v, a, b]) => `${v} ${+v === 1 ? a : b || a + "s"}`), cutSec: em.cutSec };
+    return { n, lv, parts: parts.map(([v, a, b]) => (a[0] === "~" ? a.slice(1) : `${v} ${+v === 1 ? a : b || a + "s"}`)), cutSec: em.cutSec };
   }
   const edMeter = (ed) => `<span class="edm" data-tip="${esc(ed.lv ? `edited\n\n${ed.parts.join(", ")}${ed.cutSec ? ` · ${ed.cutSec} s cut` : ""}.` : "not edited\n\nNothing changed in the studio yet.")}" aria-label="${ed.lv ? "edited: " + esc(ed.parts.join(", ")) : "not edited"}">${[1, 2, 3, 4, 5].map((k) => `<i${k <= ed.lv ? ' class="on"' : ""}></i>`).join("")}</span>`;
   const baseMime = (m) => (m || "audio/mp4").split(";")[0];
@@ -233,12 +233,12 @@
   class AuthError extends Error {}
   const Auth = {
     token() { const t = S.get("token", null); return t && t.exp > Date.now() + 90000 ? t.value : null; },
-    signIn(silent) {
+    signIn(silent, back) {
       const cid = conf().clientId;
       if (!cid) { openSettings(); notice("Paste your Google client ID in Settings first."); return; }
       if (cur) return; // never leave the page while recording
       const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      S.set("oauth", { state, silent: !!silent, at: Date.now() });
+      S.set("oauth", { state, silent: !!silent, at: Date.now(), back: back || "" });
       // quiet renewals ask only for what was already granted, so a declined extra permission never blocks uploads
       const scope = silent ? (S.get("scopes", "") || "https://www.googleapis.com/auth/drive.file") : SCOPE;
       const p = new URLSearchParams({ client_id: cid, redirect_uri: APP_URL, response_type: "token", scope, include_granted_scopes: "true", state });
@@ -253,11 +253,12 @@
       history.replaceState(null, "", APP_URL + location.search);
       const saved = S.get("oauth", null); S.del("oauth");
       if (!saved || saved.state !== h.get("state")) return { error: "state_mismatch" };
-      if (h.get("error")) return { error: h.get("error"), silent: saved.silent };
-      if (!(h.get("scope") || SCOPE).includes("drive.file")) return { error: "scope_denied" };
+      const back = saved.back || "";
+      if (h.get("error")) return { error: h.get("error"), silent: saved.silent, back };
+      if (!(h.get("scope") || SCOPE).includes("drive.file")) return { error: "scope_denied", back };
       S.set("token", { value: h.get("access_token"), exp: Date.now() + (+h.get("expires_in") || 3600) * 1000 });
       S.set("scopes", h.get("scope") || SCOPE);
-      return { ok: true };
+      return { ok: true, back };
     },
     signOut() {
       const t = S.get("token", null);
@@ -884,7 +885,7 @@
       const rows = audio.map((f) => {
         const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};
         const ed = c ? editScore(em) : null, ths = (Array.isArray(cm.themes) && cm.themes.length ? cm.themes : Array.isArray(em.themes) ? em.themes : []).filter((x) => x && x[0]);
-        const asked = em.renderAt && em.renderAt > (cm.videoAt || 0), pending = em.fixes && (em.base || 1) >= (cm.rev || 1);
+        const asked = em.renderAt && em.renderAt > (cm.videoAt || 0);
         const tb = this.tooBig(f, caps);
         const st = tb ? badge("b-err", "too large", "Too large for Claude\n\nOver 10 MB; prepare it in pieces first.")
           : !c ? badge("b-wait", "waiting", "Waiting for Claude\n\nNot transcribed yet.")
@@ -893,7 +894,7 @@
           : badge("b-ready", "ready", "Ready to tune\n\nCaptions are ready; open the studio.");
         const dur = (f.appProperties && +f.appProperties.durationSec) || cm.duration || 0;
         const own = (this.names[f.id] || {}).title, name = own || cm.title || f.name.replace(/\.[^.]+$/, "");
-        const notes = [tb ? `${Math.round(+f.size / 1e6)} MB` : "", pending ? `${em.fixes} correction${em.fixes > 1 ? "s" : ""} for Claude` : ""].filter(Boolean).join(" · ");
+        const notes = tb ? `${Math.round(+f.size / 1e6)} MB` : "";
         const t = Date.parse(f.createdTime);
         const sortBy = this.sortBy(), when = sortBy === "date" ? clock(t) : shortDay(t);
         const thTags = ths.slice(0, 3).map(([n, col]) => `<span class="thtag" style="--c:${notionCol(col)}"><i></i>${esc(n)}</span>`).join("") + (ths.length > 3 ? `<span class="thmore">+${ths.length - 3}</span>` : "");
@@ -929,6 +930,16 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
     const back = Auth.fromRedirect();
+    // the studio renews Google's one-hour sign-in through this page (?renew=<studio address>) and is sent straight back to it,
+    // whether the renewal worked or not (the studio then offers to sign in again)
+    const safeBack = (u) => (/^studio\.html(\?[^#]*)?$/.test(u || "") ? u : "");
+    if (back && safeBack(back.back)) { if (back.ok) S.del("silentAt"); location.replace(safeBack(back.back)); return; }
+    const renew = safeBack(new URLSearchParams(location.search).get("renew"));
+    if (renew && !back) {
+      const ask = new URLSearchParams(location.search).has("ask");
+      if (conf().clientId && (ask || S.get("email", ""))) { Auth.signIn(!ask, renew); return; }
+      location.replace(renew); return;
+    }
     if (back && back.ok) { await fetchEmail(); S.del("silentAt"); }
     else if (back && back.error && !back.silent) notice(back.error === "access_denied" ? "Google access wasn't granted." : back.error === "admin_policy_enforced" ? "This Google account's administrator doesn't allow that permission for this app." : "Google sign-in didn't finish (" + back.error + ").");
     showTab(location.hash === "#library" ? "library" : back ? S.get("tab", "record") : "record");

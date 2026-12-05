@@ -74,7 +74,7 @@
     const sel = M.i >= 0 ? T(M.i) : null;
     if (sel) { g.fillStyle = I.acc; g.globalAlpha = 0.1; g.fillRect(xOf(sel[0]), 78, (sel[1] - sel[0]) * pp, hh - 78); g.globalAlpha = 0.9; g.fillRect(Math.round(xOf(sel[0])), 74, 1, hh - 74); g.fillRect(Math.round(xOf(sel[1])), 74, 1, hh - 74); }
     for (let c = 0; c < cols; c++) {
-      const tm = M.v0 + ((M.v1 - M.v0) * (c + 0.5)) / cols, v = Math.max(1, vals[c] * amp * 2), inSel = sel && tm >= sel[0] && tm <= sel[1], cut = P.cuts && P.cuts.length && VC.cutAt(P.cuts, tm);
+      const tm = M.v0 + ((M.v1 - M.v0) * (c + 0.5)) / cols, v = Math.max(1, vals[c] * amp * 2), inSel = sel && tm >= sel[0] && tm <= sel[1], cut = X.CUTS().length && VC.cutAt(X.CUTS(), tm);
       g.fillStyle = cut ? I.neutral : inSel ? I.ink : tm <= now ? I.ink : I.ink2; g.globalAlpha = cut ? 0.3 : inSel ? 0.95 : tm <= now ? 0.75 : 0.5;
       g.fillRect(c * 3, Math.round(cy - v / 2), 2, Math.round(v));
     }

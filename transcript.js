@@ -22,7 +22,7 @@
   const tc = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return `${m}:${x.toFixed(2).padStart(5, "0")}`; };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches, touch = matchMedia("(hover:none)").matches;
   if (touch) document.documentElement.classList.add("touch");
-  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, jump: true, pic: true, tags: null, tools: null, arrive: true };
+  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, jump: true, pic: true, tags: null, tools: null, arrive: true, flow: "lines", punct: false };
   const prefs = Object.assign({}, PF0, (() => { try { return JSON.parse(localStorage.getItem("vc-tx") || "{}"); } catch (e) { return {}; } })());
   const savePrefs = () => { try { localStorage.setItem("vc-tx", JSON.stringify(prefs)); } catch (e) {} };
 
@@ -63,7 +63,7 @@
     </aside>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txtl" aria-label="Timeline"></div><div id="txtinfo"></div></div>
-      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div></div>
+      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><i class="xcaret" id="txcaret" hidden aria-hidden="true"></i><div class="xjr" id="txjr" role="toolbar" aria-label="Between the words" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
         <button class="ib xi" id="txback5" type="button" aria-label="back 5 seconds" data-tip="back 5 s · ←">${ICON.back5}</button><button class="tile acc" id="txplay" type="button">play</button><button class="ib xi" id="txfwd5" type="button" aria-label="on 5 seconds" data-tip="on 5 s · →">${ICON.fwd5}</button>
         <span class="pbt" id="txpbt"></span>
@@ -79,7 +79,7 @@
       <details><summary>keys</summary><div class="keys">
         <b>← →</b><span>the word before, after</span><b>shift ← →</b><span>widen the held words</span><b>enter</b><span>correct the word</span>
         <b>tab</b><span>while correcting: keep it, on to the next</span><b>delete</b><span>strike: out of the captions, or back</span>
-        <b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>l</b><span>a look for the held words</span><b>t</b><span>the held word's timing</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span>
+        <b>click between words</b><span>a cursor: backspace joins, enter starts a new line, , . ? … — - add a mark</span><b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>l</b><span>a look for the held words</span><b>t</b><span>the held word's timing</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span>
         <b>hold a word</b><span>its sound: drag to move it</span><b>double-click</b><span>timing, kept open</span><b>⌘ wheel</b><span>zoom the timeline</span></div></details>
     </aside>
   </div>
@@ -136,18 +136,52 @@
 
   // ---------- blocks: the transcript broken where the speaker pauses or a sentence ends on a breath
   let BLK = [], BLKOF = new Int32Array(0);
+  /* lines: one caption phrase per line, exactly as the captions break them (the scene the studio drew); paragraph: running prose,
+     a new paragraph after a long pause. Before the first scene, passages broken at pauses. */
   function makeBlocks() {
     BLK = []; BLKOF = new Int32Array(N()).fill(-1); let cur = null, prevE = null, prevT = "";
+    const para = prefs.flow === "para", st = phraseStarts();
     for (let i = 0; i < N(); i++) {
       if (!exists(i)) continue;
       const w = base.words[i], t = WT(i), gap = prevE == null ? 0 : t[0] - prevE, endP = /[.?!…]["”’)]*$/.test(prevT);
-      if (!cur || gap > 1.2 || (endP && gap > 0.35) || (cur.ids.length >= 70 && endP) || cur.ids.length >= 120) { cur = { k: BLK.length, s: t[0], ids: [], before: prevE == null ? 0 : gap }; BLK.push(cur); }
+      const n = cur ? cur.ids.length : 0;
+      const brk = !cur || (para ? gap >= 3 || (gap >= 1.5 && n >= 40) || (n >= 150 && gap >= 0.5) || n >= 260
+        : st ? st.has(i) && n > 0 : gap > 1.2 || (endP && gap > 0.35) || (n >= 70 && endP) || n >= 120);
+      if (brk) { cur = { k: BLK.length, s: t[0], ids: [], before: prevE == null ? 0 : gap }; BLK.push(cur); }
       cur.ids.push(i); BLKOF[i] = cur.k; prevE = t[1]; prevT = w.w.trim();
     }
     BLK.forEach((B) => (B.e = WT(B.ids[B.ids.length - 1])[1]));
   }
+  /* where the captions start a phrase (a new screen): the first word of each phrase of the default look and of each stretch */
+  let PST = null, PSTsc = null;
+  function phraseStarts() {
+    if (typeof scene === "undefined" || !scene) return null; if (PSTsc === scene) return PST;
+    const st = new Set(), add = (sc) => { if (!sc) return;
+      if (sc.placement === "page") (sc.lines || []).forEach((L, k) => { if ((!k || L.para) && L.words[0]) st.add(L.words[0].i); });
+      else (sc.phrases || []).forEach((ph) => { if (ph.words[0]) st.add(ph.words[0].i); });
+      (sc.spans || []).forEach((x) => add(x.scene)); };
+    add(scene); PST = st; PSTsc = scene; return st;
+  }
+  // ---------- the joins between words (P.breaks: 1 new line, 0 same line, -1 joined with no space) and added punctuation (P.punctAdd)
+  const HY_END = /\p{L}[-‐‑]$/u, HY_START = /^[-‐‑]\p{L}/u;
+  /* a word the captions show: not struck, not a hidden filler, not cut */
+  function capWord(q) { if (!exists(q)) return false; const d = data.words[q]; if (!d || !String(d.w || "").trim()) return false; if (d.fl && P.fillers !== "show") return false; const t = WT(q); return !VC.cutAt(CUTS(), (t[0] + t[1]) / 2); }
+  function prevCap(i) { let q = i - 1; while (q >= 0 && !capWord(q)) q--; return q; }
+  function nextCap(i) { let q = i + 1; while (q < N() && !capWord(q)) q++; return q < N() ? q : -1; }
+  const markAfter = (q) => { const m = (P.punctAdd || {})[q]; return m == null ? null : m; };
+  function glued(i) {
+    const b = (P.breaks || {})[i]; if (b === -1) return true; if (b != null) return false;
+    const p = prevCap(i); if (p < 0) return false;
+    return HY_END.test(info(p).text + (markAfter(p) || "")) || HY_START.test(info(i).text);
+  }
+  /* the join before word j: "line" (a new phrase starts at j), "space" or "glue" (no space) */
+  function jState(j) { if (glued(j)) return "glue"; const st = phraseStarts(); return st && st.has(j) ? "line" : "space"; }
 
   const keyN = (s) => String(s || "").toLowerCase().replace(/[-_\s]+/g, " ").trim();
+  /* everything left out of the video: the studio's own cuts and, when "smooth pauses" is on, the shortened pauses (engine.js cutsOf) */
+  let CU = { P: null, v: [] };
+  const CUTS = () => { if (CU.P !== P) CU = { P, v: VC.cutsOf(P, data) }; return CU.v; };
+  function squeezeSet(on) { look({ squeeze: on ? 1 : 0 }, on ? "long pauses smoothed" : "pauses as recorded"); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); }); }
   /* seconds of a..b that are cut out of the video */
   const cutLen = (a, b) => (P.cuts || []).reduce((n, c) => n + Math.max(0, Math.min(b, c[1]) - Math.max(a, c[0])), 0);
   const meter = (el, o) => (window.Arzaghi ? Arzaghi.meter(el, o) : null);
@@ -174,7 +208,7 @@
   const curSet = () => null;
 
   // ---------- the log
-  function wordHTML(I, set, k) {
+  function wordHTML(I, set, k, cap) {
     let cls = "xw"; const th = thName(I.i), hid = th && thHidden(th);
     if (I.rm) cls += " st"; else if (I.fx) cls += " cr";
     if (I.fl) cls += " xfl"; if (I.un) cls += " un";
@@ -188,11 +222,14 @@
     if (sk >= 0) cls += " insp";
     const vars = [th && !hid ? `--c:${colOf(th)}` : "", th && !hid || TX.arrive.has(I.i) ? `--i:${k}` : "", sw ? `--sw:${sw}` : ""].filter(Boolean).join(";");
     const st = (th && !hid ? ` data-th="1"` : "") + (vars ? ` style="${vars}"` : "");
-    return `<span class="${cls}" data-i="${I.i}"${st}>${esc(I.text || I.orig)}</span>`;
+    const t = I.text || I.orig;
+    return `<span class="${cls}" data-i="${I.i}"${st}>${esc(cap ? t.replace(/^(\P{L}*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase()) : t)}</span>`;
   }
   function blockHTML(B, set) {
     const out = [], vis = (i) => (!set || set.has(i)) && !(prefs.fillers === "hide" && info(i).fl), ids = B.ids, mark = prefs.mark;
     let prev = null, n = 0;
+    const capAfter = (i) => { const q = prevCap(i); return q >= 0 && /[.?!]$/.test(PA[q] || ""); };  // a capital after an added sentence end, across lines too
+    const para = prefs.flow === "para", st = para ? phraseStarts() : null, PA = P.punctAdd || {};
     for (let j = 0; j < ids.length; j++) {
       const i = ids[j];
       if (!vis(i)) {
@@ -203,17 +240,22 @@
       const I = info(i), th = thName(i), hid = !th || thHidden(th);
       const pth = prev != null ? thName(prev) : null, nx = ids.slice(j + 1).find(vis), nth = nx != null ? thName(nx) : null;
       const sk = SPI[i], psk = prev != null ? SPI[prev] : -1, inS = sk >= 0 && psk === sk;
-      if (prev != null) { const sameTh = !hid && pth === th; out.push(`<span class="sp${inS ? " insp" : ""}"${sameTh && mark !== "bookend" ? ` data-th="1"` : ""} style="${sameTh && mark !== "bookend" ? `--c:${colOf(th)};` : ""}${inS ? `--sw:${lookPal(SPANS()[sk].look).pal.bg}` : ""}"> </span>`); }
+      if (prev != null) { const sameTh = !hid && pth === th, gl = glued(i), pb = st && st.has(i);
+        out.push(`<span class="sp${inS ? " insp" : ""}${gl ? " gl" : ""}${pb ? " pb" : ""}" data-j="${i}"${sameTh && mark !== "bookend" ? ` data-th="1"` : ""} style="${sameTh && mark !== "bookend" ? `--c:${colOf(th)};` : ""}${inS ? `--sw:${lookPal(SPANS()[sk].look).pal.bg}` : ""}">${gl ? "" : " "}</span>`); }
       if (sk >= 0 && psk !== sk) { let q = i - 1; while (q >= 0 && !exists(q)) q--; if (q < 0 || SPI[q] !== sk) out.push(spanChip(SPANS()[sk], sk)); }
       let pre = "", post = "";
       if (!hid && mark === "bookend") { if (pth !== th) pre = `<i class="bk xs" style="--c:${colOf(th)}"></i>`; if (nth !== th) post = `<i class="bk xe" style="--c:${colOf(th)}"></i>`; }
-      out.push(pre + wordHTML(I, set, n) + post); prev = i; n++;
+      // punctuation: an added mark in ink, or a suggestion (faint) while suggestions are on
+      const pa = PA[i], sg = !pa && pa !== "" && SUG && SUG[i];
+      const pm = pa ? `<b class="pa" data-pa="${i}">${esc(pa)}</b>` : sg ? `<i class="pg" data-pg="${i}" title="suggested: a tap adds it">${esc(sg)}</i>` : "";
+      out.push(pre + wordHTML(I, set, n, !I.rm && capAfter(i)) + pm + post); prev = i; n++;
     }
-    return `<div class="blk" data-b="${B.k}"><span class="bt" data-t="${B.s}">${fmt(B.s)}</span>${out.join("")}</div>`;
+    return `<div class="blk" data-b="${B.k}"><span class="bt" data-t="${B.s}" data-at="${B.ids[0]}" role="button" title="play from here">${fmt(B.s)}</span>${out.join("")}</div>`;
   }
   function renderLog() {
     if (!TX.open || !data) return;
-    const box = $("#txc"), set = curSet(), parts = []; spanIndex();
+    const box = $("#txc"), set = curSet(), parts = []; spanIndex(); SUG = prefs.punct ? suggest() : null; tvUI();
+    tx.dataset.flow = prefs.flow === "para" ? "para" : "lines";
     $("#txlogi").dataset.hl = prefs.hl; box.className = "mk-" + prefs.mark;
     tx.style.setProperty("--lfs", prefs.lfs + "px"); $("#txlogi").style.setProperty("--mw", prefs.mw + "ch");
     parts.push(`<div class="day">${esc((CAP && CAP.title) || "Untitled")}<small>· ${fmt(data.duration || 0)}</small></div>`);
@@ -223,22 +265,34 @@
       const vis = set ? B.ids.filter((i) => set.has(i)) : B.ids;
       if (!vis.length) { B.ids.forEach((i) => om.push(info(i).text)); omB++; continue; }
       flushOm();
-      if (!set && B.before >= 4) { const a = B.s - B.before, cl = cutLen(a, B.s);
-        parts.push(`<div class="gap">pause · ${Math.round(B.before)} s${cl > 0.3 ? ` · ${cl.toFixed(1)} s cut` : ""}<button class="lnk gapx" type="button" data-a="${a}" data-b="${B.s}">${cl > 0.3 ? "keep it" : "cut to 0.4 s"}</button></div>`); }
+      if (!set && B.before >= 4) { const a = B.s - B.before, cl = cutLen(a, B.s), sq = cl <= 0.3 && +P.squeeze ? VC.squeezeKeep(B.before) : 0;
+        parts.push(`<div class="gap">pause · ${Math.round(B.before)} s${cl > 0.3 ? ` · ${cl.toFixed(1)} s cut` : sq ? ` · plays as ${sq.toFixed(1)} s` : ""}<button class="lnk gapx" type="button" data-a="${a}" data-b="${B.s}">${cl > 0.3 ? "keep it" : "cut to 0.4 s"}</button></div>`); }
       parts.push(blockHTML(B, set)); shown += vis.length; blocks++;
     }
     flushOm();
     if (!blocks) parts.push(`<p class="empty">${set ? "nothing in the transcript answers this filter." : "no words yet."}</p>`);
     box.innerHTML = parts.join(""); TX.arrive.clear(); TX.lastNow = -1;
-    restoreSel(); selDraw(); nowMark(true); mmDraw(); keptUI();
+    restoreSel(); selDraw(); nowMark(true); mmDraw(); keptUI(); caretDraw();
     if (HOV.i >= 0) { HOV.el = $(`#txc [data-i="${HOV.i}"]`); if (HOV.el) HOV.el.classList.add("hov"); }
   }
   $("#txc").addEventListener("click", (e) => {
     const el = e.target.closest(".el"); if (el) { el.classList.toggle("open"); return; }
-    const bt = e.target.closest(".bt"); if (bt) { seek(+bt.dataset.t - 0.2); return; }
+    const bt = e.target.closest(".bt"); if (bt) { playFrom(+bt.dataset.at); return; }
     const gx = e.target.closest(".gapx"); if (gx) { const a = +gx.dataset.a, b = +gx.dataset.b; if (cutLen(a, b) > 0.3) cutDrop(a, b, "pause kept"); else cutAdd(a + 0.2, b - 0.2, `pause cut · ${(b - a - 0.4).toFixed(1)} s`); return; }
     if (TXI.noClick && performance.now() - TXI.noClick < 400) return;
-    const sp = e.target.closest(".xw"); if (sp && getSelection().isCollapsed) { closeSel(); openInsp(+sp.dataset.i, true); }
+    if (!getSelection().isCollapsed) return;
+    const pg = e.target.closest(".pg"); if (pg) { const q = +pg.dataset.pg; caretClear(); punctSet(q, pg.textContent, `${markName(pg.textContent)} after “${info(q).text}”`); return; }  // added; a tap on it now puts the cursor after it
+    const pa = e.target.closest(".pa"); if (pa) { const q = +pa.dataset.pa; caretAt(nextCap(q), "after", q); return; }
+    const jn = e.target.closest(".sp[data-j]"); if (jn) { closeInsp(); caretAt(+jn.dataset.j, "before"); return; }
+    const sp = e.target.closest(".xw");
+    if (sp) {  // the edge of a word puts the cursor there; the rest of it opens the word's card
+      const r = sp.getBoundingClientRect(), z = e.pointerType === "touch" || touch ? Math.min(12, r.width * 0.22) : Math.min(5, r.width * 0.2), i = +sp.dataset.i;
+      if (e.clientX - r.left < z && prevCap(i) >= 0) { closeInsp(); caretAt(i, "before"); return; }
+      if (r.right - e.clientX < z && nextCap(i) >= 0) { closeInsp(); caretAt(nextCap(i), "after", i); return; }
+      caretClear(); closeSel(); openInsp(i, true); return;
+    }
+    const blk = e.target.closest(".blk"); if (blk) { const hit = lineEnd(blk, e.clientX, e.clientY); if (hit) { closeInsp(); caretAt(hit.j, hit.at, hit.p); return; } }
+    caretClear();
   });
 
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
@@ -356,6 +410,189 @@
     st.addEventListener("pointermove", (e) => { if (e.pointerType === "touch" || thumbOn || !scene) return; const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * scene.W, y = ((e.clientY - r.top) / r.height) * scene.H;
       const hit = (boxes || []).find((b) => x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y && y <= b.y + b.h); hover(hit ? hit.i : -1); st.style.cursor = hit && au.paused ? "pointer" : ""; });
     st.addEventListener("pointerleave", () => { hover(-1); st.style.cursor = ""; }); } }
+
+
+  // ---------- the cursor between words. A click (or tap) between two words, at a word's edge, or at the start or end of a line puts
+  // it there. Backspace joins: a new line becomes a space (the two phrases share the screen), a space becomes no space (well-trained),
+  // and an added mark before the cursor goes first. Enter starts a new line there, once. A mark typed (, . ; : ? ! … — -) follows the
+  // word before the cursor. ← → move it; esc lets it go. On a phone its row above the cursor does the same.
+  const MARKS = [[",", "comma"], [".", "full stop"], ["?", "question mark"], ["…", "trailing off"], ["—", "dash"], ["-", "hyphen", "joins the next word with no space"]];
+  const markName = (m) => (MARKS.find((x) => x[0] === m) || [m, m === ";" ? "semicolon" : m === ":" ? "colon" : m === "!" ? "exclamation" : "mark"])[1];
+  function caretAt(j, at, p) {
+    if (j == null || j < 0 || !exists(j)) { caretClear(); return; }
+    TX.caret = { j, at: at || "before", p: p != null ? p : prevCap(j) }; getSelection().removeAllRanges(); hover(-1); caretDraw();
+  }
+  function caretClear() { if (!TX.caret) return; TX.caret = null; caretDraw(); }
+  /* where a click in a line's empty space lands: before the first word of the line it is level with, or after its last word */
+  function lineEnd(blk, x, y) {
+    const ws = $$(".xw", blk).filter((el) => { const r = el.getClientRects()[0]; return r && y >= r.top - 4 && y <= r.bottom + 4; }); if (!ws.length) return null;
+    const a = ws[0], b = ws[ws.length - 1], ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    if (x <= ra.left) { const j = +a.dataset.i; return prevCap(j) >= 0 ? { j, at: "before" } : null; }
+    if (x >= rb.right) { const p = +b.dataset.i, j = nextCap(p); return j >= 0 ? { j, at: "after", p } : null; }
+    return null;
+  }
+  function caretDraw() {
+    const ca = $("#txcaret"), row = $("#txjr"), C = TX.caret;
+    if (!C || !TX.open) { ca.hidden = true; row.hidden = true; return; }
+    const L = $("#txlogi").getBoundingClientRect(); let x, top, hh;
+    if (C.at === "after") {
+      const w = $(`#txc [data-i="${C.p}"]`); if (!w) { ca.hidden = row.hidden = true; return; }
+      const m = $(`#txc [data-pa="${C.p}"], #txc [data-pg="${C.p}"]`), rs = (m || w).getClientRects(), r = rs[rs.length - 1]; x = r.right + 1.5; top = r.top; hh = r.height;
+    } else {
+      const w = $(`#txc [data-i="${C.j}"]`), sp = $(`#txc .sp[data-j="${C.j}"]`); if (!w) { ca.hidden = row.hidden = true; return; }
+      const r = w.getClientRects()[0], rs = sp && sp.getClientRects()[0]; top = r.top; hh = r.height;
+      x = rs && Math.abs(rs.top - r.top) < r.height / 2 && rs.width > 1 ? rs.left + rs.width / 2 : r.left - 1.5;
+    }
+    Object.assign(ca.style, { left: x - L.left - 1 + "px", top: top - L.top + 2 + "px", height: hh - 4 + "px" }); ca.hidden = false;
+    ca.classList.remove("blink"); void ca.offsetWidth; ca.classList.add("blink");
+    jrUI(); row.hidden = false;
+    const rw = row.offsetWidth || 200, rh = row.offsetHeight || 30, lx = clamp(x - L.left - rw / 2, 0, Math.max(0, L.width - rw));
+    // over the line, or under it when the top of the transcript would hide it
+    const above = top - L.top - rh - 6, seen = $("#txlog").getBoundingClientRect().top - L.top + 20;
+    row.style.left = lx + "px"; row.style.top = (above >= seen ? above : top - L.top + hh + 6) + "px";
+  }
+  /* the row over the cursor: join, new line, a space back, the marks, play from here */
+  function jrUI() {
+    const C = TX.caret, row = $("#txjr"); if (!C) return; const st = jState(C.j), m = C.p >= 0 ? markAfter(C.p) : null, w = info(C.j).text;
+    const b = (k, label, tip, on, dis) => `<button type="button" data-jr="${k}"${on ? ' aria-pressed="true"' : ""}${dis ? " disabled" : ""} data-tip="${esc(tip)}" aria-label="${esc(label)}">${label}</button>`;
+    row.innerHTML = [
+      b("join", "⌫ join", st === "line" ? "join\n\nThe line after the cursor joins the one before it: they share the screen. Backspace does the same." : st === "space" ? "join\n\nThe two words join with no space between them. Backspace does the same." : "joined\n\nThese two words are already joined.", false, st === "glue" && !(m && C.p >= 0)),
+      b("line", "↵ new line", st === "line" ? "new line\n\nA new line already starts here." : `new line\n\nA new phrase starts at “${w}”: the words after the cursor go to the next screen. Enter does the same.`, st === "line", st === "line"),
+      st === "glue" ? b("space", "␣ space", "space\n\nThe space between the two words comes back. The space bar does the same.") : "",
+      `<i class="sep" aria-hidden="true"></i>`,
+      ...MARKS.map(([k, n, d]) => b("m" + k, k, `${n}\n\n${d ? d[0].toUpperCase() + d.slice(1) + "." : "After the word before the cursor."} Typing ${k} does the same; again takes it off.`, m === k, C.p < 0)),
+      `<i class="sep" aria-hidden="true"></i>`, b("play", "▶", "play from here\n\nFrom the word after the cursor."),
+    ].join("");
+    row.innerHTML = row.innerHTML.replace(/\\n\\n/g, "&#10;&#10;");
+  }
+  $("#txjr").addEventListener("pointerdown", (e) => e.preventDefault());
+  $("#txjr").addEventListener("click", (e) => { const b = e.target.closest("[data-jr]"); if (!b || b.disabled) return; const k = b.dataset.jr;
+    if (k === "join") caretBack(); else if (k === "line") caretEnter(); else if (k === "space") caretSpace(); else if (k === "play") { const j = TX.caret && TX.caret.j; if (j >= 0) playFrom(j); }
+    else if (k[0] === "m") caretMark(k.slice(1)); });
+  function joinSet(j, v, label, after) {
+    const b = Object.assign({}, P.breaks || {}); if (v == null) delete b[j]; else b[j] = v;
+    look({ breaks: b }, label); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); if (after) after(); });
+  }
+  function punctSet(q, m, label) {
+    const pa = Object.assign({}, P.punctAdd || {}); if (m == null) delete pa[q]; else pa[q] = m;
+    look({ punctAdd: pa }, label); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); });
+  }
+  /* backspace: the mark before the cursor goes first (an added one, a suggestion, or one the transcript had); then the join steps down */
+  function caretBack() {
+    const C = TX.caret; if (!C) return; const j = C.j, p = C.p, m = p >= 0 ? markAfter(p) : null;
+    if (m) { punctSet(p, SUG && SUG[p] ? "" : null, `${markName(m)} taken off · “${info(p).text}”`); return; }
+    if (p >= 0 && SUG && SUG[p] && m !== "") { punctSet(p, "", `no ${markName(SUG[p])} after “${info(p).text}”`); return; }
+    if (p >= 0 && C.at === "after" && /[,.;:!?…—]$/.test(info(p).text)) { correct(p, info(p).text.slice(0, -1)); return; }
+    const st = jState(j), wj = info(j).text, wp = p >= 0 ? info(p).text : "";
+    if (st === "line") joinSet(j, 0, `joined · “${wp} ${wj}” share a line`, () => { const s2 = phraseStarts(); if (s2 && s2.has(j)) toast(`that phrase is full · ${P.maxLines || 3} lines on screen (format)`); });
+    else if (st === "space") joinSet(j, -1, `joined · “${wp}${wj}”`);
+    else toast("already joined");
+  }
+  function caretEnter() {
+    const C = TX.caret; if (!C) return; const st = jState(C.j);
+    if (st === "line") { toast("a new line already starts here"); return; }
+    joinSet(C.j, 1, `new line · from “${info(C.j).text}”`);
+  }
+  function caretSpace() { const C = TX.caret; if (!C || jState(C.j) !== "glue") return false; joinSet(C.j, 0, `space · “${info(C.p).text} ${info(C.j).text}”`); return true; }
+  function caretMark(k) {
+    const C = TX.caret; if (!C || C.p < 0) return; const cur = markAfter(C.p);
+    const m = k === "." && cur === "." ? "…" : cur === k ? (SUG && SUG[C.p] ? "" : null) : k;
+    const label = m ? `${markName(m)} after “${info(C.p).text}”` : `${markName(k)} taken off · “${info(C.p).text}”`;
+    // a hyphen joins the next word, so a new line or a space set by hand at the cursor goes with it, in the same step
+    if (m === "-" && C.j >= 0 && (P.breaks || {})[C.j] != null) {
+      const pa = Object.assign({}, P.punctAdd || {}, { [C.p]: m }), b = Object.assign({}, P.breaks); delete b[C.j];
+      look({ punctAdd: pa, breaks: b }, label); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); }); return;
+    }
+    punctSet(C.p, m, label);
+  }
+  function caretMove(d) {
+    const C = TX.caret; if (!C) return; const j = d < 0 ? (C.at === "after" ? C.j : C.p) : nextCap(C.j); if (j == null || j < 0) return;
+    if (d < 0 && C.at !== "after") { const p = prevCap(C.p); if (p < 0) return; caretAt(C.p, "before"); return; }
+    caretAt(j, "before"); toView(j);
+  }
+  /* keys while the cursor is between words; true when the key was the cursor's */
+  function caretKey(e) {
+    const k = e.key;
+    if (k === "Backspace" || k === "Delete") { e.preventDefault(); caretBack(); return true; }
+    if (k === "Enter") { e.preventDefault(); caretEnter(); return true; }
+    if (k === " " && caretSpace()) { e.preventDefault(); return true; }
+    if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); caretMove(k === "ArrowLeft" ? -1 : 1); return true; }
+    if ([",", ".", ";", ":", "?", "!", "…", "—", "–", "-"].includes(k)) { e.preventDefault(); caretMark(k === "–" ? "—" : k); return true; }
+    return false;
+  }
+
+  // ---------- punctuation suggested from the voice, not from grammar: how long the pause after a word is, against this speaker's own
+  // pauses; whether the voice falls into it (an end) or lifts (a list, a thought going on); whether the word is drawn out; a word said
+  // again (a restart). Nothing is added until it is accepted; a mark taken off stays off.
+  let SUG = null;
+  function suggest() {
+    const ids = []; for (let i = 0; i < N(); i++) if (capWord(i)) ids.push(i);
+    if (ids.length < 2) return {};
+    const gaps = ids.map((i, k) => (k + 1 < ids.length ? Math.max(0, WT(ids[k + 1])[0] - WT(i)[1]) : 9));
+    const sorted = gaps.slice(0, -1).sort((a, b) => a - b), q = (f) => sorted[Math.floor(f * (sorted.length - 1))] || 0;
+    const g70 = Math.max(0.22, q(0.7)), g90 = Math.max(0.55, q(0.9));
+    const ps = ids.map((i) => base.words[i].pitch).filter((v) => v != null), pm = ps.reduce((a, b) => a + b, 0) / Math.max(1, ps.length);
+    const psd = Math.sqrt(ps.reduce((a, b) => a + (b - pm) * (b - pm), 0) / Math.max(1, ps.length)) || 1;
+    const pz = (b) => (b.pz != null ? b.pz : b.pitch != null ? (b.pitch - pm) / psd : 0);
+    const bare = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ""), out = {}, PA = P.punctAdd || {};
+    ids.forEach((i, k) => {
+      if (PA[i] != null) return;  // set by hand, or taken off
+      const t = info(i).text; if (/[.,;:!?…—–-]["'”’)\]]*$/.test(t)) return;  // the transcript has its own mark
+      if (k + 1 >= ids.length) { out[i] = "."; return; }
+      const j = ids[k + 1]; if (glued(j)) return;
+      const g = gaps[k], b = base.words[i], nb = base.words[j];
+      const fall = (b.slope || 0) <= -4 || pz(b) <= -0.6, rise = (b.slope || 0) >= 5 && pz(b) >= 0.3, reset = pz(nb) - pz(b) >= 1, drawn = (b.stretch || 0) >= 0.9;
+      const again = bare(t) && bare(t) === bare(info(j).text);
+      let m = null;
+      if (again && g < 0.6) m = "—";
+      else if (g >= 2 && !fall) m = "…";
+      else if (g >= g90 && (fall || reset || g >= 1.5)) m = ".";
+      else if (g >= g70 || (g >= 0.12 && drawn) || (rise && g >= 0.15)) m = ",";
+      if (m) out[i] = m;
+    });
+    return out;
+  }
+  function acceptAll() {
+    if (!SUG) return; const n = Object.keys(SUG).length; if (!n) return;
+    const pa = Object.assign({}, P.punctAdd || {}, SUG);
+    look({ punctAdd: pa }, `punctuation · ${plural(n, "mark")} added`); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); });
+  }
+
+  // ---------- the transcript's own row: lines or paragraph, punctuation suggestions, smoothed pauses
+  function tvUI() {
+    const r = $("#txtv"); if (!r) return; const n = SUG ? Object.keys(SUG).length : 0, fl = prefs.flow === "para" ? "para" : "lines";
+    const tb = (attrs, label, tip) => `<button type="button" ${attrs} data-tip="${esc(tip)}">${label}</button>`;
+    r.innerHTML = (`<span class="opts" role="group" aria-label="Layout">`
+      + tb(`data-flow="lines" aria-pressed="${fl === "lines"}"`, "lines", "lines\n\nOne caption phrase per line, as it shows on screen. Click between two words: enter starts a new line, backspace joins.")
+      + tb(`data-flow="para" aria-pressed="${fl === "para"}"`, "paragraph", "paragraph\n\nThe words as running prose; a thin mark shows where a phrase ends.") + `</span>`
+      + tb(`class="xtg" data-tv="punct" aria-pressed="${!!prefs.punct}"`, "punctuation", "punctuation\n\nSuggests marks from the voice itself: the length of each pause against your own, the voice falling or lifting, a word drawn out or said again. Faint until a tap adds one.")
+      + (prefs.punct ? tb(`class="lnk" data-tv="all"${n ? "" : " disabled"}`, n ? `add all ${n}` : "none left", "add all\n\nEvery faint mark goes in, as one step.") : "")
+      + tb(`class="xtg" data-tv="squeeze" aria-pressed="${!!+P.squeeze}"`, "smooth pauses", "smooth pauses\n\nEvery pause over a second is shortened in proportion: 3 s plays as 1.1 s, 6 s as 1.2 s, 20 s as 1.7 s. Off: as recorded.")).replace(/\\n\\n/g, "&#10;&#10;");
+  }
+  $("#txtv").addEventListener("click", (e) => {
+    const f = e.target.closest("button[data-flow]"); if (f) { prefs.flow = f.dataset.flow; savePrefs(); const top = topWord(); renderAll(); if (top >= 0) scrollToWord(top); return; }
+    const t = e.target.closest("[data-tv]"); if (!t || t.disabled) return;
+    if (t.dataset.tv === "punct") { prefs.punct = !prefs.punct; savePrefs(); renderAll(); }
+    else if (t.dataset.tv === "all") acceptAll();
+    else if (t.dataset.tv === "squeeze") squeezeSet(!+P.squeeze);
+  });
+  /* the first word in sight, and back to it (a change of layout, or the page coming back after the sign-in is renewed) */
+  function topWord() { const L = $("#txlog").getBoundingClientRect(); for (const el of $$("#txc .xw")) { const r = el.getBoundingClientRect(); if (r.bottom > L.top + 30) return +el.dataset.i; } return -1; }
+  function scrollToWord(i) { const el = $(`#txc [data-i="${i}"]`), log = $("#txlog"); if (!el) return; log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top - 40; }
+
+  // ---------- play from a line: its time shows beside the line under the pointer; a click plays from its first word
+  const GUT = { i: -1 };
+  $("#txc").addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return; const w = e.target.closest && e.target.closest(".xw"); if (!w) return;
+    const blk = w.closest(".blk"), r0 = w.getClientRects()[0]; if (!blk || !r0) return;
+    let first = w; for (let q = w.previousElementSibling; q; q = q.previousElementSibling) { if (!q.classList.contains("xw")) continue; const r = q.getClientRects()[0]; if (!r || Math.abs(r.top - r0.top) > 3) break; first = q; }
+    const i = +first.dataset.i, g = $("#txgut"); if (i === GUT.i && !g.hidden) return; GUT.i = i;
+    const L = $("#txlogi").getBoundingClientRect(), B = blk.getBoundingClientRect();
+    g.innerHTML = `<b aria-hidden="true">▶</b>${fmt(WT(i)[0])}`; g.setAttribute("aria-label", "play from " + fmt(WT(i)[0]));
+    g.style.top = r0.top - L.top + r0.height / 2 + "px"; g.style.right = L.right - B.left + 8 + "px"; g.hidden = false;
+  });
+  $("#txlogi").addEventListener("pointerleave", () => { $("#txgut").hidden = true; GUT.i = -1; });
+  $("#txgut").onclick = () => { if (GUT.i >= 0) playFrom(GUT.i); };
 
   // ---------- word timing, shared by the timeline and the timing overlay: a word moves (or one of its edges does) and the words
   // beside it give way, down to 40 ms, never further. Snapping moves a word onto its sound: its start to where the sound starts,
@@ -711,7 +948,7 @@
     if (I.cut) { const c = VC.cutAt(P.cuts, (I.s + I.e) / 2), keep = h("button", { class: "lnk", type: "button" }, "keep it"); keep.onclick = () => { cutDrop(c[0], c[1]); requestAnimationFrame(() => openInsp(i)); };
       kids.push(h("div", { class: "m" }, `cut out of the video · ${(c[1] - c[0]).toFixed(1)} s · `, keep)); }
     if (I.rm) kids.push(h("div", { class: "m" }, "struck · out of the captions"));
-    else if (I.fx) kids.push(h("div", { class: "m" }, "was ", h("b", {}, `“${I.orig}”`), " · Claude re-times it on its next run"));
+    else if (I.fx) kids.push(h("div", { class: "m" }, "was ", h("b", {}, `“${I.orig}”`)));
     if (I.fl) kids.push(h("div", { class: "m" }, "a filler · hidden in the captions unless fillers are shown"));
     if (I.un) kids.push(h("div", { class: "m" }, `heard with doubt · ${Math.round((I.b.p || 0) * 100)}%`));
     if (I.ed) kids.push(h("div", { class: "m" }, I.ed === "emph" ? "heavier" : I.ed === "quiet" ? "quieter" : "normal weight"));
@@ -763,6 +1000,7 @@
   function toView(i) { const el = $(`#txc [data-i="${i}"]`), log = $("#txlog"); if (!el) return; const r = el.getBoundingClientRect(), L = log.getBoundingClientRect(); if (r.top < L.top + 40 || r.bottom > L.bottom - 40) log.scrollTop += r.top - (L.top + L.height * 0.4); }
   document.addEventListener("pointerdown", (e) => {
     if (!TX.open) return;
+    if (TX.caret && !(e.target.closest && e.target.closest("#txc, #txjr, #txpb, #txundo, #txredo"))) caretClear();
     for (const id of ["#txsel", "#txinsp"]) { const p = $(id); if (!p.hidden && !p.contains(e.target)) { if (id === "#txinsp" && e.target.closest && e.target.closest("#txc .xw")) continue; if (id === "#txsel" && e.target.closest && e.target.closest("#txc")) continue; id === "#txinsp" ? closeInsp() : closeSel(); } }
     { const p = $("#txspan"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".spc,.spcard,.lkblk,.tlfloat"))) closeSpan(); }
     { const p = $("#txdeck"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".sblk,.tlbar,#txtime,.ds-tip,#txundo,#txredo,#txvbox,#txtl,#txpb")) && CLOSERS.txdeck) CLOSERS.txdeck(); }
@@ -827,9 +1065,9 @@
       g.fillRect(Math.round(x), Math.round((c.height - hh) / 2), Math.max(1, Math.round(2 * dpr)), Math.round(hh));
     }
     g.globalAlpha = 0.5; g.fillStyle = INK.paper;
-    (P.cuts || []).forEach((cu) => { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; g.fillRect(x0, 0, Math.max(1, x1 - x0), c.height); });
+    const AC = CUTS(); AC.forEach((cu) => { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; g.fillRect(x0, 0, Math.max(1, x1 - x0), c.height); });
     g.globalAlpha = 1; g.fillStyle = INK.neutral;
-    (P.cuts || []).forEach((cu) => { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; g.fillRect(x0, c.height / 2 - dpr / 2, Math.max(1, x1 - x0), dpr); });
+    AC.forEach((cu) => { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; g.fillRect(x0, c.height / 2 - dpr / 2, Math.max(1, x1 - x0), dpr); });
     $("#txph").style.left = (t / dur) * r.width + "px";
     $("#txpbt").textContent = `${fmt(t)} / ${fmt(dur)}`;
   }
@@ -984,8 +1222,9 @@
     const inField = /INPUT|TEXTAREA/.test(e.target.tagName), mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (inField) return;
-    if (e.key === "Escape") { if (TXI.timing && TXI.timing.isOpen()) return; e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return; }
+    if (e.key === "Escape") { if (TXI.timing && TXI.timing.isOpen()) return; e.preventDefault(); if (TX.caret) caretClear(); else if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return; }
     if (TXI.timing && TXI.timing.isOpen()) return;
+    if (TX.caret && !mod && !e.altKey && $("#txinsp").hidden && $("#txsel").hidden && caretKey(e)) return;
     if (e.key === "l" && !mod && heldNow().length) { e.preventDefault(); const ids = heldNow(); openSel(ids); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }
     if (e.key === " ") { e.preventDefault(); au.paused ? au.play().catch(() => {}) : au.pause(); return; }
     if ((e.key === "=" || e.key === "+" || e.key === "-") && TX.view === "video" && TXI.timeline) { e.preventDefault(); TXI.timeline.zoomBy(e.key === "-" ? 1 / 1.6 : 1.6); return; }
@@ -1007,7 +1246,8 @@
   // ---------- open, close, panels
   function keptUI() {
     const n = Object.keys(fixes).length, s = (document.getElementById("saveState") || {}).textContent || "";
-    const k = $("#txkept"); k.textContent = [s ? s.toLowerCase() : "", n ? `${plural(n, "correction")} wait for Claude` : ""].filter(Boolean).join(" · "); k.classList.toggle("warn", /not saved/i.test(s));
+    const k = $("#txkept"); k.textContent = s ? s.toLowerCase() : ""; k.classList.toggle("warn", /not saved/i.test(s));
+    k.title = n ? `${plural(n, "correction")} · in the captions and the video as shown here` : "";
   }
   { const ss = document.getElementById("saveState"); if (ss) new MutationObserver(keptUI).observe(ss, { childList: true, characterData: true, subtree: true }); }
   function panels() {
@@ -1103,9 +1343,10 @@
       const bl = document.getElementById("blocker"); if (bl && bl.style.display === "block" && bl.innerHTML) { blocked(bl.innerHTML); return; }
       if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
     }; wait(); }
-  window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK };
+  window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
+    topWord, scrollToWord, caretAt, suggest: () => suggest(), phraseStarts, glued, jState };
   Object.assign(TXI, { h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
     renderAll, loudness, closeSel, closeInsp, openInsp, toView, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },
-    hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw });
+    hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw, CUTS, squeezeSet });
 })();

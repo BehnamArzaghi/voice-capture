@@ -2,7 +2,7 @@
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
   python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
-  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit)
+  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit, lines)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
 """
@@ -1031,7 +1031,175 @@ async def t_edit(p, base):
         C(not errs, f"edit: no page errors ({name})", errs); await b.close()
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit}
+async def t_lines(p, base):
+    """The transcript as lines or a paragraph; the cursor between words (join, new line, marks); punctuation from the voice;
+    hyphen joins; long pauses smoothed; play from a line; edits kept through an expired sign-in."""
+    S, T = "window.__studio", "window.__tx"
+    SW = "((i) => { for (const ph of window.__studio.scene.phrases) for (const L of ph.lines) for (const w of L.words) if (w.i === i) return w; return null; })"
+    # a copy of the recording with a 6.5 s pause in it (words from 100 on start 6 s later), for smoothing, and a short pause after
+    # every seventh word, for punctuation from the voice
+    caps0 = H.CAPS; cj = json.load(open(caps0)); ws = cj["data"]["words"]; sh = 0
+    for k, w in enumerate(ws):
+        if k == 100: sh += 6
+        w["s"] = round(w["s"] + sh, 3); w["e"] = round(w["e"] + sh, 3)
+        if k % 7 == 3 and w["w"].strip()[-1:].isalpha(): sh += 0.35
+    cj["duration"] = cj["data"]["duration"] = round((cj.get("duration") or cj["data"].get("duration") or ws[-1]["e"]) + sh, 3)
+    H.CAPS = os.path.join(tempfile.mkdtemp(), "caps.json"); json.dump(cj, open(H.CAPS, "w"))
+    try:
+        for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+            b, pg, errs = await H.page(p, w, h, mob)
+            await pg.goto(f"{base}/studio.html?id={H.AID}")
+            await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20 && window.__studio.scene", timeout=30000)
+            await pg.wait_for_timeout(400)
+            # lines: each line of the transcript is one caption phrase
+            ln = await pg.evaluate(f"(() => {{ const st = {T}.phraseStarts(); const bl = [...document.querySelectorAll('#txc .blk')]; return [document.getElementById('tx').dataset.flow, bl.length, bl.every(b => st.has(+b.querySelector('.xw').dataset.i))]; }})()")
+            C(ln[0] == "lines" and ln[1] >= 5 and ln[2], f"lines: one caption phrase per line ({name})", ln)
+            # a word in the middle of a line, lower case, no marks of its own
+            jp = await pg.evaluate(f"""(() => {{ const d = {S}.data.words, T = {T}, bare = (t) => /^[\\p{{L}}']+$/u.test(t);
+              for (const b of document.querySelectorAll('#txc .blk')) {{ const ws = [...b.querySelectorAll('.xw')]; if (ws.length < 5) continue;
+                for (let k = 2; k < ws.length - 1; k++) {{ const j = +ws[k].dataset.i, p = +ws[k - 1].dataset.i;
+                  if (T.jState(j) === 'space' && bare(d[p].w.trim()) && bare(d[j].w.trim()) && /^\\p{{Ll}}/u.test(d[j].w.trim()) && !d[p].fl && !d[j].fl) return [j, p]; }} }} return null; }})()""")
+            C(jp is not None, f"lines: a word to work between ({name})", jp)
+            if not jp: await b.close(); continue
+            j, pv = jp
+
+            async def at_edge(i, side="left"):
+                await pg.evaluate(f"{T}.scrollToWord({i})"); await pg.wait_for_timeout(150)
+                r = await pg.evaluate(f"document.querySelector('#txc .xw[data-i=\"{i}\"]').getBoundingClientRect().toJSON()")
+                x, y = (r["left"] + 2, r["top"] + r["height"] / 2) if side == "left" else (r["right"] - 2, r["top"] + r["height"] / 2)
+                if mob: await pg.touchscreen.tap(x, y)
+                else: await pg.mouse.click(x, y)
+                await pg.wait_for_timeout(250)
+
+            async def press(k):
+                if mob:
+                    sel = {"Enter": "line", "Backspace": "join", " ": "space"}.get(k, "m" + k)
+                    await pg.tap(f"#txjr [data-jr='{sel}']")
+                else: await pg.keyboard.press(k)
+                await pg.wait_for_timeout(700)
+
+            # the edge of a word puts the cursor there, with its row; the middle of a word still opens its card
+            await at_edge(j)
+            cs = await pg.evaluate(f"[{T}.state.caret, !document.getElementById('txcaret').hidden, !document.getElementById('txjr').hidden, document.getElementById('txinsp').hidden]")
+            C(cs[0] and cs[0]["j"] == j and cs[0]["at"] == "before" and cs[1] and cs[2] and cs[3], f"cursor: the edge of a word puts the cursor before it, no card ({name})", cs)
+            await pg.screenshot(path=f"{H.OUT}/ln_caret_{name}.png")
+            # enter: a new line (a new phrase) starts at the word; again: nothing more
+            await press("Enter")
+            br = await pg.evaluate(f"[({S}.P.breaks || {{}})[{j}], {T}.phraseStarts().has({j}), !![...document.querySelectorAll('#txc .blk')].find(b => +b.querySelector('.xw').dataset.i === {j})]")
+            C(br == [1, True, True], f"cursor: enter starts a new phrase at the word, in the captions and the transcript ({name})", br)
+            n0 = await pg.evaluate(f"{T}.state.past.length")
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')")
+            if mob:
+                n1 = await pg.evaluate(f"[document.querySelector('#txjr [data-jr=line]').disabled, document.querySelector('#txjr [data-jr=line]').getAttribute('aria-pressed')]")
+                C(n1 == [True, "true"], f"cursor: where a line already starts, its button shows it and adds nothing ({name})", n1)
+            else:
+                await press("Enter")
+                n1 = await pg.evaluate(f"[{T}.state.past.length, ({S}.P.breaks || {{}})[{j}]]")
+                C(n1 == [n0, 1], f"cursor: a second enter adds nothing (one new line is enough) ({name})", [n0, n1])
+            # the row over the cursor stays on the screen and in sight
+            rr = await pg.evaluate("(() => { const r = document.getElementById('txjr').getBoundingClientRect(), L = document.getElementById('txlog').getBoundingClientRect(); return [r.left >= 0 && r.right <= innerWidth + 0.5, r.top >= L.top + 10 && r.bottom <= L.bottom]; })()")
+            C(rr == [True, True], f"cursor: its row is inside the screen and the transcript ({name})", rr)
+            # backspace: the new line goes (same phrase, a space), then the space goes (joined)
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("Backspace")
+            bk = await pg.evaluate(f"[({S}.P.breaks || {{}})[{j}], {T}.phraseStarts().has({j}), {T}.jState({j})]")
+            C(bk == [0, False, "space"], f"cursor: backspace joins the two lines into one phrase ({name})", bk)
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("Backspace")
+            gl = await pg.evaluate(f"(() => {{ const a = {SW}({pv}), c = {SW}({j}); return [({S}.P.breaks || {{}})[{j}], !!document.querySelector('#txc .sp.gl[data-j=\"{j}\"]'), a && c ? Math.abs(c.x - (a.x + a.width)) : -1, c && c.glue]; }})()")
+            C(gl[0] == -1 and gl[1] and 0 <= gl[2] < 0.6 and gl[3], f"cursor: backspace again joins the words with no space, on screen too ({name})", gl)
+            await pg.screenshot(path=f"{H.OUT}/ln_joined_{name}.png")
+            # space (or its button) gives the space back
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(" ")
+            C(await pg.evaluate(f"({S}.P.breaks || {{}})[{j}]") == 0, f"cursor: space gives the space back ({name})")
+            for _ in range(4): await pg.click("#txundo"); await pg.wait_for_timeout(250)
+            C(await pg.evaluate(f"Object.keys({S}.P.breaks || {{}}).length") == 0, f"cursor: undo takes the joins back ({name})")
+            # a mark typed at the cursor follows the word before it; a full stop gives the next word a capital
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(",")
+            pa = await pg.evaluate(f"[({S}.P.punctAdd || {{}})[{pv}], (document.querySelector('#txc .pa[data-pa=\"{pv}\"]') || {{}}).textContent, {SW}({pv}).text, {S}.P.punct]")
+            C(pa[0] == "," and pa[1] == "," and (pa[2].endswith(",") or not pa[3]), f"marks: a comma typed at the cursor follows the word, in the captions too ({name})", pa)
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(".")
+            cap = await pg.evaluate(f"[({S}.P.punctAdd || {{}})[{pv}], document.querySelector('#txc .xw[data-i=\"{j}\"]').textContent, {SW}({j}).text]")
+            C(cap[0] == "." and cap[1][:1].isupper() and (cap[2][:1].isupper() or cap[2][:1] == cap[2][:1].lower() == cap[2][:1].upper()), f"marks: a full stop gives the next word a capital, in the transcript and the captions ({name})", cap)
+            if not mob:
+                await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(".")
+                C(await pg.evaluate(f"({S}.P.punctAdd || {{}})[{pv}]") == "…", f"marks: a second full stop trails off (…) ({name})")
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("Backspace")
+            C(await pg.evaluate(f"({S}.P.punctAdd || {{}})[{pv}] == null"), f"marks: backspace takes the mark off first ({name})")
+            # a hyphen joins the next word with no space
+            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("-")
+            hy = await pg.evaluate(f"(() => {{ const a = {SW}({pv}), c = {SW}({j}); return [({S}.P.punctAdd || {{}})[{pv}], {T}.glued({j}), a.text.endsWith('-'), Math.abs(c.x - (a.x + a.width)) < 0.6 || c.base !== a.base]; }})()")
+            C(hy == ["-", True, True, True], f"hyphen: a hyphen joins the next word with no gap ({name})", hy)
+            await pg.screenshot(path=f"{H.OUT}/ln_hyphen_{name}.png")
+            await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(100)
+            # punctuation suggested from the voice: faint marks, a tap adds one, "add all" the rest as one step
+            await pg.click("#txtv [data-tv=punct]"); await pg.wait_for_timeout(500)
+            sg = await pg.evaluate(f"[document.querySelectorAll('#txc .pg').length, Object.keys({T}.suggest()).length]")
+            C(sg[0] > 3 and sg[0] == sg[1], f"punctuation: suggestions show faintly ({name})", sg)
+            await pg.screenshot(path=f"{H.OUT}/ln_suggest_{name}.png")
+            q = await pg.evaluate("(() => { const e = document.querySelector('#txc .pg'); e.scrollIntoView({block: 'center'}); return [+e.dataset.pg, e.textContent]; })()")
+            await pg.click(f"#txc .pg[data-pg='{q[0]}']"); await pg.wait_for_timeout(700)
+            C(await pg.evaluate(f"({S}.P.punctAdd || {{}})[{q[0]}]") == q[1], f"punctuation: a tap on a suggestion adds it ({name})", q)
+            n2 = await pg.evaluate("document.querySelectorAll('#txc .pg').length")
+            await pg.click("#txtv [data-tv=all]"); await pg.wait_for_timeout(800)
+            al = await pg.evaluate(f"[document.querySelectorAll('#txc .pg').length, Object.keys({S}.P.punctAdd || {{}}).length, {T}.state.past.slice(-1)[0].label]")
+            C(al[0] == 0 and al[1] == n2 + 1 and "added" in al[2], f"punctuation: add all puts every suggestion in, one step ({name})", al)
+            await pg.click("#txundo"); await pg.wait_for_timeout(300); await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            await pg.click("#txtv [data-tv=punct]"); await pg.wait_for_timeout(300)
+            # paragraph: running prose, phrase ends as thin marks
+            await pg.click("#txtv [data-flow=para]"); await pg.wait_for_timeout(500)
+            pr = await pg.evaluate("[document.getElementById('tx').dataset.flow, document.querySelectorAll('#txc .blk').length, document.querySelectorAll('#txc .sp.pb').length]")
+            C(pr[0] == "para" and pr[1] < ln[1] and pr[2] > 3, f"paragraph: running prose with the phrase ends marked ({name})", pr)
+            await pg.evaluate("document.getElementById('txlog').scrollTop = 0"); await pg.wait_for_timeout(150)
+            await pg.screenshot(path=f"{H.OUT}/ln_paragraph_{name}.png")
+            await pg.click("#txtv [data-flow=lines]"); await pg.wait_for_timeout(400)
+            # smooth pauses: the 6 s pause plays as about 1.2 s
+            await pg.click("#txtv [data-tv=squeeze]"); await pg.wait_for_timeout(800)
+            sq = await pg.evaluate(f"(() => {{ const c = window.__txi.CUTS(), g = {S}.data.words[100].s - {S}.data.words[99].e, cut = c.reduce((a, x) => a + x[1] - x[0], 0); return [{S}.P.squeeze, c.length, +(g - cut).toFixed(2)]; }})()")
+            C(sq[0] == 1 and sq[1] >= 1 and 1.1 <= sq[2] <= 1.3, f"smooth pauses: a 6 s pause plays as about 1.2 s ({name})", sq)
+            await pg.click("#txtv [data-tv=squeeze]"); await pg.wait_for_timeout(500)
+            C(await pg.evaluate(f"[+{S}.P.squeeze, window.__txi.CUTS().length]") == [0, 0], f"smooth pauses: off, the pauses are as recorded ({name})")
+            # play from a line: its time shows beside the line under the pointer; a click plays from its first word
+            if not mob:
+                k = await pg.evaluate("(() => { const b = [...document.querySelectorAll('#txc .blk')][3]; b.scrollIntoView({block: 'center'}); const ws = b.querySelectorAll('.xw'); return [+ws[0].dataset.i, +ws[ws.length - 1].dataset.i]; })()")
+                await pg.wait_for_timeout(150); await pg.hover(f"#txc .xw[data-i='{k[1]}']"); await pg.wait_for_timeout(200)
+                C(await pg.evaluate("!document.getElementById('txgut').hidden"), f"play from a line: its time shows beside it ({name})")
+                await pg.screenshot(path=f"{H.OUT}/ln_gutter_{name}.png")
+                await pg.click("#txgut"); await pg.wait_for_timeout(400)
+                t0 = await pg.evaluate(f"[au.currentTime, {S}.data.words[{k[0]}].s, au.paused]")
+                C(abs(t0[0] - t0[1]) < 0.6 and not t0[2], f"play from a line: plays from its first word ({name})", t0)
+                await pg.evaluate("au.pause()")
+            C(not errs, f"lines: no page errors ({name})", errs); await b.close()
+    finally:
+        H.CAPS = caps0
+    # edits made while signed out wait on the device and come back, saved
+    b, pg, errs = await H.page(p, 1440, 900)
+    await pg.context.add_init_script(f"localStorage.setItem('vc2-pending:{H.AID}', JSON.stringify({{v: 1, audioId: '{H.AID}', base: 1, updatedAt: Date.now(), params: {{breaks: {{'7': 1}}}}, fixes: {{'3': 'kept'}}}}))")
+    H.SAVES.clear(); await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+    await pg.wait_for_timeout(1500)
+    kp = await pg.evaluate("[window.__studio.fixes['3'], (window.__studio.P.breaks || {})['7']]")
+    C(kp == ["kept", 1] and any('"kept"' in x for x in H.SAVES), "sign-in: edits kept on the device come back and are saved", [kp, len(H.SAVES)])
+    await b.close()
+    # near the end of Google's hour the studio renews the sign-in through the Library and comes back to the same recording
+    b, pg, errs = await H.page(p, 1440, 900)
+    ctx = pg.context
+    await ctx.add_init_script("if (!sessionStorage.getItem('t-short')) { sessionStorage.setItem('t-short', '1'); localStorage.setItem('vc.token', JSON.stringify({value: 'x', exp: Date.now() + 600000})); } localStorage.setItem('vc.clientId', JSON.stringify('t.apps.googleusercontent.com'));")
+    seen = []
+
+    async def google(route):
+        from urllib.parse import urlparse, parse_qs, quote
+        q = parse_qs(urlparse(route.request.url).query); seen.append(q.get("prompt", [""])[0])
+        back = q["redirect_uri"][0] + "#access_token=NEW&expires_in=3600&scope=" + quote(q["scope"][0]) + "&state=" + q["state"][0]
+        await route.fulfill(content_type="text/html", body=f"<script>location.replace({json.dumps(back)})</script>")
+    await ctx.route("https://accounts.google.com/**", google)
+    nav = []; pg.on("framenavigated", lambda f: nav.append(f.url) if f == pg.main_frame else None)
+    await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.wait_for_function("location.pathname.endsWith('studio.html') && window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+    C(seen == ["none"] and any("renew=studio.html" in u for u in nav) and f"studio.html?id={H.AID}" in pg.url, "sign-in: renewed quietly through the Library, back in the studio", [seen, nav])
+    C(not errs, "sign-in: no page errors", errs); await b.close()
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines}
 
 
 async def main(names):

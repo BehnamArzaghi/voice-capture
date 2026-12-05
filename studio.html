@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=30"></script>
-<link rel="stylesheet" href="arzaghi.css?v=30">
-<link rel="stylesheet" href="app.css?v=30">
-<link rel="stylesheet" href="transcript.css?v=30">
+<script src="arzaghi.js?v=31"></script>
+<link rel="stylesheet" href="arzaghi.css?v=31">
+<link rel="stylesheet" href="app.css?v=31">
+<link rel="stylesheet" href="transcript.css?v=31">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,11 +319,11 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=30"></script>
-<script src="shared.js?v=30"></script>
-<script src="engine.js?v=30"></script>
-<script src="viavoce.tokens.js?v=30"></script>
-<script src="viavoce.js?v=30"></script>
+<script src="config.js?v=31"></script>
+<script src="shared.js?v=31"></script>
+<script src="engine.js?v=31"></script>
+<script src="viavoce.tokens.js?v=31"></script>
+<script src="viavoce.js?v=31"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -352,8 +352,8 @@ function setP(patch, record = true) {
   if (record) pushHist();
   P = Object.assign({}, P, patch); syncUI(); rebuild();
 }
-const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "times", "cuts"];  // per-recording settings: kept when the look changes, never saved in a look
-const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, times: P.times, cuts: P.cuts });
+const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "times", "cuts", "squeeze", "breaks", "punctAdd"];  // per-recording settings: kept when the look changes, never saved in a look
+const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd });
 function applyPreset(name) { setP(Object.assign(VC.params({ preset: name }), kept())); }
 function diff() {
   const base = VC.params({ preset: P.preset }), out = { preset: P.preset };
@@ -374,6 +374,9 @@ function recipe() {
   if ((P.spans || []).length) d.spans = P.spans;  // stretches in another look (engine.js draws them)
   if (Object.keys(P.times || {}).length) d.times = P.times;  // words moved in time (engine.js plays them there)
   if ((P.cuts || []).length) d.cuts = P.cuts;  // stretches left out of the video, sound and all
+  if (+P.squeeze) d.squeeze = 1;  // long pauses shortened in proportion (engine.js squeezeCuts)
+  if (Object.keys(P.breaks || {}).length) d.breaks = P.breaks;  // phrases and joined words set in the transcript
+  if (Object.keys(P.punctAdd || {}).length) d.punctAdd = P.punctAdd;  // punctuation added in the transcript
   return d;
 }
 $("undo").onclick = () => { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); };
@@ -552,7 +555,8 @@ function frame() {
     if (hearUntil && au.currentTime >= hearUntil) { au.pause(); hearUntil = 0; }
   } else if (scene && (!au.paused || dirty)) {
     // a cut is left out of the video: playback steps over it
-    if (!au.paused && P.cuts && P.cuts.length) { const c = VC.cutAt(P.cuts, au.currentTime); if (c) au.currentTime = Math.min(c[1] + 0.001, au.duration || c[1]); }
+    const CU = (scene && scene.cuts) || P.cuts;  // the studio's cuts and, when on, the smoothed pauses
+    if (!au.paused && CU && CU.length) { const c = VC.cutAt(CU, au.currentTime); if (c) au.currentTime = Math.min(c[1] + 0.001, au.duration || c[1]); }
     let sc = scene;
     if (compare) { if (!plainScene) plainScene = VC.buildScene(data, { preset: "Plain", aspect: P.aspect }, measure); sc = plainScene; }
     const k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -710,7 +714,7 @@ let shownFillers = null;
 function renderWords() {
   const host = $("words"); host.innerHTML = ""; shownFillers = P.fillers;
   const nf = data.words.filter((w) => w.fl).length, nx = Object.keys(fixes).length;
-  $("fixCount").textContent = nx ? `${nx} correction${nx > 1 ? "s" : ""} waiting for Claude to re-time.` : "";
+  $("fixCount").textContent = nx ? `${nx} correction${nx > 1 ? "s" : ""}, in the captions and the video as shown.` : "";
   $("flCount").textContent = nf ? `${nf} in this recording` : "none tagged";
   data.words.forEach((w, i) => {
     const s = document.createElement("span"); s.id = "w" + i; const fx = i in fixes; s.textContent = fx ? (fixes[i] || base.words[i].w.trim()) : w.w.trim();
@@ -1244,7 +1248,7 @@ function state(t) { $("saveState").textContent = t; }
 /* what the Library shows of this recording without downloading its edits: how much was changed here, and the themes it explores */
 function editSummary() {
   const n = (o) => Object.keys(o || {}).length, out = { times: n(P.times), cuts: (P.cuts || []).length, cutSec: +VC.cutLength(P.cuts || []).toFixed(1), spans: (P.spans || []).length,
-    marks: n(P.marks), emph: n(P.edits), th: n(P.thEdits), deck: Array.isArray(P.deck) ? P.deck.length : 0 };
+    marks: n(P.marks), emph: n(P.edits), th: n(P.thEdits), deck: Array.isArray(P.deck) ? P.deck.length : 0, joins: n(P.breaks), punct: n(P.punctAdd), squeeze: +P.squeeze ? 1 : 0 };
   try {
     const cnt = {}, tl = thList(), cols = (data && data.themeColors) || [];
     for (let i = 0; i < data.words.length; i++) { if (data.words[i].fl || fixes[i] === "") continue; const k = effTh(i); if (k != null && tl[k]) cnt[k] = (cnt[k] || 0) + 1; }
@@ -1252,6 +1256,33 @@ function editSummary() {
   } catch (e) {}
   return out;
 }
+// ---------- staying signed in: Google's sign-in lasts an hour and only the Library page can renew it, by a round trip to Google that
+// leaves the page. Every edit waits in this device's storage until Drive has it; near the end of the hour, at a quiet moment
+// (paused, nothing open, no touch for 8 s), the studio saves, goes through the Library and comes back to the same place.
+const PEND = () => "vc2-pending:" + AID;
+function keepLocal(doc) { try { localStorage.setItem(PEND(), JSON.stringify(doc)); } catch (e) {} }
+function dropLocal(at) { try { const o = JSON.parse(localStorage.getItem(PEND()) || "null"); if (!o || o.updatedAt <= at) localStorage.removeItem(PEND()); } catch (e) {} }
+function localEdits() { try { return JSON.parse(localStorage.getItem(PEND()) || "null"); } catch (e) { return null; } }
+const tokenLeft = () => { const t = D.S.get("token", null); return t ? t.exp - Date.now() : 0; };
+let lastInput = Date.now();
+["pointerdown", "keydown", "wheel", "input"].forEach((k) => addEventListener(k, () => (lastInput = Date.now()), { capture: true, passive: true }));
+function quietNow() {
+  const ae = document.activeElement, open = document.querySelector("#tx .pop:not([hidden]), #txtime:not([hidden]), .sheet.open");
+  return au.paused && !open && !saving && Date.now() - lastInput > 8000 && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
+}
+function renewNow(ask) {
+  if (!ask && Date.now() - (D.S.get("renewAt", 0) || 0) < 240000) return false;  // at most every 4 minutes, so a refusal never loops
+  D.S.set("renewAt", Date.now());
+  try { sessionStorage.setItem("vc2-resume", JSON.stringify({ aid: AID, t: au.currentTime || 0, top: window.__tx && __tx.topWord ? __tx.topWord() : -1 })); } catch (e) {}
+  location.assign("./?renew=" + encodeURIComponent(location.pathname.split("/").pop() + location.search) + (ask ? "&ask=1" : ""));
+  return true;
+}
+function renewQuiet() { if (!quietNow() || !D.S.get("email", "")) return false; return renewNow(false); }
+setInterval(async () => {
+  if (!ready || document.visibilityState !== "visible" || tokenLeft() > 6 * 60000 || !quietNow() || !D.S.get("email", "")) return;
+  if (tokenLeft() > 100000) { clearTimeout(svT); await flush(); }
+  renewNow(false);
+}, 15000);
 function saveEdits(now) {
   if (!ready) return Promise.resolve();
   clearTimeout(svT); state("Saving…");
@@ -1262,8 +1293,12 @@ async function flush() {
   saving = true;
   const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, render: renderReq, glossary: GL, thumb: TH, deckReq };
   const summary = Object.assign({ base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, deckAt: deckReq && !(CAP && CAP.deckAt >= deckReq.at) ? deckReq.at : 0, updatedAt: doc.updatedAt }, editSummary());
-  try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; state("Saved"); }
-  catch (e) { state("Not saved"); toast(e instanceof D.AuthError ? "Google sign-in expired. Open the Library to sign in again; changes stay on this screen." : "Couldn't save to Drive: " + e.message, 5200); }
+  keepLocal(doc);  // until Drive has it, the edit waits on this device too
+  try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; state("Saved"); dropLocal(doc.updatedAt); }
+  catch (e) {
+    if (e instanceof D.AuthError) { state("Not saved · kept on this device"); if (!renewQuiet()) toast("Google sign-in ran out. The edits are kept on this device; the studio signs in again at the next pause.", 5200); }
+    else { state("Not saved"); toast("Couldn't save to Drive: " + e.message, 5200); }
+  }
   saving = false;
   if (again) { again = false; flush(); }
 }
@@ -1310,7 +1345,10 @@ function block(html) { $("blocker").innerHTML = html; $("blocker").style.display
 function remapKeys(obj, map) { const o = {}; for (const [k, v] of Object.entries(obj || {})) { const n = map[k]; if (n != null && n >= 0) o[n] = v; } return o; }
 async function boot() {
   if (!AID) return block(`No recording chosen. <a href="./#library">Open the Library</a>.`);
-  if (!D.token() || !D.canRead()) return block(`Google sign-in needed. <a href="./#library">Open the Library</a> to connect, then come back.`);
+  // a sign-in with less than 25 minutes left is renewed before anything loads, so a session has the full hour
+  if (D.canRead() && D.S.get("email", "") && tokenLeft() < 25 * 60000 && renewNow(false)) return;
+  const askAgain = `./?renew=${encodeURIComponent(location.pathname.split("/").pop() + location.search)}&ask=1`;
+  if (!D.token() || !D.canRead()) return block(`Google sign-in needed. <a href="${askAgain}">Sign in</a>, and the studio opens again here.`);
   try {
     state("Loading…");
     const inbox = await D.inbox(), cap = await D.findFolder("Captions", inbox);
@@ -1342,23 +1380,41 @@ async function boot() {
     if (tf.length) thumbFileId = tf[0].id;
     TH = VC.thumbDefaults(CAP.title);
     if (lf.length) { looksId = lf[0].id; try { const L = await D.getJson(looksId); if (L && L.looks) { looks = L.looks; drawLooks(); } } catch (e) {} }
-    let p = null;
+    let p = null, E0 = null;
     if (ef.length) {
       editsId = ef[0].id; const E = await D.getJson(editsId); p = E.params || null; renderReq = E.render || null; deckReq = E.deckReq || null; GL = Array.isArray(E.glossary) ? E.glossary : [];
       if (E.thumb && typeof E.thumb === "object") TH = Object.assign(TH, E.thumb);
       // Claude applies glossary requests in Notion before it refreshes glossary.json, so requests older than that copy are done
       if (GLOSS && GLOSS.updatedAt) GL = GL.filter((g) => !(g.at <= GLOSS.updatedAt));
       if ((E.base || 1) >= rev) fixes = E.fixes || {};
-      else if (p && CAP.remap && CAP.remap.from === (E.base || 1)) { p.edits = remapKeys(p.edits, CAP.remap.map); p.thEdits = remapKeys(p.thEdits, CAP.remap.map); p.marks = remapKeys(p.marks, CAP.remap.map); p.times = remapKeys(p.times, CAP.remap.map); }
+      else if (p && CAP.remap && CAP.remap.from === (E.base || 1)) { ["edits", "thEdits", "marks", "times", "breaks", "punctAdd"].forEach((k) => (p[k] = remapKeys(p[k], CAP.remap.map))); }
+      E0 = E;
     }
+    // edits that never reached Drive (the sign-in ran out) wait on this device: newer than Drive's copy, they win and are saved
+    const L = localEdits();
+    if (L && L.audioId === AID && (L.base || 1) >= rev && (L.updatedAt || 0) > ((E0 && E0.updatedAt) || 0)) {
+      p = L.params || p; fixes = L.fixes || {}; renderReq = L.render || renderReq; deckReq = L.deckReq || deckReq; GL = Array.isArray(L.glossary) ? L.glossary : GL;
+      if (L.thumb && typeof L.thumb === "object") TH = Object.assign(TH, L.thumb);
+      whenBuilt(() => { toast("Edits kept on this device while signed out are back, and saved.", 4200); });
+      setTimeout(() => saveEdits(true), 400);
+    } else if (L) dropLocal(Infinity);
     if (!p) { try { p = JSON.parse(localStorage.getItem("vc2-params") || "null"); } catch (e) {} }
     if (p) P = VC.params(p);
     hist = []; fut = []; syncUI();
     applyFixes(); renderLabel(); rebuild(); whenBuilt(renderWords);
     ready = true; state(ef.length ? "Saved" : "");
     syncSound();  // loads the audio at the chosen (or recommended) level
+    // back from renewing the sign-in: the same moment of the recording and the same place in the transcript
+    try {
+      const R0 = JSON.parse(sessionStorage.getItem("vc2-resume") || "null"); sessionStorage.removeItem("vc2-resume");
+      if (R0 && R0.aid === AID) {
+        const go = () => { if (R0.t) { au.currentTime = R0.t; dirty = true; } };
+        if (au.readyState >= 1) go(); else au.addEventListener("loadedmetadata", go, { once: true });
+        if (R0.top >= 0) whenBuilt(() => setTimeout(() => window.__tx && __tx.scrollToWord && __tx.scrollToWord(R0.top), 350));
+      }
+    } catch (e) {}
   } catch (e) {
-    if (e instanceof D.AuthError) return block(`Google sign-in expired. <a href="./#library">Open the Library</a> to sign in again.`);
+    if (e instanceof D.AuthError) { if (D.S.get("email", "") && renewNow(false)) return; return block(`Google sign-in ran out. <a href="./?renew=${encodeURIComponent(location.pathname.split("/").pop() + location.search)}&ask=1">Sign in again</a>, and the studio opens here.`); }
     block(`Couldn't open this recording: ${escH(e.message || String(e))}. <a href="./#library">Back to the Library</a>.`);
   }
 }
@@ -1374,11 +1430,11 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=30"></script>
-<script src="studio-stage.js?v=30"></script>
-<script src="transcript.js?v=30"></script>
-<script src="deck.js?v=30"></script>
-<script src="timeline.js?v=30"></script>
-<script src="timing.js?v=30"></script>
+<script src="ui.js?v=31"></script>
+<script src="studio-stage.js?v=31"></script>
+<script src="transcript.js?v=31"></script>
+<script src="deck.js?v=31"></script>
+<script src="timeline.js?v=31"></script>
+<script src="timing.js?v=31"></script>
 </body>
 </html>
