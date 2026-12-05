@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=29"></script>
-<link rel="stylesheet" href="arzaghi.css?v=29">
-<link rel="stylesheet" href="app.css?v=29">
-<link rel="stylesheet" href="transcript.css?v=29">
+<script src="arzaghi.js?v=30"></script>
+<link rel="stylesheet" href="arzaghi.css?v=30">
+<link rel="stylesheet" href="app.css?v=30">
+<link rel="stylesheet" href="transcript.css?v=30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,11 +319,11 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=29"></script>
-<script src="shared.js?v=29"></script>
-<script src="engine.js?v=29"></script>
-<script src="viavoce.tokens.js?v=29"></script>
-<script src="viavoce.js?v=29"></script>
+<script src="config.js?v=30"></script>
+<script src="shared.js?v=30"></script>
+<script src="engine.js?v=30"></script>
+<script src="viavoce.tokens.js?v=30"></script>
+<script src="viavoce.js?v=30"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -1241,6 +1241,17 @@ async function persistLooks() {
 // ---------- saving to Drive: Studio/<audio id>.edits.json (look, word corrections, render request)
 let svT = null, saving = false, again = false;
 function state(t) { $("saveState").textContent = t; }
+/* what the Library shows of this recording without downloading its edits: how much was changed here, and the themes it explores */
+function editSummary() {
+  const n = (o) => Object.keys(o || {}).length, out = { times: n(P.times), cuts: (P.cuts || []).length, cutSec: +VC.cutLength(P.cuts || []).toFixed(1), spans: (P.spans || []).length,
+    marks: n(P.marks), emph: n(P.edits), th: n(P.thEdits), deck: Array.isArray(P.deck) ? P.deck.length : 0 };
+  try {
+    const cnt = {}, tl = thList(), cols = (data && data.themeColors) || [];
+    for (let i = 0; i < data.words.length; i++) { if (data.words[i].fl || fixes[i] === "") continue; const k = effTh(i); if (k != null && tl[k]) cnt[k] = (cnt[k] || 0) + 1; }
+    out.themes = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, c]) => [tl[k], cols[k] || null, c]);
+  } catch (e) {}
+  return out;
+}
 function saveEdits(now) {
   if (!ready) return Promise.resolve();
   clearTimeout(svT); state("Saving…");
@@ -1250,7 +1261,7 @@ async function flush() {
   if (saving) { again = true; return; }
   saving = true;
   const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, render: renderReq, glossary: GL, thumb: TH, deckReq };
-  const summary = { base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, deckAt: deckReq && !(CAP && CAP.deckAt >= deckReq.at) ? deckReq.at : 0, updatedAt: doc.updatedAt };
+  const summary = Object.assign({ base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, deckAt: deckReq && !(CAP && CAP.deckAt >= deckReq.at) ? deckReq.at : 0, updatedAt: doc.updatedAt }, editSummary());
   try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; state("Saved"); }
   catch (e) { state("Not saved"); toast(e instanceof D.AuthError ? "Google sign-in expired. Open the Library to sign in again; changes stay on this screen." : "Couldn't save to Drive: " + e.message, 5200); }
   saving = false;
@@ -1321,10 +1332,13 @@ async function boot() {
     }
     REC = REC || "off";
     studioId = await D.ensureSub(inbox, "Studio", "The caption studio's saved looks, word corrections and render requests. Claude reads these.");
-    const [ef, lf, tf] = await Promise.all([
+    const [ef, lf, tf, nf] = await Promise.all([
       D.list(`'${studioId}' in parents and name = '${D.quote(AID + ".edits.json")}' and trashed = false`, "id,modifiedTime"),
       D.list(`'${studioId}' in parents and name = 'looks.json' and trashed = false`, "id,modifiedTime"),
-      D.list(`'${studioId}' in parents and name = '${D.quote(AID + ".thumbnail.png")}' and trashed = false`, "id,modifiedTime")]);
+      D.list(`'${studioId}' in parents and name = '${D.quote(AID + ".thumbnail.png")}' and trashed = false`, "id,modifiedTime"),
+      D.list(`'${studioId}' in parents and name = 'names.json' and trashed = false`, "id,modifiedTime").catch(() => [])]);
+    // his own name for the recording, given in the Library (Studio/names.json)
+    if (nf.length) { try { const own = (((await D.getJson(nf[0].id)).items || {})[AID] || {}).title; if (own) { CAP.title = own; document.title = own + " · Studio"; $("title").textContent = own; } } catch (e) {} }
     if (tf.length) thumbFileId = tf[0].id;
     TH = VC.thumbDefaults(CAP.title);
     if (lf.length) { looksId = lf[0].id; try { const L = await D.getJson(looksId); if (L && L.looks) { looks = L.looks; drawLooks(); } } catch (e) {} }
@@ -1360,11 +1374,11 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=29"></script>
-<script src="studio-stage.js?v=29"></script>
-<script src="transcript.js?v=29"></script>
-<script src="deck.js?v=29"></script>
-<script src="timeline.js?v=29"></script>
-<script src="timing.js?v=29"></script>
+<script src="ui.js?v=30"></script>
+<script src="studio-stage.js?v=30"></script>
+<script src="transcript.js?v=30"></script>
+<script src="deck.js?v=30"></script>
+<script src="timeline.js?v=30"></script>
+<script src="timing.js?v=30"></script>
 </body>
 </html>

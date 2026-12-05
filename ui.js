@@ -4,6 +4,10 @@
 (function () {
   "use strict";
   var root = document.documentElement;
+  /* focus rings only for the keyboard: a pointer press hides them (html.ptr) until Tab moves the focus again. Chrome otherwise
+     shows them on clicked controls after any shortcut key. */
+  document.addEventListener("pointerdown", function () { root.classList.add("ptr"); }, true);
+  document.addEventListener("keydown", function (e) { if (e.key === "Tab") root.classList.remove("ptr"); }, true);
   function ms(name, fb) { var v = getComputedStyle(root).getPropertyValue(name).trim(); var n = parseFloat(v); return isNaN(n) ? fb : /ms$/.test(v) ? n : /s$/.test(v) ? n * 1000 : n; }
   function reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
   function game() { return root.getAttribute("data-idiom") === "game"; }

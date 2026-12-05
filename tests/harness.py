@@ -33,6 +33,8 @@ LISTENPARTS = False  # the plain listening copy stored as byte parts (<id>.m4a.p
 EXTRA = {}          # Drive id -> (local file, content type): more files to serve (Via Voce slide media)
 ASSETS = []         # files listed in the "Via Voce assets" folder: [{"id", "name", "mimeType"}]
 UPLOADS = []        # names of files the studio uploaded with Drive's resumable protocol
+STUDIOLIST = []     # files the Library lists in the Studio folder, with their descriptions (edits summaries)
+NAMES = ""          # path of a names.json (his own names for recordings) in the Studio folder
 # the Library's recordings: (id, captions title or None = not processed yet, duration, put the summary in the description?)
 LIB = [(AID, json.load(open(CAPS)).get("title"), round(json.load(open(CAPS))["duration"]), True),
        ("LIBONLY000000000000000000000000", "Summary only in library.json", 300, False),
@@ -83,6 +85,8 @@ async def drive(route):
         if ".captions.json" in q: return await files([{"id": "CAPFILE", "name": AID + ".captions.json"}])
         if "name = 'library.json'" in q: return await files([{"id": "LIBJSON", "name": "library.json"}] if LIBJSON else [])
         if "glossary.json" in q: return await files([{"id": "GLOSS", "name": "glossary.json"}] if os.path.exists(GLOSSF) else [])
+        if "'STUDIO' in parents" in q and "name =" not in q: return await files(STUDIOLIST + ([{"id": "NAMES", "name": "names.json"}] if NAMES else []))
+        if "name = 'names.json'" in q: return await files([{"id": "NAMES", "name": "names.json"}] if NAMES else [])
         if ".edits.json" in q: return await files([{"id": "EDITS", "name": AID + ".edits.json"}] if EDITS else [])
         if ".full.m4a" in q:  # noise-reduced copies (the fixture's tone stands in for them)
             desc = lambda lv: json.dumps({"snr": 3.2, "rec": "full", "level": lv}) if CLEANDESC else ""
@@ -117,7 +121,7 @@ async def drive(route):
     for fid, (path, typ) in EXTRA.items():
         if p.path.endswith("/" + fid): return await route.fulfill(path=path, content_type=typ)
     for key, path, typ in (("/CAPFILE", CAPS, "application/json"), ("/GLOSS", GLOSSF, "application/json"), ("/EDITS", EDITS, "application/json"),
-                           ("/LIBJSON", LIBJSON, "application/json"), ("/" + AID, AUDIO, "audio/mp4"),
+                           ("/LIBJSON", LIBJSON, "application/json"), ("/NAMES", NAMES, "application/json"), ("/" + AID, AUDIO, "audio/mp4"),
                            ("/CLEANFULL", AUDIO, "audio/mp4"), ("/CLEANLIGHT", AUDIO, "audio/mp4")):
         if path and p.path.endswith(key): return await route.fulfill(path=path, content_type=typ)
     return await route.fulfill(status=404, json={"error": {"message": "not found"}})

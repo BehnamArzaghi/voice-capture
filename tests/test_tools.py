@@ -34,6 +34,10 @@ out = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "notes.p
                      capture_output=True, text=True, env=dict(os.environ, VN_WORK=d))
 lib = json.load(open(os.path.join(d, "Captions", "library.json")))
 C(out.returncode == 0 and lib["items"][FX["aid"]]["title"] == FX["title"], "publish: library.json carries the summary", out.stderr[-300:])
+_th = lib["items"][FX["aid"]].get("themes") or []
+_cap = json.load(open(FX["captions"]))["data"]
+C(_th and _th[0][0] in _cap["themes"] and all(len(x) == 3 for x in _th) and _th == sorted(_th, key=lambda x: -x[2]),
+  "publish: library.json lists the themes a recording explores, most words first", _th)
 C(os.path.exists(os.path.join(d, "Captions", FX["aid"] + ".captions.json")) and os.path.exists(os.path.join(d, "Captions", "glossary.json")),
   "publish: files written into the synced Captions folder")
 
@@ -126,6 +130,38 @@ subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=freque
 vc.cut_audio(sine, [[1.0, 2.0]], 3.0, f"{w}/sine_cut.flac")
 dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f"{w}/sine_cut.flac"], capture_output=True, text=True).stdout)
 C(abs(dur - 2.0) < 0.02, "cuts: the video's sound is the recording without its cuts", dur)
+
+# word edges: a voice over car-like rumble. The aligners' common faults: the first word after a pause placed in the pause
+# (its sound comes after it), a word that starts early, a word that ends late. A word placed right stays put.
+import numpy as np  # noqa: E402
+rng = np.random.default_rng(7); SRr = 16000; T = 8.0; tt = np.arange(int(T * SRr)) / SRr
+rumble = 0.25 * np.sin(2 * np.pi * 38 * tt) + 0.15 * np.sin(2 * np.pi * 71 * tt + 1) + 0.02 * rng.standard_normal(len(tt))
+voice = np.zeros_like(tt)
+for a, b in [(0.5, 0.9), (1.5, 1.8), (1.85, 2.3), (3.5, 4.0), (5.0, 5.3), (6.5, 6.9)]:
+    m = (tt >= a) & (tt < b); env = np.sin(np.pi * (tt[m] - a) / (b - a)) ** 0.3
+    voice[m] = env * sum(0.05 / h * np.sin(2 * np.pi * 160 * h * tt[m]) for h in range(1, 14))
+xs = (rumble + voice).astype(np.float32)
+Ww = [{"w": " okay", "s": 0.5, "e": 0.9}, {"w": " so", "s": 0.9, "e": 1.5}, {"w": " we'll", "s": 1.85, "e": 2.3},
+      {"w": " see", "s": 3.0, "e": 4.0}, {"w": " what", "s": 5.0, "e": 6.2}, {"w": " fun", "s": 6.5, "e": 6.9}]
+sp = vc.speech_mask(xs)
+C(sp[int(0.7 * 100)] and not sp[int(1.2 * 100)] and not sp[int(3.2 * 100)], "edges: the rumble reads as quiet, the voice as speech",
+  [bool(sp[q]) for q in (70, 120, 320)])
+R, rep = vc.refine_edges(Ww, xs, sp)
+near = lambda v, t, tol=0.07: abs(v - t) <= tol
+C(near(R[1]["s"], 1.47) and near(R[1]["e"], 1.8, 0.06), "edges: a word placed in the pause moves onto its sound, after the pause", R[1])
+C(near(R[3]["s"], 3.46) and R[3]["e"] == 4.0, "edges: a word that starts in the quiet starts where its voice does", R[3])
+C(R[4]["s"] == 5.0 and near(R[4]["e"], 5.36), "edges: a word that runs on into the quiet ends with its voice", R[4])
+C(R[0] == Ww[0] and R[2] == Ww[2] and R[5] == Ww[5] and rep == {"moved": 1, "start": 1, "end": 1}, "edges: words placed right stay put", rep)
+quiet = (rumble).astype(np.float32)
+C(vc.refine_edges(Ww, quiet)[0] == Ww, "edges: with no voice at all, nothing moves")
+ew = tempfile.mkdtemp()
+o = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "notes.py"), "edges", FX["audio"], FX["captions"]],
+                   capture_output=True, text=True, env=dict(os.environ, VN_WORK=ew))
+ec = json.load(open(os.path.join(ew, FX["aid"], "captions.json"))) if o.returncode == 0 else {}
+ed = ec.get("data", {})
+C(o.returncode == 0 and ec.get("rev") == cap.get("rev") and len(ed["words"]) == len(cap["data"]["words"]) and ed.get("terms") == cap["data"].get("terms")
+  and [w.get("th") for w in ed["words"]] == [w.get("th") for w in cap["data"]["words"]] and ec.get("edgesAt"),
+  "edges: notes.py edges re-checks old captions; words, rev, tags and terms stay", o.stderr[-400:])
 
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)

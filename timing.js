@@ -51,6 +51,7 @@
       if (!el) { el = h("div", { class: "tmw", "data-i": i }, h("span", {}), h("i", { class: "h a", "aria-hidden": "true" }), h("i", { class: "h b", "aria-hidden": "true" })); EL.set(i, el); wordsBox.append(el); }
       const I = X.info(i); el.firstChild.textContent = I.text || I.orig;
       el.style.left = xOf(s) + "px"; el.style.width = Math.max(3, (e - s) * pp) + "px";
+      { const sr = el.querySelector(".xsnap"); if (i === M.i && !sr && X.snapRow) el.append(X.snapRow(() => M.i)); else if (i !== M.i && sr) sr.remove(); }
       el.classList.toggle("on", i === M.i); el.classList.toggle("moved", !!(M.draft[i] ? !same(M.draft[i], X.info(i).b) : I.moved)); el.classList.toggle("cut", I.cut); el.classList.toggle("st", I.rm);
     }
     for (const [i, el] of EL) if (!seen.has(i)) { el.remove(); EL.delete(i); }
@@ -71,7 +72,7 @@
     const g = cv.getContext("2d"), I = X.INK, pp = pps(); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
     const cy = Math.round(hh * 0.66), amp = hh * 0.26, cols = Math.floor(w / 3), vals = X.wave ? X.wave(M.v0, M.v1, cols) : new Float32Array(cols), now = au.currentTime || 0;
     const sel = M.i >= 0 ? T(M.i) : null;
-    if (sel) { g.fillStyle = I.acc; g.globalAlpha = 0.1; g.fillRect(xOf(sel[0]), 70, (sel[1] - sel[0]) * pp, hh - 70); g.globalAlpha = 0.9; g.fillRect(Math.round(xOf(sel[0])), 66, 1, hh - 66); g.fillRect(Math.round(xOf(sel[1])), 66, 1, hh - 66); }
+    if (sel) { g.fillStyle = I.acc; g.globalAlpha = 0.1; g.fillRect(xOf(sel[0]), 78, (sel[1] - sel[0]) * pp, hh - 78); g.globalAlpha = 0.9; g.fillRect(Math.round(xOf(sel[0])), 74, 1, hh - 74); g.fillRect(Math.round(xOf(sel[1])), 74, 1, hh - 74); }
     for (let c = 0; c < cols; c++) {
       const tm = M.v0 + ((M.v1 - M.v0) * (c + 0.5)) / cols, v = Math.max(1, vals[c] * amp * 2), inSel = sel && tm >= sel[0] && tm <= sel[1], cut = P.cuts && P.cuts.length && VC.cutAt(P.cuts, tm);
       g.fillStyle = cut ? I.neutral : inSel ? I.ink : tm <= now ? I.ink : I.ink2; g.globalAlpha = cut ? 0.3 : inSel ? 0.95 : tm <= now ? 0.75 : 0.5;
@@ -93,8 +94,8 @@
 
   // ---------- open, close
   function hint() {
-    q("#tmhint").textContent = X.touch ? "drag a word to move it · drag the edges of the lit word to stretch it · drag the sound to look along · pinch to zoom"
-      : "drag a word to move it · drag the edges of the lit word to stretch it · drag the sound to look along · ← → 10 ms (shift 50 ms; alt the end) · tab the next word · esc closes";
+    q("#tmhint").textContent = X.touch ? "drag a word to move it · drag the edges of the lit word to stretch it · the arrows above it snap it to its sound · pinch to zoom"
+      : "drag a word to move it · drag the edges of the lit word to stretch it · the arrows above it snap it to its sound · drag the sound to look along · ← → 10 ms (shift 50 ms; alt the end) · tab the next word · esc closes";
   }
   function open(i, pinned) {
     if (!X.exists(i)) return;

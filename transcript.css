@@ -9,6 +9,7 @@ body.tx-on{overflow:hidden}
 #tx .tile{font:500 12px/1 var(--font-label-role);color:var(--ink)}
 #tx .tile.acc{color:var(--on-field)}
 #tx :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+html.ptr #tx :focus-visible,html.ptr #txtime :focus-visible{outline:none}
 #tx canvas{display:block}
 html.logui .wrap,html.logui #blocker{display:none!important}
 
@@ -24,7 +25,29 @@ html.logui .wrap,html.logui #blocker{display:none!important}
 #tx .tbtns .sep{width:1px;height:18px;background:var(--line);margin:0 4px}
 #tx .tile[aria-pressed="false"]{color:var(--muted)}
 #tx .tile[aria-pressed="true"]{background:var(--tint);color:var(--ink)}
-#tx .xviews{display:inline-flex;gap:2px}
+#tx .xviews{display:inline-flex;align-items:center;gap:4px}
+/* small icon buttons: undo, redo, the thumbnail, the play bar's */
+#tx .ib.xi{min-width:30px;height:28px;padding:0 6px;border-color:transparent;background:transparent;color:var(--muted)}
+#tx .ib.xi:hover{color:var(--ink);background:var(--tint)}
+#tx .ib.xi:disabled{opacity:.35;cursor:default;background:transparent}
+#tx .ib.xi[aria-pressed="true"]{color:var(--ink);background:var(--tint)}
+[data-idiom="game"] #tx .ib.xi{border-color:transparent;clip-path:none}
+#tx .xur{display:inline-flex;gap:0}
+/* transcript / video: one button, the open one larger, lit and first */
+#tx .xswap{appearance:none;display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 8px 0 7px;border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius);background:var(--surface);color:var(--muted);cursor:pointer;transition:background-color var(--duration-tap) var(--i-ease-move)}
+#tx .xswap:hover{background:var(--tint)}
+#tx .xswap .ic{display:inline-flex;align-items:center;justify-content:center;border-radius:calc(var(--radius) * .7);transform-origin:50% 50%}
+#tx .xswap .ic svg{width:14px;height:12px;display:block}
+#tx .xswap .sl{font-style:normal;font:400 13px/1 var(--font-label-role);color:var(--neutral);order:1}
+#tx .xswap[data-main="transcript"] .ic[data-v="transcript"],#tx .xswap[data-main="video"] .ic[data-v="video"]{order:0;padding:3px 5px}
+#tx .xswap[data-main="transcript"] .ic[data-v="transcript"] svg,#tx .xswap[data-main="video"] .ic[data-v="video"] svg{width:21px;height:17px}
+#tx .xswap[data-main="transcript"] .ic[data-v="video"],#tx .xswap[data-main="video"] .ic[data-v="transcript"]{order:2;opacity:.75}
+#tx .xswap.lit[data-main="transcript"] .ic[data-v="transcript"],#tx .xswap.lit[data-main="video"] .ic[data-v="video"]{background:var(--tint);color:var(--ink)}
+[data-idiom="game"] #tx .xswap{border-radius:0;clip-path:var(--pix);border:var(--stroke-rule) solid var(--ink)}
+/* render video, up front */
+#tx #txrender{margin-left:6px;height:30px;padding:0 12px;white-space:nowrap}
+#tx #txrender.asked{color:var(--ink);background:var(--tint)}
+#tx #txrender.asked::before{content:"";width:6px;height:6px;border-radius:var(--i-dot-radius);background:var(--ok);margin-right:2px}
 #tx .body{position:relative;flex:1;min-height:0;display:flex}
 
 /* ---------- side panels: preferences (left: the default look; right: the picture) */
@@ -146,8 +169,25 @@ html.touch #tx .sl .slx{display:block}
 [data-idiom="game"] #tx .xnow{border-radius:0;clip-path:var(--pix)}
 
 /* ---------- playback */
-#tx #txpb{flex:none;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:10px clamp(14px,3vw,30px) 14px;border-top:var(--stroke-hair) solid var(--line);font-size:11px;color:var(--muted)}
-#tx .xscrub{position:relative;flex:1 1 240px;height:34px;cursor:pointer;touch-action:none}
+#tx #txpb{flex:none;display:flex;align-items:center;gap:6px 8px;padding:6px clamp(12px,2.4vw,26px) 8px;border-top:var(--stroke-hair) solid var(--line);font-size:11px;color:var(--muted)}
+#tx #txpb .ib.xi{height:28px;min-width:30px}
+#tx #txplay{height:28px;min-width:58px}
+#tx .xscrub{position:relative;flex:1 1 200px;height:26px;cursor:pointer;touch-action:none}
+/* the speed dial: a 270° arc; drag up or down */
+#tx .xdial{position:relative;flex:none;width:32px;height:32px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;border-radius:50%;user-select:none;-webkit-user-select:none}
+#tx .xdial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(135deg);overflow:visible}
+#tx .xdial circle{fill:none;stroke-width:2.2;stroke-linecap:round}
+#tx .xdial .trk{stroke:var(--line);stroke-dasharray:75 100}
+#tx .xdial .arc{stroke:var(--muted);stroke-dasharray:18.75 100;transition:stroke var(--duration-tap) var(--i-ease-move)}
+#tx .xdial.off1 .arc,#tx .xdial.live .arc{stroke:var(--accent)}
+#tx .xdial b{position:relative;font:500 9.5px/1 var(--font-label-role);font-variant-numeric:tabular-nums;color:var(--ink);letter-spacing:-.02em}
+#tx .xdial:hover{background:var(--tint)}
+/* over the picture (video view, desktop): quiet until the pointer comes to the picture */
+#tx[data-pb="float"] #txpb{position:absolute;left:50%;bottom:14px;transform:translate(-50%,4px);width:min(720px,calc(100% - 40px));z-index:6;border:var(--stroke-hair) solid color-mix(in srgb,var(--neutral) 60%,transparent);border-radius:calc(var(--radius) * 1.4);padding:4px 10px;background:color-mix(in srgb,var(--surface) 84%,transparent);-webkit-backdrop-filter:blur(10px) saturate(1.1);backdrop-filter:blur(10px) saturate(1.1);box-shadow:0 8px 24px color-mix(in srgb,#000 12%,transparent);opacity:0;transition:opacity var(--duration-settle) var(--i-ease-leave),transform var(--duration-settle) var(--i-ease-leave)}
+#tx[data-pb="float"] #txvbox:hover #txpb,#tx[data-pb="float"] #txpb:focus-within,#tx[data-pb="float"] #txpb.wake,html.touch #tx[data-pb="float"] #txpb{opacity:1;transform:translate(-50%,0);transition-timing-function:var(--i-ease)}
+#tx[data-pb="float"] #txpb .xscrub{height:20px}
+[data-idiom="game"] #tx[data-pb="float"] #txpb{border-radius:0;clip-path:var(--pix)}
+#tx[data-pb="under"] #txpb{border-top:0;padding:2px 8px 4px}
 #tx .xscrub canvas{position:absolute;inset:0;width:100%;height:100%}
 #tx .xscrub i{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);left:0;pointer-events:none}
 #tx .pbt{font:500 11.5px var(--font-label-role);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:7.5em}
@@ -157,7 +197,7 @@ html.touch #tx .sl .slx{display:block}
 [data-idiom="game"] #tx #txpic .stage{border-radius:0;clip-path:var(--pix)}
 
 /* ---------- cards (word, held words, stretch, slide): a panel that arrives where it acts; docked as a sheet on a phone */
-#tx .pop{position:fixed;z-index:260;background:var(--surface);color:var(--ink);border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 6px 24px color-mix(in srgb,#000 8%,transparent);padding:10px 12px 12px;font:12.5px/1.45 var(--font-label-role);max-width:min(360px,calc(100vw - 20px));transform-origin:50% 0}
+#tx .pop{position:fixed;z-index:260;background:var(--surface);color:var(--ink);border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 6px 24px color-mix(in srgb,#000 8%,transparent);padding:10px 12px 12px;font:12.5px/1.45 var(--font-label-role);max-width:min(360px,calc(100vw - 20px));transform-origin:50% 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #tx .pop[hidden]{display:none}
 #tx .pop.glide{transition:left var(--duration-settle) var(--i-ease-move),top var(--duration-settle) var(--i-ease-move)}
 [data-idiom="game"] #tx .pop{border-radius:0;clip-path:var(--pix);border:var(--stroke-rule) solid var(--ink);box-shadow:none}
@@ -224,6 +264,11 @@ html.touch #tx .sl .slx{display:block}
 #tx #txsel .thd>summary::-webkit-details-marker{display:none}
 #tx #txsel .thd>summary::after{content:" +"}#tx #txsel .thd[open]>summary::after{content:" −"}
 #tx #txinsp .field input{font-size:16px}
+#tx .xfa .xall{appearance:none;flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 6px;border:0;border-radius:var(--radius);background:none;color:var(--muted);font:500 10.5px/1 var(--font-label-role);cursor:pointer;white-space:nowrap;opacity:.8}
+#tx .xfa .xall i{width:10px;height:10px;border:var(--stroke-hair) solid var(--muted);border-radius:calc(var(--radius) * .5);flex:none}
+#tx .xfa .xall:hover{color:var(--ink);opacity:1}
+#tx .xfa .xall[aria-pressed="true"]{color:var(--ink);background:var(--tint);opacity:1}
+#tx .xfa .xall[aria-pressed="true"] i{background:var(--ink);border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--tint)}
 #tx #txtoast{position:fixed;left:50%;bottom:74px;transform:translate(-50%,10px);z-index:420;font:500 12px/1.2 var(--font-label-role);color:var(--ground);background:var(--ink);padding:8px 12px;border-radius:var(--radius);opacity:0;pointer-events:none;white-space:nowrap;transition:opacity var(--t-out) var(--i-ease-leave),transform var(--t-out) var(--i-ease-leave)}
 #tx #txtoast.xon{opacity:1;transform:translate(-50%,0);transition:opacity var(--duration-word) var(--i-ease),transform var(--duration-word) var(--i-ease)}
 [data-idiom="game"] #tx #txtoast{border-radius:0;clip-path:var(--pix)}
@@ -300,12 +345,40 @@ html.touch #tx .sl .slx{display:block}
 #tx .tlbar .sp{flex:1}
 #tx .tlbar .zlab{font:500 11px/1 var(--font-label-role);color:var(--muted);font-variant-numeric:tabular-nums;min-width:4.5em;text-align:center}
 #tx .tlv{position:relative;overflow-x:auto;overflow-y:hidden;margin:0 16px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;touch-action:pan-x;overscroll-behavior-x:contain;border-radius:var(--radius);background:color-mix(in srgb,var(--ink) 3%,var(--ground))}
-#tx .tlin{position:relative;height:var(--tlh,152px)}
+#tx .tlin{position:relative;height:var(--tlh,156px)}
 #tx .tlcv{position:sticky;left:0;top:0;display:block;pointer-events:none}
-#tx .tlhit{position:absolute;left:0;right:0;top:0;height:76px;cursor:text;touch-action:pan-x}
+#tx .tlhit{position:absolute;left:0;right:0;top:0;height:80px;cursor:text;touch-action:pan-x}
+/* the words row (zoomed in): blocks that drag; the lit one carries the snap arrows */
+#tx .tlwd{position:absolute;left:0;right:0;top:57px;height:22px;z-index:4;pointer-events:none}
+#tx .tlwd[hidden]{display:none}
+#tx .tw{position:absolute;top:0;height:22px;display:flex;align-items:center;padding:0 3px;pointer-events:auto;border-radius:calc(var(--radius) * .5);background:color-mix(in srgb,var(--surface) 72%,transparent);box-shadow:inset 0 0 0 var(--stroke-hair) color-mix(in srgb,var(--neutral) 75%,transparent);font:var(--body-weight) 11.5px/1 var(--font-body-role);color:var(--ink2);cursor:grab;touch-action:pan-x;white-space:nowrap;user-select:none;-webkit-user-select:none;transition:background-color var(--duration-tap) var(--i-ease-move),color var(--duration-tap) var(--i-ease-move)}
+#tx .tw .tx{flex:1;overflow:hidden;pointer-events:none}
+#tx .tw:hover,#tx .tw.hov{background:var(--accsoft);color:var(--ink)}
+#tx .tw.on{z-index:3;background:var(--field);color:var(--on-field);box-shadow:none;touch-action:none}
+#tx .tw.moved:not(.on){box-shadow:inset 0 -2px 0 var(--accent),inset 0 0 0 var(--stroke-hair) var(--neutral)}
+#tx .tw.cut{opacity:.45}
+#tx .tw.st .tx{text-decoration:line-through}
+#tx .tw.drag{cursor:grabbing;transition:none;z-index:5}
+#tx .tw .h{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;display:none;touch-action:none;z-index:1}
+#tx .tw .h.a{left:-5px}#tx .tw .h.b{right:-5px}
+#tx .tw.on .h{display:block}
+html:not(.touch) #tx .tw:hover .h{display:block}
+#tx .tw.on .h::after{content:"";position:absolute;left:4px;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--on-field);opacity:.8}
+[data-idiom="game"] #tx .tw{border-radius:0}
+/* snap arrows above a lit word (the timeline's and the timing overlay's): on hover, always on a touch screen */
+#tx .xsnap{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);display:flex;gap:1px;padding:2px;background:var(--surface);color:var(--ink2);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) var(--neutral);opacity:0;pointer-events:none;transition:opacity var(--duration-tap) var(--i-ease-move);z-index:9;font-weight:400}
+#tx .xsnap::after{content:"";position:absolute;left:0;right:0;top:100%;height:7px}
+#tx .tw.on:hover .xsnap,#tx .tmw.on:hover .xsnap,#tx .xsnap:focus-within,html.touch #tx .tw.on .xsnap,html.touch #tx .tmw.on .xsnap{opacity:1;pointer-events:auto}
+#tx .xsnap button{appearance:none;border:0;background:none;color:inherit;width:26px;height:22px;display:grid;place-items:center;border-radius:calc(var(--radius) * .6);cursor:pointer;pointer-events:auto}
+#tx .xsnap button:hover{background:var(--tint);color:var(--ink)}
+[data-idiom="game"] #tx .xsnap{border-radius:0;clip-path:var(--pix);box-shadow:none;border:var(--stroke-rule) solid var(--ink)}
+/* the hovered word, on the picture */
+#tx .xhov{position:absolute;z-index:3;pointer-events:none;border-radius:calc(var(--radius) * .6);background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
+#tx .xhov[hidden]{display:none}
+#tx .xw.hov{background-color:var(--accsoft)}
 #tx .tlrow{position:absolute;left:0;right:0;display:flex;flex-direction:row;justify-content:flex-start;align-items:center;gap:0;padding:0;margin:0;border-top:var(--stroke-hair) dashed color-mix(in srgb,var(--neutral) 50%,transparent)}
-#tx .tlrow.looks{top:80px;height:30px}
-#tx .tlrow.slides{top:114px;height:34px}
+#tx .tlrow.looks{top:84px;height:30px}
+#tx .tlrow.slides{top:118px;height:34px}
 #tx .tlname{position:sticky;left:4px;z-index:5;flex:none;padding:3px 5px;border-radius:var(--radius);background:color-mix(in srgb,var(--ground) 82%,transparent);font:500 9.5px/1 var(--font-label-role);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);pointer-events:none;white-space:nowrap}
 #tx .tlfirst{margin:6px 16px 0}
 #tx .tlpf{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin:0 16px 8px;padding:8px 10px;background:var(--surface);border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius)}
@@ -335,14 +408,14 @@ html.touch #tx .sl .slx{display:block}
 #tx .edge::after{content:"";position:absolute;top:6px;bottom:6px;left:5px;width:2px;border-radius:1px;background:var(--ink);opacity:0;transition:opacity var(--duration-tap) var(--i-ease-move)}
 #tx .lkblk:hover .edge::after,#tx .sblk:hover .edge::after,#tx .edge.live::after{opacity:.55}
 [data-idiom="game"] #tx .lkblk,[data-idiom="game"] #tx .sblk{border-radius:0}
-#tx .tlsel{position:absolute;top:0;height:76px;background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 1px 0 0 var(--accent),inset -1px 0 0 var(--accent);pointer-events:none;z-index:4}
+#tx .tlsel{position:absolute;top:0;height:80px;background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 1px 0 0 var(--accent),inset -1px 0 0 var(--accent);pointer-events:none;z-index:4}
 #tx .tlsel[hidden]{display:none}
-#tx .cutb{top:0;height:76px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--ink) 22%,transparent) 0 1.5px,transparent 1.5px 6px),color-mix(in srgb,var(--ground) 55%,transparent);box-shadow:inset 1px 0 0 var(--ink2),inset -1px 0 0 var(--ink2);z-index:3}
+#tx .cutb{top:0;height:80px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--ink) 22%,transparent) 0 1.5px,transparent 1.5px 6px),color-mix(in srgb,var(--ground) 55%,transparent);box-shadow:inset 1px 0 0 var(--ink2),inset -1px 0 0 var(--ink2);z-index:3}
 #tx .cutb.on{box-shadow:inset 0 0 0 var(--stroke-rule) var(--accent)}
 #tx .cutb .ck{position:absolute;left:50%;top:4px;transform:translateX(-50%);font:500 10px/1 var(--font-label-role);color:var(--ink);background:var(--surface);padding:3px 5px;border-radius:var(--radius);white-space:nowrap;box-shadow:0 0 0 var(--stroke-hair) var(--neutral)}
-#tx .tlfloat{position:absolute;top:6px;z-index:7;transform:translateX(-50%);display:flex;gap:3px;animation:txin var(--duration-word) var(--i-ease) both}
+#tx .tlfloat{display:inline-flex;align-items:center;gap:3px;animation:txin var(--duration-word) var(--i-ease) both}
 #tx .tlfloat[hidden]{display:none}
-#tx .tlfloat .tile{height:26px;font-size:11.5px;box-shadow:var(--panel-shadow)}
+#tx .tlfloat .tile{height:26px;font-size:11.5px}
 
 /* ---------- the slide card */
 #tx #txdeck{width:min(440px,calc(100vw - 20px));max-height:min(78vh,720px);overflow-y:auto;overscroll-behavior:contain}
@@ -378,10 +451,10 @@ html.touch #tx .sl .slx{display:block}
 #txtime .tmhead .read{color:var(--muted);font-variant-numeric:tabular-nums}
 #txtime .tmhead .sp{flex:1}
 #txtime .tmhead .tile{height:26px;font-size:11.5px}
-#txtime .tmview{position:relative;height:190px;overflow:hidden;touch-action:none;cursor:grab;border-top:var(--stroke-hair) solid var(--line);border-bottom:var(--stroke-hair) solid var(--line);background:color-mix(in srgb,var(--ink) 3%,var(--surface))}
+#txtime .tmview{position:relative;height:198px;overflow:hidden;touch-action:none;cursor:grab;border-top:var(--stroke-hair) solid var(--line);border-bottom:var(--stroke-hair) solid var(--line);background:color-mix(in srgb,var(--ink) 3%,var(--surface))}
 #txtime .tmview.panning{cursor:grabbing}
 #txtime canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
-#txtime .tmw{position:absolute;top:22px;height:44px;display:flex;align-items:center;justify-content:center;padding:0 2px;overflow:hidden;background:color-mix(in srgb,var(--surface) 82%,transparent);border-radius:calc(var(--radius) * .5);box-shadow:inset 0 0 0 var(--stroke-hair) var(--neutral);font:var(--body-weight) 15px/1 var(--font-body-role);color:var(--ink2);white-space:nowrap;cursor:grab;touch-action:none;transition:background-color var(--duration-tap) var(--i-ease-move),color var(--duration-tap) var(--i-ease-move)}
+#txtime .tmw{position:absolute;top:30px;height:44px;display:flex;align-items:center;justify-content:center;padding:0 2px;overflow:hidden;background:color-mix(in srgb,var(--surface) 82%,transparent);border-radius:calc(var(--radius) * .5);box-shadow:inset 0 0 0 var(--stroke-hair) var(--neutral);font:var(--body-weight) 15px/1 var(--font-body-role);color:var(--ink2);white-space:nowrap;cursor:grab;touch-action:none;transition:background-color var(--duration-tap) var(--i-ease-move),color var(--duration-tap) var(--i-ease-move)}
 #txtime .tmw span{overflow:visible;pointer-events:none}
 #txtime .tmw:hover{color:var(--ink);background:var(--tint)}
 #txtime .tmw.on{z-index:3;color:var(--on-field);background:var(--field);box-shadow:none;font-weight:500}
@@ -398,7 +471,7 @@ html.touch #tx .sl .slx{display:block}
 #txtime .tmw.sq{animation:tmsq var(--duration-settle) var(--i-ease-move)}
 @keyframes tmsq{from{background:var(--acclit)}}
 [data-idiom="game"] #txtime .tmw{border-radius:0}
-#txtime .tmorig{position:absolute;top:70px;height:4px;background:var(--neutral);opacity:.8;border-radius:2px;pointer-events:none}
+#txtime .tmorig{position:absolute;top:78px;height:4px;background:var(--neutral);opacity:.8;border-radius:2px;pointer-events:none}
 #txtime .tmph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--accent);pointer-events:none;z-index:4}
 #txtime .tmedge{position:absolute;top:0;bottom:0;width:44px;pointer-events:none;z-index:5;opacity:0;transition:opacity var(--duration-tap) var(--i-ease-move)}
 #txtime .tmedge.l{left:0;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 30%,transparent),transparent)}
@@ -408,6 +481,8 @@ html.touch #tx .sl .slx{display:block}
 #txtime .tmfoot .ds-first{margin:0}
 #txtime.held .tmhead .tile,#txtime.held .tmfoot{display:none}
 #txtime.held .tmview{cursor:ew-resize}
+#txtime.held .xsnap{display:none}
+#txtime .tmw.on .xsnap{bottom:calc(100% + 2px)}
 
 @media (max-width:899px){
   #tx #txtoast{bottom:132px}
@@ -419,7 +494,10 @@ html.touch #tx .sl .slx{display:block}
   #tx #txlog{padding:16px 22px 50px 22px}
   #tx .blk .bt{display:none}
   #tx .blk.playing::before{left:-10px}
-  #tx #txpb .xscrub{flex-basis:100%;order:9}
+  #tx #txpb{flex-wrap:wrap}
+  #tx #txpb .xscrub{flex:1 1 calc(100% - 96px);order:9;height:22px}
+  #tx #txpb .pbt{order:10;min-width:0;margin-left:auto}
+  #tx #txpb .xdial{margin-left:auto}
   #tx #txvid{flex:none!important}
   #tx[data-view="video"] #txvbox{height:min(40vh,58vw);flex:none;padding:6px 8px}
   #tx[data-view="thumbnail"] #txvid{flex:1!important;overflow-y:auto}
@@ -431,7 +509,7 @@ html.touch #tx .sl .slx{display:block}
   #txtime .tmband{border-radius:0;border-left:0;border-right:0}
   #txtime .tmview{height:170px}
 }
-@media (max-width:640px){ #tx .tbtns i.sep:last-of-type{display:none} #tx .tbtns .xviews{margin-left:0} }
-@media (pointer:coarse){ #tx .opts button{height:32px;padding:0 9px} #tx .ib{height:36px;min-width:40px} #tx .acts.icons .ib{flex-direction:column;gap:3px;height:auto;min-height:44px;min-width:54px;padding:6px 6px 5px} #tx .acts.icons .ib .ibl{display:block;font:500 10.5px/1 var(--font-label-role);white-space:nowrap} #tx .xchip{height:32px} #txtime .tmw .h{width:24px} #txtime .tmw .h.a{left:-12px} #txtime .tmw .h.b{right:-12px} #tx .edge{width:20px} #tx .edge.a{left:-4px} #tx .edge.b{right:-4px} }
+@media (max-width:640px){ #tx .tbtns i.sep:last-of-type{display:none} #tx .tbtns .xviews{margin-left:0} #tx #txrender{margin-left:auto} #tx #txrender .r2{display:none} }
+@media (pointer:coarse){ #tx .xswap,#tx #txrender,#tx #txplay{height:36px} #tx .ib.xi{height:36px;min-width:36px} #tx .tw .h{width:20px} #tx .tw .h.a{left:-10px} #tx .tw .h.b{right:-10px} #tx .xsnap button{width:34px;height:30px} #tx .opts button{height:32px;padding:0 9px} #tx .ib{height:36px;min-width:40px} #tx .acts.icons .ib{flex-direction:column;gap:3px;height:auto;min-height:44px;min-width:54px;padding:6px 6px 5px} #tx .acts.icons .ib .ibl{display:block;font:500 10.5px/1 var(--font-label-role);white-space:nowrap} #tx .xchip{height:32px} #txtime .tmw .h{width:24px} #txtime .tmw .h.a{left:-12px} #txtime .tmw .h.b{right:-12px} #tx .edge{width:20px} #tx .edge.a{left:-4px} #tx .edge.b{right:-4px} }
 html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!important;cursor:ew-resize!important}
 @media (prefers-reduced-motion:reduce){#tx *,#txtime *{animation:none!important;transition:none!important}}

@@ -15,7 +15,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `viavoce.js`, `studio-stage.js` | Via Voce (Gen 2): the stage around the captions (slides, images, clips, tetris, caption plate, grain), shared by studio and renderer; and the slide editing (`window.__stage`: `deckNow`, `openSlide`, `addSlide`, `useDraft`, `askDraft`) |
 | `transcript.js`, `transcript.css` | The studio's interface: three centre views (transcript, video, thumbnail) over the studio's code, one home per function, one undo history; stretches in their own looks; cards (`place`/`show`/`shut`), cuts and word times (`cutAdd`, `cutDrop`, `timeSet`). Shares its internals with the three files below as `window.__txi` |
 | `deck.js` | The slide card (`__txi.deck`): layout, time, text, cards, media, captions. Beside the picture on a desktop (over the transcript column), a sheet on a phone. `window.__stage.card` |
-| `timeline.js` | The video view's timeline (`__txi.timeline`): zoom, sound, words, looks and slides tracks with draggable edges, cuts (select, trim, keep, hear the join), the pause finder |
+| `timeline.js` | The video view's timeline (`__txi.timeline`): zoom, sound, words (blocks to drag, stretch and snap once zoomed in), looks and slides tracks with draggable edges, cuts (select, trim, keep, hear the join), the pause finder |
 | `timing.js` | The word-timing overlay (`__txi.timing`): hold a word and drag (closes on release), or double-click to keep it open (move, stretch edges, nudge, zoom) |
 | `viavoce.tokens.js` | **Generated** by `tools/build_styles.py` from `design/viavoce.json` + `design/tokens.json`: the stage's themes, idioms, layouts and polyominoes |
 | `engine.js` | Caption engine (video frames, stretches in other looks with their transitions, and thumbnails with `buildThumb`/`drawThumb`). The studio and the renderers share it, so changes show in both |
@@ -35,7 +35,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 ```bash
 python3 tests/test_tools.py        # pipeline checks, a few seconds
 python3 tests/run_tests.py         # browser tests, about 1 minute; screenshots in tests/shots/
-python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript
+python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit
 ```
 - The tests serve the repo locally and stand in for Google Drive with local files. They need Playwright for Python and a Chrome or Chromium: `python3 tools/notes.py setup` installs them, or `pip install playwright && playwright install chromium`.
 - Look at the screenshots for anything visual. Check both a phone viewport (390×844) and a desktop one (1440×900).
@@ -64,7 +64,13 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 
 ## The studio (LOG view)
 - `studio.html` opens straight into the LOG view (`transcript.js`), first built from Behnam's LOG artifact (https://claude.ai/artifact/TVxQGdFmDkQpJhpLA4HoLP) and now drawn in Arzaghi2.0. The old tabs stay in the page, hidden (`html.logui .wrap`), and their code keeps running: saving, rendering, thumbnails, sheets. `?classic=1` shows the old page instead.
-- Header: `‹ library`, the pixel title (VIA VOCE), the recording's name, save state, undo/redo, the panel buttons (looks, picture), and the view switch (transcript · video · thumbnail; keys 1 2 3; remembered per device). LOG's filter, sets, theme filter cards, time map and page/mark/select tools were taken out as not serving captioning.
+- Header: `‹ library`, the pixel title (VIA VOCE), the recording's name (from `Studio/names.json` when renamed in the Library), save state, undo/redo icons, the panel buttons (looks, picture), one transcript/video button (`#txswap`: the open view's icon is larger, lit and on the left; a tap swaps), the thumbnail icon (`#txthumbb`), and `#txrender` (render video: asks for a render, `renderReq`). Keys 1 2 3; the view is remembered per device. LOG's filter, sets, theme filter cards, time map and page/mark/select tools were taken out as not serving captioning.
+- Play bar (`#txpb`): back 5 s, play, on 5 s (← → with nothing held), time, scrub, the speed dial (`.xdial`: drag up/down, tap steps, double-click 1×), "jump to the word" (`prefs.jump`, default on: `jumpTo(i)` shows a word selected while paused) and follow. `layout()` puts it over the bottom of the picture in the desktop video view (`data-pb="float"`, shown on hover, focus or `.wake`; always on touch), under the picture on a phone, at the foot otherwise.
+- One hover: `TXI.hover(i)` lights a word in the transcript (`.xw.hov`), the timeline (`.tw`) and the picture (`.xhov`, from the scene's boxes).
+- Word timing shared by the timeline's word blocks and the overlay: `wdStart`, `wdApply` (neighbours give way, `TMIN` 40 ms), `wdLabel`; snapping: `voiced(t0, t1)` finds sound in `TXI.wave`, `soundOf(i)` (a word in a pause takes the next sound), `snapWord(i, "a" | "m" | "b")`, `snapRow` (the three arrows over a lit word).
+- Corrections: `correct(i, v, also)`; the word field's "all N" (`sameAs(i)`, exact characters, struck words left out) applies one correction everywhere as one step.
+- The held-words card opens on release with a mouse or pen (`TX.ptr`), not during the drag. Cards keep inside the window (`place` sets `maxHeight`, cards scroll).
+- Focus rings show only after Tab: `ui.js` puts `ptr` on `<html>` on pointer use.
 - One home per function:
   - Words (corrections, strikes, emphasis, marks, themes, glossary requests): the transcript (word card on tap, selection card on drag or hold). A word tapped on the picture opens the same card (`openWord` is overridden).
   - Stretches (held words played in another look, then back to the default): the "play this stretch in" row of the held-words card; each stretch's chip in the transcript opens its card (look, transition in, transition out, length, preview, back to the default). The left panel lists them; the video view's timeline shows them as a looks track.
@@ -89,9 +95,10 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 
 ## Data contracts (keep backward compatible)
 - `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, data}`. `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.
-- `Captions/library.json`: `{items: {id: {rev, title, duration, notion, videoId, videoAt, srtId}}}`. The Library reads this, and also each file's Drive description (older runs); whichever is newer wins.
+- `Captions/library.json`: `{items: {id: {rev, title, duration, notion, videoId, videoAt, srtId, noise, themes}}}`. `themes`: up to five `[name, Notion colour, words]`, most words first (`notes.py publish`). The Library reads this, and also each file's Drive description (older runs); whichever is newer wins.
+- `Studio/names.json`: `{v: 1, items: {id: {title, at}}}`, names given in the Library. The Library and the studio show them over `title`; the pipeline never writes it.
 - `Captions/glossary.json`: a copy of the Notion Glossary. `updatedAt` marks which studio requests are done.
-- `Studio/<id>.edits.json`, written by the studio: `{base, params, fixes, render, glossary, thumb}`.
+- `Studio/<id>.edits.json`, written by the studio: `{base, params, fixes, render, glossary, thumb}`. Its Drive description is a summary the Library reads without opening the file: `{base, fixes, glossary, renderAt, deckAt, updatedAt, times, cuts, cutSec, spans, marks, emph, th, deck, themes}` (`editSummary`; the edit meter weighs these).
   - `thumb`: `{title, subtitle, follow, look, tSize, subRatio, rule, edits, thEdits}`. `follow: true` means the video's look (`params`); otherwise `look` holds its own, like a saved look. Its `edits` and `thEdits` are keyed by word and occurrence (`"myth#0"`), not by index, so they survive changes to the text.
   - `params.thEdits` maps a word index to a theme name, with `""` for no theme. Older edits use numeric indices.
   - `params.thOff` lists hidden themes. Like `edits` and `thEdits`, it belongs to the recording and is never saved in a look.

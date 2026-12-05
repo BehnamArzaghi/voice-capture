@@ -22,10 +22,23 @@
   const tc = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return `${m}:${x.toFixed(2).padStart(5, "0")}`; };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches, touch = matchMedia("(hover:none)").matches;
   if (touch) document.documentElement.classList.add("touch");
-  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, pic: true, tags: null, tools: null, arrive: true };
+  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, jump: true, pic: true, tags: null, tools: null, arrive: true };
   const prefs = Object.assign({}, PF0, (() => { try { return JSON.parse(localStorage.getItem("vc-tx") || "{}"); } catch (e) { return {}; } })());
   const savePrefs = () => { try { localStorage.setItem("vc-tx", JSON.stringify(prefs)); } catch (e) {} };
 
+  // ---------- icons for the header and the play bar (1.5 px strokes, currentColor)
+  const sv = (w, hh, d) => `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    undo: sv(16, 16, `<path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8h-3"/>`),
+    redo: sv(16, 16, `<path d="m10.5 3.5 3 3-3 3"/><path d="M13.5 6.5h-7a4 4 0 0 0 0 8h3"/>`),
+    audio: sv(20, 16, `<path d="M2 8v0M5 5.5v5M8 2.5v11M11 5v6M14 3.5v9M17 6.5v3"/>`),
+    video: sv(20, 16, `<rect x="1.5" y="3" width="12.5" height="10" rx="1.5"/><path d="m14 6.5 4.5-2.5v8L14 9.5"/>`),
+    frame: sv(16, 16, `<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="m2.5 11.5 3.5-3.5 2.5 2.5 2-2 3 3"/><circle cx="10.5" cy="5.8" r="1"/>`),
+    back5: sv(20, 16, `<path d="M4 4.5A6 6 0 1 1 3 9"/><path d="M4 1.5v3h3"/><text x="10" y="11" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="inherit">5</text>`),
+    fwd5: sv(20, 16, `<path d="M16 4.5A6 6 0 1 0 17 9"/><path d="M16 1.5v3h-3"/><text x="10" y="11" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="inherit">5</text>`),
+    target: sv(16, 16, `<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2M8 13.2v2M.8 8h2M13.2 8h2"/>`),
+    follow: sv(16, 16, `<path d="M3 3.5h10M3 7h7M3 10.5h10"/><path d="m11.5 12 1.5 1.8 1.8-3.3"/>`),
+  };
   // ---------- the view
   const tx = h("div", { id: "tx", role: "dialog", "aria-label": "Transcript" });
   tx.innerHTML = `
@@ -34,27 +47,30 @@
     <h1 class="xmark">Via Voce</h1>
     <span class="date" id="txdate"></span><span class="kept" id="txkept" aria-live="polite"></span>
     <div class="tbtns">
-      <button class="tile" id="txundo" type="button" disabled data-tip="undo\n\nEvery change here is one step: words, looks, timing, cuts, slides.">undo</button><button class="tile" id="txredo" type="button" disabled>redo</button>
+      <span class="xur"><button class="ib xi" id="txundo" type="button" disabled aria-label="undo" data-tip="undo · ⌘Z\n\nEvery change here is one step: words, looks, timing, cuts, slides.">${ICON.undo}</button><button class="ib xi" id="txredo" type="button" disabled aria-label="redo" data-tip="redo · ⇧⌘Z">${ICON.redo}</button></span>
       <i class="sep" aria-hidden="true"></i>
       <button class="tile" id="txtagsb" type="button" aria-pressed="true" data-tip="looks\n\nThe default look and its stretches, on the left.">looks</button><button class="tile" id="txtoolsb" type="button" aria-pressed="true" data-tip="picture\n\nThe captions as they will look, on the right.">picture</button>
       <i class="sep" aria-hidden="true"></i>
-      <span class="xviews" id="txviews" role="group" aria-label="View"><button class="tile" type="button" data-v="transcript" data-tip="transcript · 1\n\nRead and correct the words.">transcript</button><button class="tile" type="button" data-v="video" data-tip="video · 2\n\nThe picture with its timeline: looks, slides, cuts.">video</button><button class="tile" type="button" data-v="thumbnail" data-tip="thumbnail · 3\n\nThe still image for the video.">thumbnail</button></span>
+      <span class="xviews" id="txviews" role="group" aria-label="View"><button class="xswap" id="txswap" type="button" data-main="transcript" aria-label="transcript or video: switch" data-tip="transcript / video · 1 2\n\nThe larger one is open; a tap swaps them.">
+        <span class="ic" data-v="transcript" aria-hidden="true">${ICON.audio}</span><i class="sl" aria-hidden="true">/</i><span class="ic" data-v="video" aria-hidden="true">${ICON.video}</span></button><button class="ib xi" id="txthumbb" type="button" data-v="thumbnail" aria-label="thumbnail" aria-pressed="false" data-tip="thumbnail · 3\n\nThe still image for the video.">${ICON.frame}</button></span>
+      <button class="tile acc" id="txrender" type="button" data-tip="render video\n\nClaude renders the video in this look, with these words, timing and cuts, on its next run.">render<span class="r2"> video</span></button>
     </div>
   </div>
   <div class="body">
     <aside class="side" id="txtags" aria-label="Looks">
-      <details open id="txspansd"><summary>stretches</summary><div id="txspans"></div></details>
+      <details open id="txspansd" hidden><summary>stretches</summary><div id="txspans"></div></details>
       <div id="txctl"></div>
     </aside>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txtl" aria-label="Timeline"></div><div id="txtinfo"></div></div>
       <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
-        <button class="tile acc" id="txplay" type="button">play</button>
-        <div class="opts" id="txrate" role="group" aria-label="Speed"></div>
-        <button class="tile" id="txfollow" type="button" data-tip="follow\n\nThe transcript keeps the playing word in sight.">follow</button>
-        <div class="xscrub" id="txscrub"><canvas id="txscv"></canvas><i id="txph"></i></div>
+        <button class="ib xi" id="txback5" type="button" aria-label="back 5 seconds" data-tip="back 5 s · ←">${ICON.back5}</button><button class="tile acc" id="txplay" type="button">play</button><button class="ib xi" id="txfwd5" type="button" aria-label="on 5 seconds" data-tip="on 5 s · →">${ICON.fwd5}</button>
         <span class="pbt" id="txpbt"></span>
+        <div class="xscrub" id="txscrub"><canvas id="txscv"></canvas><i id="txph"></i></div>
+        <div class="xdial" id="txrate" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="0.5" aria-valuemax="2.5" data-tip="speed\n\nDrag up or down; a double-click goes back to 1×. ↑ ↓ when it is focused."><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="trk" cx="16" cy="16" r="13"/><circle class="arc" cx="16" cy="16" r="13"/></svg><b id="txratev">1×</b></div>
+        <button class="ib xi" id="txsnapb" type="button" aria-pressed="true" aria-label="the picture jumps to the selected word" data-tip="jump to the word\n\nThe picture shows the word you select in the transcript or the timeline.">${ICON.target}</button>
+        <button class="ib xi" id="txfollow" type="button" aria-label="follow" data-tip="follow\n\nThe transcript keeps the playing word in sight.">${ICON.follow}</button>
       </div>
     </main>
     <aside class="side" id="txcol" aria-label="Side column"></aside>
@@ -215,6 +231,7 @@
     if (!blocks) parts.push(`<p class="empty">${set ? "nothing in the transcript answers this filter." : "no words yet."}</p>`);
     box.innerHTML = parts.join(""); TX.arrive.clear(); TX.lastNow = -1;
     restoreSel(); selDraw(); nowMark(true); mmDraw(); keptUI();
+    if (HOV.i >= 0) { HOV.el = $(`#txc [data-i="${HOV.i}"]`); if (HOV.el) HOV.el.classList.add("hov"); }
   }
   $("#txc").addEventListener("click", (e) => {
     const el = e.target.closest(".el"); if (el) { el.classList.toggle("open"); return; }
@@ -262,12 +279,16 @@
     if (on.length) act(`struck · ${plural(on.length, "word")}`, () => { on.forEach((i) => (fixes[i] = "")); });
     else act(`back · ${plural(ids.length, "word")}`, () => { ids.forEach((i) => { if (fixes[i] === "") delete fixes[i]; }); ids.forEach((i) => TX.arrive.add(i)); });
   }
-  function correct(i, v) {
-    v = String(v || "").replace(/\s+/g, " ").trim(); const I = info(i), cur = I.rm ? "" : (i in fixes ? fixes[i] : I.orig);
-    if (v === cur) return false;
-    act(v ? `corrected · ${v}` : `struck · ${I.orig}`, () => { if (!v) fixes[i] = ""; else if (v === I.orig) delete fixes[i]; else fixes[i] = v; TX.arrive.add(i); });
+  function correct(i, v, also) {
+    v = String(v || "").replace(/\s+/g, " ").trim(); const I = info(i);
+    const now = (q) => { const Q = q === i ? I : info(q); return Q.rm ? "" : (q in fixes ? fixes[q] : Q.orig); };
+    const ids = [i, ...(also || [])].filter((q) => now(q) !== v); if (!ids.length) return false;
+    const where = ids.length > 1 ? ` · ${ids.length} places` : "";
+    act(v ? `corrected · ${v}${where}` : `struck · ${I.orig}${where}`, () => { ids.forEach((q) => { const o = base.words[q].w.trim(); if (!v) fixes[q] = ""; else if (v === o) delete fixes[q]; else fixes[q] = v; TX.arrive.add(q); }); });
     return true;
   }
+  /* the other words written with exactly the same characters as this one (struck words left out) */
+  function sameAs(i) { const t = info(i).text, out = []; if (!t) return out; for (let q = 0; q < N(); q++) { if (q === i || !exists(q)) continue; const Q = info(q); if (!Q.rm && Q.text === t) out.push(q); } return out; }
   function retype(ids, v) {  // a stretch, retyped: the words take the new ones in order; extra new words join the last, missing ones are struck
     const toks = String(v || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean), ws = ids.filter((i) => !info(i).fl || i in fixes);
     if (!ws.length) return;
@@ -309,6 +330,94 @@
   }
   function seek(t) { au.currentTime = clamp(t, 0, au.duration || data.duration || 0); dirty = true; TX.userScroll = 0; nowMark(true); }
   function playFrom(i) { seek(WT(i)[0] - 0.3); au.play().catch(() => {}); }
+  function jumpTo(i) {
+    if (!prefs.jump || !au.paused || !exists(i) || thumbOn) return; const [s0, e0] = WT(i), t = s0 + Math.min(0.12, Math.max(0, e0 - s0) / 2);
+    if (Math.abs((au.currentTime || 0) - t) < 0.005) return; au.currentTime = clamp(t, 0, au.duration || data.duration || 0); dirty = true; nowMark(false);
+  }
+  function jump(d) { seek((au.currentTime || 0) + d); drawScrub(); pbWake(); }
+
+  // ---------- one word under the pointer, lit the same way in the transcript, the timeline and the picture
+  const HOV = { i: -1, el: null };
+  const hovBox = (() => { const st = document.getElementById("stage"); if (!st) return null; const b = h("i", { class: "xhov", hidden: true, "aria-hidden": "true" }); st.append(b); return b; })();
+  function hover(i) {
+    if (i === HOV.i) return; HOV.i = i; TX.hover = i;
+    if (HOV.el) HOV.el.classList.remove("hov"); HOV.el = i >= 0 ? $(`#txc [data-i="${i}"]`) : null; if (HOV.el) HOV.el.classList.add("hov");
+    hoverPic(); if (TXI.timeline && TXI.timeline.hover) TXI.timeline.hover(i);
+  }
+  function hoverPic() {
+    if (!hovBox) return; const sc = typeof compare !== "undefined" && compare && plainScene ? plainScene : scene;
+    const b = HOV.i >= 0 && !thumbOn && sc ? (boxes || []).find((x) => x.i === HOV.i) : null; if (!b) { hovBox.hidden = true; return; }
+    const px = 4, L = ((b.x - px) / sc.W) * 100, T = ((b.y - px) / sc.H) * 100;
+    Object.assign(hovBox.style, { left: L + "%", top: T + "%", width: ((b.w + px * 2) / sc.W) * 100 + "%", height: ((b.h + px * 2) / sc.H) * 100 + "%" }); hovBox.hidden = false;
+  }
+  $("#txc").addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; const w = e.target.closest && e.target.closest(".xw"); hover(w ? +w.dataset.i : -1); });
+  $("#txc").addEventListener("pointerleave", () => hover(-1));
+  { const st = document.getElementById("stage"); if (st) {
+    st.addEventListener("pointermove", (e) => { if (e.pointerType === "touch" || thumbOn || !scene) return; const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * scene.W, y = ((e.clientY - r.top) / r.height) * scene.H;
+      const hit = (boxes || []).find((b) => x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y && y <= b.y + b.h); hover(hit ? hit.i : -1); st.style.cursor = hit && au.paused ? "pointer" : ""; });
+    st.addEventListener("pointerleave", () => { hover(-1); st.style.cursor = ""; }); } }
+
+  // ---------- word timing, shared by the timeline and the timing overlay: a word moves (or one of its edges does) and the words
+  // beside it give way, down to 40 ms, never further. Snapping moves a word onto its sound: its start to where the sound starts,
+  // its middle to the sound's middle, or its end to where the sound ends (its length kept).
+  const TMIN = 0.04;
+  const nbw = (i, d) => { let k = i + d; while (k >= 0 && k < N() && !exists(k)) k += d; return k >= 0 && k < N() ? k : -1; };
+  function wdStart(i, kind) { const p = nbw(i, -1), n = nbw(i, 1); return { i, kind, se: WT(i).slice(), p, n, P0: p >= 0 ? WT(p).slice() : null, N0: n >= 0 ? WT(n).slice() : null }; }
+  function wdApply(D, dt) {
+    const [s0, e0] = D.se, len = e0 - s0, lo = D.P0 ? D.P0[0] + TMIN : 0, hi = D.N0 ? D.N0[1] - TMIN : DUR() || e0 + 10;
+    let s = s0, e = e0;
+    if (D.kind === "move") { s = clamp(s0 + dt, lo, Math.max(lo, hi - len)); e = s + len; }
+    else if (D.kind === "a") s = clamp(s0 + dt, lo, e0 - TMIN);
+    else e = clamp(e0 + dt, s0 + TMIN, hi);
+    const d = { [D.i]: [s, e] };
+    if (D.p >= 0) d[D.p] = s < D.P0[1] ? [D.P0[0], s] : D.P0.slice();
+    if (D.n >= 0) d[D.n] = e > D.N0[0] ? [e, D.N0[1]] : D.N0.slice();
+    return d;
+  }
+  const wdWord = (i) => { const I = info(i); return I.text || I.orig; };
+  function wdLabel(D, patch) { const [s, e] = patch[D.i], w = wdWord(D.i); return D.kind === "move" ? `moved · “${w}” · ${s >= D.se[0] ? "+" : "−"}${Math.abs(s - D.se[0]).toFixed(2)} s` : `stretched · “${w}” · ${(e - s).toFixed(2)} s`; }
+  /* voiced stretches between t0 and t1, from the waveform once decoded (else the loudness): [[a, b], ...] in seconds */
+  function voiced(t0, t1) {
+    t0 = Math.max(0, t0); const step = 0.01, n = Math.max(8, Math.round((t1 - t0) / step)); if (!TXI.wave) return [];
+    const v = TXI.wave(t0, t1, n), srt = Array.from(v).sort((a, b) => a - b), lo = srt[Math.floor(n * 0.12)], hi = srt[Math.floor(n * 0.97)];
+    if (!(hi - lo > 0.04)) return [];
+    const thr = lo + 0.3 * (hi - lo), runs = []; let a = -1;
+    for (let k = 0; k <= n; k++) { const on = k < n && v[k] > thr; if (on && a < 0) a = k; else if (!on && a >= 0) { runs.push([a, k]); a = -1; } }
+    const out = []; runs.forEach((r) => { const L = out[out.length - 1]; if (L && r[0] - L[1] < 4) L[1] = r[1]; else out.push(r.slice()); });
+    return out.filter((r) => r[1] - r[0] >= 3).map(([x, y]) => [t0 + x * step, t0 + y * step]);
+  }
+  /* the sound a word belongs to: the stretch it overlaps most; a word sitting in a pause takes the sound after it, as the
+     aligner tends to leave the first word after a pause early */
+  function soundOf(i) {
+    const [s, e] = WT(i), R = voiced(s - 0.8, e + 1.2); if (!R.length) return null;
+    const ov = (r) => Math.max(0, Math.min(e, r[1]) - Math.max(s, r[0])), inW = R.reduce((a, r) => a + ov(r), 0);
+    if (inW < (e - s) * 0.3) { const nx = R.find((r) => r[0] >= s - 0.02 && r[0] - e < 0.8); if (nx) return nx; }
+    let best = null, bv = -1; R.forEach((r) => { const v = ov(r) || -Math.min(Math.abs(r[0] - e), Math.abs(r[1] - s)) - 1; if (v > bv) { bv = v; best = r; } });
+    return best;
+  }
+  function snapWord(i, how) {
+    if (!exists(i)) return false; const [s, e] = WT(i), len = e - s, r = soundOf(i);
+    if (!r) { toast("no clear sound near this word"); return false; }
+    // in running speech one stretch can hold several words: snap to its edge only when that edge is near the word
+    const near = (t, x) => Math.abs(t - x) <= Math.max(0.35, len);
+    let ns = s;
+    if (how === "a") { if (!near(r[0], s) && r[1] - r[0] > len * 2.5) { toast("the sound starts too far from this word"); return false; } ns = r[0]; }
+    else if (how === "b") { if (!near(r[1], e) && r[1] - r[0] > len * 2.5) { toast("the sound ends too far from this word"); return false; } ns = r[1] - len; }
+    else { const a = r[1] - r[0] > len * 2.5 ? Math.max(r[0], s - len) : r[0], b = r[1] - r[0] > len * 2.5 ? Math.min(r[1], e + len) : r[1]; ns = (a + b) / 2 - len / 2; }
+    if (Math.abs(ns - s) < 0.005) { toast(`“${wdWord(i)}” already sits on its sound`); return false; }
+    const D = wdStart(i, "move"), patch = wdApply(D, ns - s);
+    timeSet(patch, `snapped ${how === "a" ? "left" : how === "b" ? "right" : "to the middle"} · “${wdWord(i)}”`); return true;
+  }
+  const SNAPS = [["a", "snap left", "The word starts where its sound starts.", `<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v10M13 7H5.5M8 4.5 5.5 7 8 9.5"/></svg>`],
+    ["m", "snap to the middle", "The word is centred on its sound.", `<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v10M1.5 7h4M3.5 5 5.5 7 3.5 9M14.5 7h-4M12.5 5 10.5 7l2 2"/></svg>`],
+    ["b", "snap right", "The word ends where its sound ends.", `<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2v10M3 7h7.5M8 4.5 10.5 7 8 9.5"/></svg>`]];
+  /* the snap buttons, for a lit word (the timeline's or the timing overlay's): small arrows with their description on hover */
+  function snapRow(getI, after) {
+    const row = h("span", { class: "xsnap", role: "group", "aria-label": "Snap the word to its sound" });
+    SNAPS.forEach(([k, name, desc, svg]) => { const b = h("button", { type: "button", "data-snap": k, "aria-label": `${name}: ${desc}`, "data-tip": `${name}\n\n${desc}` }); b.innerHTML = svg;
+      b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); }); b.addEventListener("click", (e) => { e.stopPropagation(); const i = getI(); if (i >= 0 && snapWord(i, k) && after) after(i); }); row.append(b); });
+    return row;
+  }
 
   // ---------- held words: the browser's selection, drawn as LOG draws it (one band per line, whole words)
   const sortIds = (ids) => [...new Set(ids)].sort((a, b) => a - b);
@@ -320,15 +429,22 @@
   }
   const heldNow = () => { const s = selWords(); return s.length ? s : !$("#txsel").hidden ? TX.held : []; };
   let selT = 0;
+  /* a mouse or pen drag across the words opens the card when it lets go, not while it is still dragging */
+  $("#txc").addEventListener("pointerdown", (e) => { if (e.pointerType !== "touch" && e.button === 0) TX.ptr = true; });
+  const ptrUp = () => { if (!TX.ptr) return; TX.ptr = false; clearTimeout(selT); selT = setTimeout(selCheck, 20); };
+  document.addEventListener("pointerup", ptrUp, true); document.addEventListener("pointercancel", ptrUp, true);
   document.addEventListener("selectionchange", () => {
-    if (!TX.open) return; selDraw(); clearTimeout(selT);
-    selT = setTimeout(() => {
+    if (!TX.open) return; selDraw(); clearTimeout(selT); if (TX.ptr) return;
+    selT = setTimeout(selCheck, 140);
+  });
+  function selCheck() {
+    {
       const pop = $("#txsel"); if (pop.contains(document.activeElement)) return;
       const ids = selWords();
       if (ids.length) { closeInsp(); const s = getSelection(); openSel(ids, s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : null); }
       else if (!pop.hidden && !pop.matches(":hover") && !TX.keyHold) closeSel();
-    }, 140);
-  });
+    }
+  }
   function restoreSel() {
     if ($("#txsel").hidden || !TX.held.length || $("#txsel").contains(document.activeElement)) return;
     const a = $(`#txc [data-i="${TX.held[0]}"]`), b = $(`#txc [data-i="${TX.held[TX.held.length - 1]}"]`); if (!a || !b) return;
@@ -382,10 +498,16 @@
     pop.style.bottom = "";
     if (!r) return;
     if (was && how === "scroll" && pop.matches(":hover")) return;
-    const W = pop.offsetWidth, H = pop.offsetHeight, vw = innerWidth, vh = vvH();
-    let x = clamp(r.left, 10, vw - W - 10), y = r.bottom + 8; if (y + H > vh - 10) y = r.top - H - 8; if (y < 10) y = Math.min(vh - H - 10, r.bottom + 8);
+    pop.style.maxHeight = "";
+    const W = pop.offsetWidth, H = pop.offsetHeight, vw = innerWidth, vh = vvH(), below = vh - r.bottom - 18, above = r.top - 18;
+    let x = clamp(r.left, 10, vw - W - 10), y;
+    if (H <= below) y = r.bottom + 8;
+    else if (H <= above) y = r.top - H - 8;
+    else if (below >= above) y = Math.min(r.bottom + 8, vh - 10 - Math.min(H, 220));
+    else y = Math.max(10, r.top - 8 - H);
+    y = Math.max(10, y);
     pop.classList.toggle("glide", was && how === "move" && !reduced);
-    pop.style.left = x + "px"; pop.style.top = Math.max(10, y) + "px";
+    pop.style.left = x + "px"; pop.style.top = y + "px"; pop.style.maxHeight = Math.max(120, vh - y - 10) + "px";
     if (!was && how !== "flip" && window.UI) UI.arrive(pop, y < r.top ? "below" : "above");
   }
   /* fill a card and put it in place: a card already open grows or shrinks from where it was */
@@ -405,6 +527,7 @@
     }
     pop.hidden = true; pop.classList.remove("glide"); pop.style.removeProperty("--drag");
   }
+  tx.addEventListener("toggle", (e) => { const d = e.target, pop = d.closest && d.closest(".pop"); if (pop && d.open) requestAnimationFrame(() => { const r = d.getBoundingClientRect(), R0 = pop.getBoundingClientRect(); if (r.bottom > R0.bottom) pop.scrollTop += Math.min(r.bottom - R0.bottom + 8, r.top - R0.top - 8); }); }, true);
   { let G = null;  // a docked card's grab: drag it down to close, or tap it
     const up = () => { if (!G) return; const { pop, dy, t } = G; G = null; pop.classList.remove("dragging"); const v = dy / Math.max(1, performance.now() - t);
       if (dy < 4 || dy > pop.offsetHeight / 3 || (v > 0.6 && dy > 24)) { const f = CLOSERS[pop.id]; if (f) f(); } pop.style.removeProperty("--drag"); };
@@ -479,7 +602,7 @@
     const thd = h("details", { class: "thd" }, h("summary", {}, "theme"), fld, sug, themeChips(ids, redraw), scopeRow(redraw));
     if (prefs.selTheme) thd.open = true; thd.addEventListener("toggle", () => { prefs.selTheme = thd.open; savePrefs(); });
     const r = rect || ($(`#txc [data-i="${ids[ids.length - 1]}"]`) || $("#txc")).getBoundingClientRect();
-    show(pop, [head, h("div", { class: "lab" }, "play this stretch in"), lk, acts, cap, thd], r); heldUI(); selDraw();
+    show(pop, [head, h("div", { class: "lab" }, "play this stretch in"), lk, acts, cap, thd], r); heldUI(); selDraw(); jumpTo(ids[0]);
   }
   function retypeField(ids, pop) {
     const cur = words(ids).map((i) => (fixes[i] === "" ? "" : info(i).text)).filter(Boolean).join(" ");
@@ -563,8 +686,8 @@
     seek(Math.max(0, T - d - 1.2)); au.play().catch(() => {});
   }
   function renderSpans() {
-    const box = $("#txspans"); if (!box || !TX.open) return; const list = SPANS();
-    if (!list.length) { box.replaceChildren(h("p", { class: "xhint" }, "hold words in the transcript, then pick a look: that stretch plays in it, then the captions go back to the default look below.")); return; }
+    const box = $("#txspans"); if (!box || !TX.open) return; const list = SPANS(); $("#txspansd").hidden = !list.length;
+    if (!list.length) { box.replaceChildren(); return; }
     box.replaceChildren(...list.map((sp, k) => {
       const { pal, font } = lookPal(sp.look), c = h("button", { type: "button", class: "spcard", "data-s": k },
         h("span", { class: "pv", style: `background:${pal.bg};color:${pal.ink};font-family:'${font}'` }, sp.name),
@@ -614,22 +737,26 @@
     TX.editing = null;
     if (editing) { acts.append(sb, tb, mb, pb); kids.splice(1, 0, editField(i)); } else acts.append(cb, sb, tb, mb, pb);
     kids.push(acts);
-    show(pop, kids, el ? el.getBoundingClientRect() : null); heldUI();
+    show(pop, kids, el ? el.getBoundingClientRect() : null); heldUI(); jumpTo(i);
     if (editing) { const inp = pop.querySelector("input[data-edit]"); inp.focus({ preventScroll: true }); inp.select(); }
   }
   /* correcting in the card: a tap opens the word ready to type. enter keeps it and closes the card, tab keeps it and goes on to
      the next word (shift-tab, the one before), esc leaves it as it was; tapping elsewhere keeps what was typed */
   function editField(i) {
     const I = info(i), v0 = I.rm ? "" : I.text, inp = h("input", { value: v0, "data-edit": "", "aria-label": "Corrected word", maxlength: "80", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
-    TX.editing = { i, inp, v0 };
+    const same = I.rm ? [] : sameAs(i); TX.editing = { i, inp, v0, same, all: false };
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); commitEdit(); closeInsp(); }
       else if (e.key === "Tab") { e.preventDefault(); commitEdit(); const j = step(i, e.shiftKey ? -1 : 1); requestAnimationFrame(() => { if (j >= 0) { toView(j); openInsp(j, true); } else closeInsp(); }); }
       else if (e.key === "Escape") { e.preventDefault(); TX.editing = null; closeInsp(); }
     });
-    return h("div", { class: "field" }, inp);
+    if (!same.length) return h("div", { class: "field" }, inp);
+    const ab = h("button", { class: "xall", type: "button", "aria-pressed": "false", "data-tip": `every “${v0}”\n\nThe correction goes to all ${same.length + 1} places with exactly these characters, as one step.` }, h("i", { "aria-hidden": "true" }), `all ${same.length + 1}`);
+    ab.addEventListener("pointerdown", (e) => e.preventDefault());
+    ab.onclick = () => { const E = TX.editing; if (!E) return; E.all = !E.all; ab.setAttribute("aria-pressed", String(E.all)); inp.focus({ preventScroll: true }); };
+    return h("div", { class: "field xfa" }, inp, ab);
   }
-  function commitEdit() { const E = TX.editing; TX.editing = null; if (E && E.inp.value.trim() !== E.v0.trim()) correct(E.i, E.inp.value); }
+  function commitEdit() { const E = TX.editing; TX.editing = null; if (E && E.inp.value.trim() !== E.v0.trim()) correct(E.i, E.inp.value, E.all ? E.same : null); }
   function closeInsp() { if (TX.editing) commitEdit(); shut($("#txinsp")); TX.pin = -1; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); heldUI(); }
   CLOSERS.txinsp = closeInsp;
   const step = (i, d) => { let q = i + d; while (q >= 0 && q < N() && (!exists(q) || !$(`#txc [data-i="${q}"]`))) q += d; return q >= 0 && q < N() ? q : -1; };
@@ -657,9 +784,29 @@
   function buildTools() {}
 
   // ---------- playback: the scrub as the loudness of the voice, the playing word lit in the log
-  const RATES = [1, 1.25, 1.5, 2];
-  RATES.forEach((r) => { const b = h("button", { type: "button", "aria-pressed": String(prefs.rate === r) }, r + "×"); b.onclick = () => { prefs.rate = r; savePrefs(); au.playbackRate = r; $$("#txrate button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }; $("#txrate").append(b); });
+  /* speed: a dial. Drag up or down (100 px = 1×), the wheel, or ↑ ↓; a tap steps 1, 1.25, 1.5, 2; a double-click goes back to 1× */
+  const RMIN = 0.5, RMAX = 2.5, RSTEPS = [1, 1.25, 1.5, 2];
+  function rateSet(r, save) { r = Math.round(clamp(r, RMIN, RMAX) * 20) / 20; prefs.rate = r; au.playbackRate = r; rateUI(); if (save) savePrefs(); }
+  function rateUI() {
+    const r = +prefs.rate || 1, d = $("#txrate"), f = (r - RMIN) / (RMAX - RMIN);
+    d.setAttribute("aria-valuenow", String(r)); d.setAttribute("aria-valuetext", r + "×"); d.classList.toggle("off1", Math.abs(r - 1) > 0.001);
+    $("#txratev").textContent = String(+r.toFixed(2)).replace(/^0\./, ".") + "×"; d.querySelector(".arc").style.strokeDasharray = `${(f * 75).toFixed(2)} 100`;
+  }
+  (() => { const d = $("#txrate"); let D = null;
+    d.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); D = { y: e.clientY, x: e.clientX, r: +prefs.rate || 1, moved: false }; d.setPointerCapture(e.pointerId); d.classList.add("live"); });
+    d.addEventListener("pointermove", (e) => { if (!D) return; const m = (D.y - e.clientY) + (e.clientX - D.x) * 0.5; if (Math.abs(m) > 3) D.moved = true; if (D.moved) rateSet(D.r + m / 100); });
+    const up = () => { if (!D) return; const was = D; D = null; d.classList.remove("live"); if (!was.moved) { const r = +prefs.rate || 1, nx = RSTEPS.find((x) => x > r + 0.001); rateSet(nx || RSTEPS[0]); } savePrefs(); };
+    d.addEventListener("pointerup", up); d.addEventListener("pointercancel", up);
+    d.addEventListener("dblclick", () => rateSet(1, true));
+    d.addEventListener("wheel", (e) => { e.preventDefault(); rateSet((+prefs.rate || 1) + (e.deltaY < 0 ? 0.05 : -0.05), true); }, { passive: false });
+    d.addEventListener("keydown", (e) => { const k = e.key; if (k === "ArrowUp" || k === "ArrowRight") rateSet((+prefs.rate || 1) + 0.05, true); else if (k === "ArrowDown" || k === "ArrowLeft") rateSet((+prefs.rate || 1) - 0.05, true); else if (k === "Home" || k === "Enter" || k === " ") rateSet(1, true); else return; e.preventDefault(); e.stopPropagation(); });
+  })();
   $("#txplay").onclick = () => (au.paused ? au.play().catch(() => {}) : au.pause());
+  $("#txback5").onclick = () => jump(-5); $("#txfwd5").onclick = () => jump(5);
+  $("#txsnapb").onclick = () => { prefs.jump = !prefs.jump; savePrefs(); snapUI(); const i = TX.pin >= 0 ? TX.pin : TX.held[0]; if (prefs.jump && i != null) jumpTo(i); };
+  function snapUI() { $("#txsnapb").setAttribute("aria-pressed", String(!!prefs.jump)); }
+  /* over the picture the play bar shows while the pointer is there, and for a moment after a jump from the keys */
+  let pbT = 0; function pbWake() { const pb = $("#txpb"); pb.classList.add("wake"); clearTimeout(pbT); pbT = setTimeout(() => pb.classList.remove("wake"), 1800); }
   $("#txfollow").onclick = () => { prefs.follow = !prefs.follow; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); };
   function followUI() { const off = !prefs.follow || (TX.userScroll && performance.now() - TX.userScroll < 4000 && !au.paused); $("#txfollow").setAttribute("aria-pressed", String(prefs.follow && !off)); }
   let LOUD = null;
@@ -800,9 +947,6 @@
       ctlOpts("History", "history", [[0, "off"], [1, "fades"]], (v) => look({ history: v }, `history · ${v ? "fades" : "off"}`)),
       ctlRange(["grain", "Fresco grain", "0.16 at most, so video stays clean", 0, 0.16, 0.01]),
       h("p", { class: "xhint", id: "txslides" })));
-    const rb = h("button", { class: "tile acc", type: "button", id: "txrender", "data-tip": "render video\n\nClaude renders it in this look, with these words, timing and cuts, on its next run." }, "render video");
-    rb.onclick = async () => { renderReq = { at: Date.now(), params: recipe() }; await saveEdits(true); if (typeof renderLabel === "function") renderLabel(); ctlSync(); toast("render requested · say “process my voice notes” in Claude"); };
-    host.append(sec("video", "video", h("p", { class: "xhint", id: "txrlab" }), rb));
     ctlSync();
   }
   function ctlSync() {
@@ -817,12 +961,22 @@
     const al = activeLook(), cur = al ? al.id : null, plain = Object.keys(diff()).length <= 1;
     $$("#txlooks .lk", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); });
     const sl = $("#txslides"); if (sl) { const d = Array.isArray(P.deck) ? P.deck : (data && data.deck) || []; sl.textContent = d.length ? `${plural(d.length, "slide")} · on the video view's timeline` : "no slides · the video view's timeline adds them, or asks Claude for a draft"; }
-    const rl = $("#txrlab"); if (rl) rl.textContent = renderReq ? `requested ${new Date(renderReq.at).toLocaleString().toLowerCase()} · Claude renders it on its next run` : "the video renders in this look, with these words";
+    renderUI();
   }
+  /* render video, in the header: asked (and when), rendered, or not yet */
+  const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).toLowerCase();
+  function renderUI() {
+    const b = $("#txrender"); if (!b) return; const done = CAP && CAP.video && CAP.video.at, asked = !!(renderReq && renderReq.at > (done || 0));
+    b.replaceChildren("render", h("span", { class: "r2" }, asked ? " asked" : done ? " again" : " video")); b.classList.toggle("acc", !asked); b.classList.toggle("asked", asked);
+    b.dataset.tip = asked ? `render video\n\nAsked ${when(renderReq.at)}. Claude renders it on its next run; a tap asks again with the changes since.`
+      : done ? `render video\n\nThe video was rendered ${when(done)}. A tap asks Claude to render it again, with the changes since.`
+      : "render video\n\nClaude renders the video in this look, with these words, timing and cuts, on its next run.";
+  }
+  $("#txrender").onclick = async () => { renderReq = { at: Date.now(), params: recipe() }; renderUI(); await saveEdits(true); if (typeof renderLabel === "function") renderLabel(); renderUI(); toast("render asked · say “process my voice notes” in Claude"); };
 
   // ---------- the loop while open
   let raf = 0;
-  function tick() { raf = 0; if (!TX.open) return; nowMark(false); drawScrub(); picDraw(false); if (TXI.timeline && TX.view === "video") TXI.timeline.tick(); raf = requestAnimationFrame(tick); }
+  function tick() { raf = 0; if (!TX.open) return; nowMark(false); drawScrub(); picDraw(false); if (HOV.i >= 0) hoverPic(); if (TXI.timeline && TX.view === "video") TXI.timeline.tick(); raf = requestAnimationFrame(tick); }
 
   // ---------- keys
   document.addEventListener("keydown", (e) => {
@@ -842,6 +996,7 @@
       if (e.shiftKey) { const a = held[0], b = held[held.length - 1], q = step(d < 0 ? a : b, d); if (q < 0) return; const ids = d < 0 ? [q, ...held] : [...held, q]; closeInsp(); TX.keyHold = true; getSelection().removeAllRanges(); openSel(ids); TX.keyHold = false; toView(q); return; }
       const q = step(d < 0 ? held[0] : held[held.length - 1], d); if (q < 0) return; closeSel(true); toView(q); openInsp(q); return;
     }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !held.length && !mod) { if (e.target.closest && e.target.closest("#txrate,.ds-meter,[role=slider]")) return; e.preventDefault(); jump(e.key === "ArrowLeft" ? -5 : 5); return; }
     if (!held.length) return;
     if (e.key === "Enter" || e.key.toLowerCase() === "e") { e.preventDefault(); if (held.length === 1) openInsp(held[0], true); else retypeField(held, $("#txsel")); return; }
     if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); strike(held); if (held.length === 1) requestAnimationFrame(() => openInsp(held[0])); else closeSel(true); return; }
@@ -868,11 +1023,11 @@
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
-    makeAssets(); themeCols(); LOUD = null; panels(); au.playbackRate = prefs.rate; buildCtl();
+    makeAssets(); themeCols(); LOUD = null; panels(); rateSet(+prefs.rate || 1); snapUI(); buildCtl();
     $("#txdate").textContent = (CAP && CAP.title) || ""; $("#txdate").title = $("#txdate").textContent;
     setView(TX.view);
     $("#txplay").textContent = au.paused ? "play" : "pause";
-    renderAll(); undoUI(); picDraw(true); nowMark(true);
+    renderAll(); undoUI(); renderUI(); picDraw(true); nowMark(true);
     if (!raf) raf = requestAnimationFrame(tick);
     try { const u = new URL(location.href); u.searchParams.set("view", "transcript"); history.replaceState(null, "", u); } catch (e) {}
   }
@@ -898,7 +1053,7 @@
     if (!["transcript", "video", "thumbnail"].includes(v)) v = "transcript";
     TX.view = v; prefs.view = v; savePrefs(); tx.dataset.view = v;
     if (v !== "video" && CLOSERS.txdeck && !$("#txdeck").hidden) CLOSERS.txdeck();
-    $$("#txviews button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+    viewsUI(v);
     const want = v === "thumbnail";  // the studio's own thumbnail mode follows the view
     if (want !== thumbOn) { const b = document.querySelector(`#tabs [data-t="${want ? "thumb" : "look"}"]`); if (b) b.click(); }
     layout();
@@ -907,7 +1062,12 @@
     const v = TX.view, narrow = narrowQ.matches, col = $("#txcol"), stage = $(".xstage"), logw = $("#txlogw"), pt = document.getElementById("p-thumb"), ti = document.getElementById("thumbInfo");
     // the transcript: in the middle, except in the video view on desktop, where it takes the side column and the picture the middle
     if (v === "video" && !narrow) { if (logw.parentElement !== col) col.append(logw); }
-    else if (logw.parentElement !== stage) stage.insertBefore(logw, $("#txpb"));
+    else if (logw.parentElement !== stage) stage.insertBefore(logw, $("#txvid").nextSibling);
+    // the play bar: over the bottom of the picture in the video view (under it on a phone), at the foot otherwise
+    const pb = $("#txpb");
+    if (v === "video") { if (narrow) { if (pb.parentElement !== $("#txvid") || pb.nextElementSibling !== $("#txtl")) $("#txvid").insertBefore(pb, $("#txtl")); } else if (pb.parentElement !== $("#txvbox")) $("#txvbox").append(pb); }
+    else if (pb.parentElement !== stage) stage.append(pb);
+    tx.dataset.pb = v === "video" && !narrow ? "float" : v === "video" ? "under" : "foot";
     // the thumbnail's own controls: the side column on desktop, under the picture on a phone
     if (pt) { if (v === "thumbnail") { const host = narrow ? $("#txvid") : col; if (pt.parentElement !== host) host.append(pt); pt.classList.add("on"); } else if (pt.parentElement !== document.getElementById("right")) document.getElementById("right").append(pt); }
     if (ti && v === "thumbnail" && ti.parentElement !== $("#txtinfo")) $("#txtinfo").append(ti);
@@ -916,7 +1076,21 @@
     tx.dataset.col = !narrow && v !== "transcript" ? "on" : "off";
     requestAnimationFrame(() => { try { resize(); } catch (e) {} dirty = true; mmDraw(); drawScrub(); selDraw(); if (TXI.timeline) TXI.timeline.draw(); });
   }
-  $$("#txviews button").forEach((b) => (b.onclick = () => setView(b.dataset.v)));
+  /* transcript / video: one button; the open one is larger, lit and on the left. A tap on the small one opens it, a tap on the
+     large one swaps; from the thumbnail, the one tapped opens. The icons trade places from where they were (FLIP). */
+  TX.main = TX.view === "video" ? "video" : "transcript";
+  function viewsUI(v) {
+    const sw = $("#txswap"); if (v !== "thumbnail") TX.main = v;
+    const ics = $$(".ic", sw), r0 = ics.map((x) => x.getBoundingClientRect()), was = sw.dataset.main;
+    sw.dataset.main = TX.main; sw.classList.toggle("lit", v !== "thumbnail"); sw.setAttribute("aria-pressed", String(v !== "thumbnail"));
+    sw.setAttribute("aria-label", `${TX.main} open; switch to ${TX.main === "video" ? "transcript" : "video"}`);
+    $("#txthumbb").setAttribute("aria-pressed", String(v === "thumbnail"));
+    if (was && was !== TX.main && !reduced && r0[0].width) ics.forEach((x, k) => { const r1 = x.getBoundingClientRect(), dx = r0[k].left - r1.left, s = r0[k].width / (r1.width || 1);
+      if (x.animate) x.animate([{ transform: `translateX(${dx}px) scale(${s})` }, { transform: "none" }], { duration: 260, easing: cssv("--i-ease-move") || "ease" }); });
+  }
+  $("#txswap").onclick = (e) => { const ic = e.target.closest && e.target.closest(".ic"), want = ic ? ic.dataset.v : null;
+    if (TX.view === "thumbnail") setView(want || TX.main); else if (want && want !== TX.view) setView(want); else setView(TX.view === "video" ? "transcript" : "video"); };
+  $("#txthumbb").onclick = () => setView(TX.view === "thumbnail" ? TX.main : "thumbnail");
   narrowQ.addEventListener("change", () => { if (TX.open) layout(); });
   // thumbnail actions, next to the thumbnail (the studio's own buttons sat in its retired footer)
   (() => { const box = $("#txtinfo"), mk = (id, label, acc) => { const b = h("button", { class: "tile" + (acc ? " acc" : ""), type: "button" }, label); b.onclick = () => { const x = document.getElementById(id); if (x) x.click(); }; return b; };
@@ -932,5 +1106,6 @@
   window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK };
   Object.assign(TXI, { h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
-    renderAll, loudness, closeSel, closeInsp, openInsp, toView, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; } });
+    renderAll, loudness, closeSel, closeInsp, openInsp, toView, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },
+    hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw });
 })();

@@ -8,6 +8,8 @@
   notes.py restore AUDIO CAPTIONS.json             rebuild WORK/ID in a fresh session (before apply/render)
   notes.py apply WORK/ID EDITS.json [--vocab FILE]  bake the studio's word corrections in (re-timed), rev+1, remap for the app
   notes.py retime AUDIO CAPTIONS.json              fix captions that drift from the audio (same words and rev; studio edits still fit)
+  notes.py edges AUDIO CAPTIONS.json               check word edges against the voice: a word placed in a pause moves onto its
+                                                   sound (same words and rev; no transcription; for captions made before Dec 5, 2026)
   notes.py glossary ROWS.json [-o glossary.json]    Notion Glossary rows -> glossary.json (themes, colors, terms)
   notes.py tag CAPTIONS.json glossary.json [--vocab vocabulary.txt]   color glossary terms by theme; prints themes for the Notion row
   notes.py publish CAPTIONS.json ... [--extra FILE ...] [--library library.json] [--drive-dir DIR]
@@ -26,7 +28,7 @@ Drive layout (inside "Voice Notes Inbox"):
   Captions/ID.captions.json   written here: {v, audioId, title, recordedAt, duration, rev, listen, video, remap, data}
   Captions/ID.mp4, ID.srt     rendered on request
   Captions/vocabulary.txt     names and terms for the transcriber (grows from corrections)
-  Captions/library.json       {items: {ID: {rev, title, duration, notion, videoId, videoAt, srtId}}}: what the Library shows
+  Captions/library.json       {items: {ID: {rev, title, duration, notion, videoId, videoAt, srtId, themes}}}: what the Library shows
   Captions/glossary.json      copy of the Notion Glossary (themes, colors, terms)
   Listening copies/ID.m4a     small copy that Notion's audio player fetches (folder shared by link)
   Listening copies/ID.light.m4a, ID.full.m4a   noise-reduced copies; description {snr, rec, level}; the studio's Sound switch plays them
@@ -124,6 +126,16 @@ def describe(meta):
     if meta.get("notion"): m["notion"] = meta["notion"]
     if meta.get("videoId"): m.update(videoId=meta["videoId"], videoAt=(meta.get("video") or {}).get("at", 0), srtId=meta.get("srtId"))
     return json.dumps(m, separators=(",", ":"))
+
+
+def top_themes(data, k=5):
+    """The themes a recording explores most, for the Library: [[name, Notion colour, words], ...], most words first."""
+    names, cols, cnt = data.get("themes") or [], data.get("themeColors") or [], {}
+    for w in data.get("words", []):
+        t = w.get("th")
+        if t is None or w.get("fl") or not isinstance(t, int) or t >= len(names): continue
+        cnt[t] = cnt.get(t, 0) + 1
+    return [[names[t], cols[t] if t < len(cols) else None, n] for t, n in sorted(cnt.items(), key=lambda x: -x[1])[:k]]
 
 
 def cmd_prepare(a):
@@ -452,6 +464,33 @@ def cmd_retime(a):
                       "next": "upload captions.json to Captions as <id>.captions.json, set its description, trash the old file"}, indent=1))
 
 
+TIMING_KEYS = ("s", "e", "gap", "pitch", "slope", "loud", "bright", "stretch", "pz", "emph")
+
+
+def cmd_edges(a):
+    """Captions made before the word-edge check (Dec 5, 2026) often start the first word after a pause inside the pause. Check
+    every word's edges against the voice (vc.refine_edges) and keep everything else: same words, same rev, tags, forms, terms,
+    themes and slides, so the studio's edits and pending corrections keep their word indices. Cheap: no transcription."""
+    cmd_restore(a)
+    cap = json.load(open(a.captions))
+    d = os.path.join(WORK, cap["audioId"])
+    old = cap["data"]
+    sh(sys.executable, VC, "analyze", d)
+    new = json.load(open(f"{d}/data.json"))
+    if len(new["words"]) != len(old["words"]):
+        sys.exit("the word count changed; captions left as they were")
+    words = []
+    for o, n in zip(old["words"], new["words"]):
+        w = dict(o); w.update({k: n[k] for k in TIMING_KEYS if k in n}); words.append(w)
+    data = dict(old, words=words, env=new.get("env", old.get("env")))
+    meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
+    meta["edgesAt"] = int(time.time() * 1000)
+    write_captions(d, meta, data)
+    rep = json.load(open(f"{d}/edges.json")) if os.path.exists(f"{d}/edges.json") else {}
+    print(json.dumps({"dir": d, "words": len(words), "edges": rep, "captions_ref": ref(f"{d}/captions.json"), "description": describe(meta),
+                      "next": "upload captions.json to Captions as <id>.captions.json (same name), set its description"}, indent=1))
+
+
 # ---------- glossary: Notion themes + terms -> tags on the words of a transcript
 # Theme vocabulary (same names and colors as the Theme property in Notion's Substack Articles / Glossary)
 THEMES = [("Masculine/Feminine", "pink"), ("Contingency of knowing", "blue"), ("Science as worldview", "purple"), ("Re-enchantment", "green"),
@@ -602,6 +641,7 @@ def cmd_publish(a):
         aid = cap.get("audioId") or os.path.basename(os.path.dirname(os.path.abspath(c)))
         meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
         lib["items"][aid] = dict(json.loads(describe(meta)), at=int(time.time() * 1000))
+        if isinstance(cap.get("data"), dict): lib["items"][aid]["themes"] = top_themes(cap["data"])
         files.append((c, f"{aid}.captions.json", describe(meta)))
     for x in a.extra or []:
         files.append((x, os.path.basename(x), None))
@@ -707,6 +747,7 @@ def main():
     md = sp.add_parser("media"); md.add_argument("dir"); md.add_argument("edits")
     st = sp.add_parser("set"); st.add_argument("dir"); st.add_argument("pairs", nargs="+")
     rt = sp.add_parser("retime"); rt.add_argument("audio"); rt.add_argument("captions")
+    eg = sp.add_parser("edges"); eg.add_argument("audio"); eg.add_argument("captions")
     gl = sp.add_parser("glossary"); gl.add_argument("rows"); gl.add_argument("-o", "--out", default=os.path.join(WORK, "glossary.json"))
     tg = sp.add_parser("tag"); tg.add_argument("captions"); tg.add_argument("glossary"); tg.add_argument("--vocab")
     pb = sp.add_parser("publish"); pb.add_argument("captions", nargs="*"); pb.add_argument("--extra", nargs="*", help="other files for Captions (glossary.json, vocabulary.txt)")
@@ -737,6 +778,8 @@ def main():
         cmd_media(a)
     elif a.cmd == "retime":
         cmd_retime(a)
+    elif a.cmd == "edges":
+        cmd_edges(a)
     elif a.cmd == "glossary":
         cmd_glossary(a)
     elif a.cmd == "tag":

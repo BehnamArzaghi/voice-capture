@@ -77,6 +77,21 @@
     rows.forEach((r) => { const k = dayKey(r.t); if (!cur || cur.k !== k) { cur = { k, t: r.t, rows: [] }; out.push(cur); } cur.rows.push(r.html); });
     return `<div class="days">${out.map((d) => `<div class="day"><div class="dayhd">${esc(dayName(d.t))}</div><div class="rows">${d.rows.join("")}</div></div>`).join("")}</div>`; };
   const badge = (cls, word, tip) => `<span class="badge ${cls}" data-tip="${esc(tip)}"><i></i>${esc(word)}</span>`;
+  const shortDay = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toLowerCase();
+  const PEN = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 2.5 3 3L6 13H3v-3z"/><path d="m9 4 3 3"/></svg>`;
+  /* Notion's colour names, as text colours that read on the app's grounds */
+  const NCOL = { default: "#8a8780", gray: "#8a8780", grey: "#8a8780", brown: "#9F6B53", orange: "#D9730D", yellow: "#C29343", green: "#448361", blue: "#337EA9", purple: "#9065B0", pink: "#C14C8A", red: "#D44C47" };
+  const notionCol = (c) => NCOL[String(c || "default").toLowerCase().replace(/_background$/, "")] || NCOL.default;
+  /* how much a recording was changed in the studio, from its edits file's summary: corrections, moved words, cuts, stretches,
+     marks, emphasis, themes, glossary requests, slides. Five cells: none, a touch, some, a lot, heavily, reworked. */
+  function editScore(em) {
+    if (!em || !Object.keys(em).length) return { n: 0, lv: 0, parts: [] };
+    const parts = [[em.fixes, "correction"], [em.times, "word moved", "words moved"], [em.cuts, "cut"], [em.spans, "stretch", "stretches"], [em.marks, "mark"], [em.emph, "emphasis", "emphases"], [em.th, "theme change"], [em.glossary, "glossary request"], [em.deck, "slide"]].filter((x) => +x[0] > 0);
+    const n = (+em.fixes || 0) + (+em.times || 0) + 2 * (+em.cuts || 0) + 3 * (+em.spans || 0) + (+em.marks || 0) + (+em.emph || 0) + (+em.th || 0) + (+em.glossary || 0) + 2 * (+em.deck || 0);
+    const lv = n <= 0 ? 0 : n < 5 ? 1 : n < 15 ? 2 : n < 40 ? 3 : n < 100 ? 4 : 5;
+    return { n, lv, parts: parts.map(([v, a, b]) => `${v} ${+v === 1 ? a : b || a + "s"}`), cutSec: em.cutSec };
+  }
+  const edMeter = (ed) => `<span class="edm" data-tip="${esc(ed.lv ? `edited\n\n${ed.parts.join(", ")}${ed.cutSec ? ` · ${ed.cutSec} s cut` : ""}.` : "not edited\n\nNothing changed in the studio yet.")}" aria-label="${ed.lv ? "edited: " + esc(ed.parts.join(", ")) : "not edited"}">${[1, 2, 3, 4, 5].map((k) => `<i${k <= ed.lv ? ' class="on"' : ""}></i>`).join("")}</span>`;
   const baseMime = (m) => (m || "audio/mp4").split(";")[0];
   const extFor = (m) => ({ "audio/mp4": ".m4a", "audio/webm": ".webm", "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/mpeg": ".mp3" }[baseMime(m)] || ".m4a");
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -797,6 +812,9 @@
           studio ? D.list(`'${studio}' in parents and trashed = false`, "id,name,modifiedTime,description") : []]);
         const byId = (files, ext) => { const m = {}; for (const f of files) { const k = f.name.endsWith(ext) ? f.name.slice(0, -ext.length) : null; if (k && !m[k]) m[k] = f; } return m; };
         const caps = byId(capFiles, ".captions.json"), eds = byId(edFiles, ".edits.json");
+        // his own names for recordings (Studio/names.json, written here); they win over Claude's titles in the app
+        this.studio = studio; const nf = edFiles.find((f) => f.name === "names.json"); this.namesId = nf ? nf.id : null;
+        if (nf) { try { this.names = (await D.getJson(nf.id)).items || {}; } catch (e) {} }
         const lf = capFiles.find((f) => f.name === "library.json");
         let lib = {};
         if (lf) { try { lib = (await D.getJson(lf.id)).items || {}; } catch (e) {} }
@@ -807,7 +825,44 @@
       } finally { this.loading = false; }
     },
     lib: {},
+    names: {},
+    namesId: null,
+    studio: null,
     parted: {},
+    /* sort: by date (grouped by day), by how much was edited, by length, or by theme (grouped by each recording's main theme) */
+    SORTS: [["date", "date", "Newest first, by day."], ["edits", "edits", "Most edited first: corrections, moved words, cuts, stretches, marks and themes."], ["length", "length", "Longest first."], ["theme", "theme", "Grouped by each recording's main theme."]],
+    sortBy() { const v = S.get("libSort", "date"); return this.SORTS.some((x) => x[0] === v) ? v : "date"; },
+    sortBar() { const v = this.sortBy(); return `<div class="lsort" role="group" aria-label="Sort by"><span class="k">sort</span>${this.SORTS.map(([k, l, tip]) => `<button class="tile" type="button" data-sort="${k}" aria-pressed="${k === v}" data-tip="${esc(l)}&#10;&#10;${esc(tip)}">${l}</button>`).join("")}</div>`; },
+    group(rows) {
+      const v = this.sortBy();
+      if (v === "date") return byDay(rows);
+      if (v === "theme") {
+        const g = new Map(); rows.slice().sort((a, b) => b.t - a.t).forEach((r) => { const k = r.th ? r.th[0] : ""; if (!g.has(k)) g.set(k, { th: r.th, rows: [] }); g.get(k).rows.push(r.html); });
+        const ks = [...g.keys()].sort((a, b) => (!a) - (!b) || g.get(b).rows.length - g.get(a).rows.length || a.localeCompare(b));
+        return `<div class="days">${ks.map((k) => `<div class="day"><div class="dayhd"${k ? ` style="--c:${notionCol(g.get(k).th[1])}"` : ""}>${k ? esc(k) : "no theme yet"}</div><div class="rows">${g.get(k).rows.join("")}</div></div>`).join("")}</div>`;
+      }
+      const key = v === "edits" ? (r) => r.ed : (r) => r.dur;
+      const ls = rows.slice().sort((a, b) => key(b) - key(a) || b.t - a.t);
+      return `<div class="days"><div class="day"><div class="dayhd">${v === "edits" ? "most edited first" : "longest first"}</div><div class="rows">${ls.map((r) => r.html).join("")}</div></div></div>`;
+    },
+    /* rename: the name turns into a field in place; enter keeps it, esc leaves it */
+    rename(it) {
+      if (!it || it.classList.contains("editing")) return; const nm = it.querySelector(".name"), id = it.dataset.aid, old = nm.textContent;
+      it.classList.add("editing"); const inp = document.createElement("input"); inp.className = "name"; inp.value = old; inp.setAttribute("aria-label", "Name"); inp.maxLength = 140;
+      nm.replaceWith(inp); inp.focus(); inp.select();
+      let done = false; const end = async (keep) => { if (done) return; done = true; const v = inp.value.replace(/\s+/g, " ").trim(); const d = document.createElement("div"); d.className = "name";
+        d.textContent = keep && v ? v : old; inp.replaceWith(d); it.classList.remove("editing"); if (keep && v && v !== old) await this.saveName(id, v); };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } });
+      inp.addEventListener("blur", () => end(true));
+    },
+    async saveName(id, title) {
+      this.names[id] = { title, at: Date.now() };
+      try {
+        const inbox = await ensureFolder(); this.studio = this.studio || (await D.ensureSub(inbox, "Studio", "The caption studio's saved looks, word corrections and render requests. Claude reads these."));
+        const r = await D.saveJson(this.studio, "names.json", { v: 1, items: this.names }, this.namesId, JSON.stringify({ n: Object.keys(this.names).length })); this.namesId = r.id;
+        notice(`Renamed “${title}”.`);
+      } catch (e) { notice("Couldn't save the name to Drive: " + (e.message || e)); }
+    },
     OWN: ["Captions", "Studio", "Parts", "Listening copies"],
     tooBig(f, caps) { return !caps[f.id] && +f.size > PART_LIMIT && !this.parted[f.id]; },
     summary(a, b) {  // library.json entry vs file description: the higher rev, then the later video, wins
@@ -828,6 +883,7 @@
       const sign = waiting ? `<div class="sign-wrap"><div class="sign"><span class="ds-dots" aria-hidden="true">${"<i class=\"on\"></i>".repeat(Math.min(waiting, 12))}</span><span class="lib-note">${waiting} waiting for Claude</span><button class="ib-i" type="button" aria-label="How" data-tip="Waiting for Claude\n\n${esc(how)}">i</button></div><div class="note-i">${esc(how)}</div><p class="first" id="libFirst">${esc(how)}</p></div>` : "";
       const rows = audio.map((f) => {
         const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};
+        const ed = c ? editScore(em) : null, ths = (Array.isArray(cm.themes) && cm.themes.length ? cm.themes : Array.isArray(em.themes) ? em.themes : []).filter((x) => x && x[0]);
         const asked = em.renderAt && em.renderAt > (cm.videoAt || 0), pending = em.fixes && (em.base || 1) >= (cm.rev || 1);
         const tb = this.tooBig(f, caps);
         const st = tb ? badge("b-err", "too large", "Too large for Claude\n\nOver 10 MB; prepare it in pieces first.")
@@ -836,16 +892,18 @@
           : cm.videoId ? badge("b-video", "video", "Video ready\n\nThe rendered video is in Drive.")
           : badge("b-ready", "ready", "Ready to tune\n\nCaptions are ready; open the studio.");
         const dur = (f.appProperties && +f.appProperties.durationSec) || cm.duration || 0;
-        const name = (cm.title || f.name.replace(/\.[^.]+$/, ""));
+        const own = (this.names[f.id] || {}).title, name = own || cm.title || f.name.replace(/\.[^.]+$/, "");
         const notes = [tb ? `${Math.round(+f.size / 1e6)} MB` : "", pending ? `${em.fixes} correction${em.fixes > 1 ? "s" : ""} for Claude` : ""].filter(Boolean).join(" · ");
         const t = Date.parse(f.createdTime);
-        const html = `<div class="item${c ? " tap" : ""}" data-aid="${f.id}" data-ready="${c ? 1 : 0}" data-days="${c ? 0 : Math.floor((Date.now() - t) / 864e5)}"${c ? ` tabindex="0" role="link" aria-label="${esc(name)}: open the studio"` : ""}><span class="tm">${clock(t)}</span><div class="mid">
-            <div class="top"><div class="name">${esc(name)}</div>${dur ? `<span class="dur">${fmtDur(dur)}</span>` : ""}</div>
-            <div class="meta">${st}${notes ? `<span>${esc(notes)}</span>` : ""}</div>
-            <div class="acts">${tb && !this.splitting ? `<button class="tile acc" type="button" data-lib="prep">prepare for Claude</button>` : ""}${c ? `<button class="tile" type="button" data-lib="open">studio</button>` : ""}${cm.notion ? `<a class="tile" href="${esc(cm.notion)}" target="_blank" rel="noopener">notion</a>` : ""}${cm.videoId ? `<a class="tile" href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">video</a>` : ""}<a class="tile" href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">audio</a></div></div></div>`;
-        return { t, html };
+        const sortBy = this.sortBy(), when = sortBy === "date" ? clock(t) : shortDay(t);
+        const thTags = ths.slice(0, 3).map(([n, col]) => `<span class="thtag" style="--c:${notionCol(col)}"><i></i>${esc(n)}</span>`).join("") + (ths.length > 3 ? `<span class="thmore">+${ths.length - 3}</span>` : "");
+        const html = `<div class="item${c ? " tap" : ""}" data-aid="${f.id}" data-ready="${c ? 1 : 0}" data-days="${c ? 0 : Math.floor((Date.now() - t) / 864e5)}"${c ? ` tabindex="0" role="link" aria-label="${esc(name)}: open the studio"` : ""}><span class="tm">${when}${dur ? `<span class="dur">${fmtDur(dur)}</span>` : ""}</span><div class="mid">
+            <div class="top"><div class="name">${esc(name)}</div><button class="ren" type="button" data-lib="rename" aria-label="Rename ${esc(name)}" data-tip="rename\n\nYour name for this recording, in the app. Enter keeps it; esc leaves it as it was.">${PEN}</button></div>
+            <div class="meta">${st}${ed ? edMeter(ed) : ""}${thTags}${notes ? `<span>${esc(notes)}</span>` : ""}</div>
+            </div><div class="acts">${tb && !this.splitting ? `<button class="tile acc" type="button" data-lib="prep">prepare for Claude</button>` : ""}${c ? `<button class="tile" type="button" data-lib="open">studio</button>` : ""}${cm.notion ? `<a class="tile" href="${esc(cm.notion)}" target="_blank" rel="noopener">notion</a>` : ""}${cm.videoId ? `<a class="tile" href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">video</a>` : ""}<a class="tile" href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">audio</a></div></div>`;
+        return { t, html, ed: ed ? ed.n : -1, dur, th: ths[0] || null };
       });
-      host.innerHTML = bigCard + sign + byDay(rows);
+      host.innerHTML = bigCard + sign + (rows.length > 1 ? this.sortBar() : "") + this.group(rows);
       const fi = $("libFirst"); if (fi && window.Arzaghi) Arzaghi.firstTime("library-waiting", fi, host);
       const ib = host.querySelector(".sign .ib-i"); if (ib) UI.info(ib, host.querySelector(".sign-wrap .note-i"));
       // neglect shows as change over days (2.0 idioms): a recording left waiting fades, or gathers dust in the game idiom
@@ -854,7 +912,9 @@
   };
   $("libBody").addEventListener("click", (e) => {
     const b = e.target.closest("[data-lib]"), it = e.target.closest(".item");
-    if (e.target.closest("a")) return;
+    if (e.target.closest("a") || e.target.closest("input")) return;
+    const so = e.target.closest("[data-sort]"); if (so) { S.set("libSort", so.dataset.sort); Lib.load(); return; }
+    if (b && b.dataset.lib === "rename") { Lib.rename(it); return; }
     if (b && b.dataset.lib === "connect") { S.set("tab", "library"); Auth.signIn(false); return; }
     if (b && b.dataset.lib === "retry") { Lib.load(); return; }
     if (b && b.dataset.lib === "split") { Lib.split(b.dataset.only); return; }

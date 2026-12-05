@@ -7,12 +7,13 @@
 (() => {
   const X = window.__txi; if (!X) return;
   const { h, esc, tc, clamp, plural, $, TX, prefs, savePrefs } = X;
-  const host = $("#txtl"), TOP = 76, MAXPPS = 600;
-  const TL = { pps: 0, fit: true, sel: null, cutK: null, userAt: 0, drag: null, found: null, stop: 0 };
+  const host = $("#txtl"), TOP = 80, MAXPPS = 600, WPPS = 40;
+  const TL = { pps: 0, fit: true, sel: null, cutK: null, userAt: 0, drag: null, found: null, stop: 0, wi: -1, hov: -1 };
   host.innerHTML = `
     <div class="tlbar">
       <span class="grp" role="group" aria-label="Zoom"><button class="tile" type="button" data-z="out" aria-label="Zoom out" data-tip="zoom out\n\n− key · ⌘ or ctrl with the wheel · pinch">−</button><span class="zlab" id="tlz">all</span><button class="tile" type="button" data-z="in" aria-label="Zoom in" data-tip="zoom in\n\n+ key · ⌘ or ctrl with the wheel · pinch">+</button><button class="tile" type="button" data-z="fit" data-tip="whole\n\nThe whole recording fits the timeline again.">whole</button></span>
       <span class="read" id="tllen"></span>
+      <span class="tlfloat" id="tlfloat" role="group" aria-label="The marked stretch" hidden></span>
       <span class="sp"></span>
       <button class="tile" type="button" id="tlpf" aria-pressed="false" data-tip="pauses\n\nFinds the long pauses and cuts them down, in one step.">pauses</button>
       <span class="grp" id="tlsl"></span>
@@ -21,16 +22,16 @@
     <div class="tlv" id="tlv"><div class="tlin" id="tlin">
       <canvas class="tlcv" id="tlcv"></canvas>
       <div class="tlhit" id="tlhit" aria-label="The sound: tap to play from there, drag across to mark a stretch"></div>
+      <div class="tlwd" id="tlwd" hidden aria-label="The words: drag one to move it, its edges to stretch it"></div>
       <div id="tlcuts"></div>
       <div class="tlsel" id="tlsel" hidden></div>
-      <div class="tlfloat" id="tlfloat" hidden></div>
       <div class="tlrow looks" id="tllk"></div>
       <div class="tlrow slides" id="tlsd"></div>
       <i class="tlph" id="tlph"></i>
     </div></div>
-    <p class="tlfirst" id="tlfirst">drag across the sound to cut a stretch · pinch or ⌘-wheel to zoom · drag the edge of a look, a slide or a cut to move it</p>`;
+    <p class="tlfirst" id="tlfirst">drag across the sound to cut a stretch · pinch or ⌘-wheel to zoom · zoomed in, drag a word to move it, its edges to stretch it · drag the edge of a look, a slide or a cut to move it</p>`;
   host.innerHTML = host.innerHTML.replace(/\\n\\n/g, "&#10;&#10;");
-  const tlv = $("#tlv"), tlin = $("#tlin"), cv = $("#tlcv"), sel = $("#tlsel"), flt = $("#tlfloat"), ph = $("#tlph");
+  const tlv = $("#tlv"), tlin = $("#tlin"), cv = $("#tlcv"), sel = $("#tlsel"), flt = $("#tlfloat"), ph = $("#tlph"), wdBox = $("#tlwd");
   { const fi = $("#tlfirst"); if (window.Arzaghi) Arzaghi.firstTime("timeline", fi, host); }
 
   const vw = () => tlv.clientWidth || 0;
@@ -108,7 +109,7 @@
     $("#tlcuts").replaceChildren(...(P.cuts || []).map((c, k) => { const wd = Math.max(4, (c[1] - c[0]) * pps);
       return h("div", { class: "cutb" + (TL.cutK === k ? " on" : "") + (wd < 44 ? " narrow" : ""), "data-k": k, style: `left:${c[0] * pps}px;width:${wd}px`, "data-tip": `cut · ${(c[1] - c[0]).toFixed(1)} s\n\nLeft out of the video, sound and all. Tap it to keep it or hear the join; drag an edge to trim.` },
         wd > 46 ? h("span", { class: "ck" }, `${(c[1] - c[0]).toFixed(1)} s`) : null, h("span", { class: "edge a" }), h("span", { class: "edge b" })); }));
-    drawSel(); paint(); tick(true);
+    drawSel(); paint(); words(true); tick(true);
     if (pps > 30) decode();
   }
   function paint() {
@@ -125,7 +126,7 @@
     g.globalAlpha = 1; g.fillStyle = I.ink2; g.font = `500 10px ${lab}`; g.textBaseline = "top";
     for (let t = Math.floor(t0 / st) * st; t <= t1; t += st) { const s = st < 1 ? tc(t).replace(/0$/, "") : fmt(t); g.fillText(s, Math.round(x(t)) + 3, 1); }
     // the voice
-    const cols = Math.floor(w / 3), vals = wave(t0, t1, cols), cy = 38, amp = 20, now = au.currentTime || 0;
+    const cols = Math.floor(w / 3), vals = wave(t0, t1, cols), cy = 36, amp = 19, now = au.currentTime || 0;
     for (let c = 0; c < cols; c++) {
       const tm = t0 + ((t1 - t0) * (c + 0.5)) / cols, hh = Math.max(1, vals[c] * amp * 2), cut = P.cuts && P.cuts.length && VC.cutAt(P.cuts, tm);
       g.fillStyle = cut ? I.neutral : tm <= now ? I.ink : I.ink2; g.globalAlpha = cut ? 0.35 : tm <= now ? 0.85 : 0.55;
@@ -134,18 +135,57 @@
     g.globalAlpha = 1;
     // pauses the finder would cut
     if (TL.found) { g.fillStyle = I.acc; TL.found.forEach(([a, b]) => { if (b < t0 || a > t1) return; g.globalAlpha = 0.16; g.fillRect(x(a), 14, (b - a) * pps, 48); g.globalAlpha = 0.9; g.fillRect(x(a), 14, Math.max(1, (b - a) * pps), 2); }); g.globalAlpha = 1; }
-    // words, once there is room for them
-    if (pps >= 14) {
+    // the word under the pointer elsewhere (transcript, picture), when the words are too small to be blocks
+    if (TL.hov >= 0 && pps < WPPS && X.exists(TL.hov)) { const [s, e] = X.WT(TL.hov); g.fillStyle = I.acc; g.globalAlpha = 0.18; g.fillRect(x(s), 14, Math.max(3, (e - s) * pps), 64); g.globalAlpha = 0.9; g.fillRect(x(s), 76, Math.max(3, (e - s) * pps), 2); g.globalAlpha = 1; }
+    // words: lines when zoomed out; blocks that drag (#tlwd) once there is room for them
+    if (pps >= 14 && pps < WPPS) {
       const k0 = Math.max(0, X.nowIndex(t0) - 1), N = X.N(); g.font = `${pps >= 60 ? 11 : 10}px ${body}`; g.textBaseline = "alphabetic";
       for (let i = k0; i < N; i++) {
         if (!X.exists(i)) continue; const [s, e] = X.WT(i); if (s > t1) break; if (e < t0) continue;
         const I2 = X.info(i), xa = x(s), wd = Math.max(1, (e - s) * pps);
-        g.fillStyle = I2.moved ? I.acc : I.neutral; g.globalAlpha = I2.cut ? 0.35 : 0.9; g.fillRect(xa, 62, Math.max(1, wd - 1), I2.moved ? 2 : 1);
-        if (pps >= 45 && wd > 8) { g.save(); g.beginPath(); g.rect(xa, 63, wd - 1, 14); g.clip(); g.fillStyle = I2.rm || I2.cut ? I.ink3 : I.ink; g.globalAlpha = I2.cut ? 0.45 : 1; g.fillText(I2.text || I2.orig, xa + 1, 74); if (I2.rm) g.fillRect(xa, 70, wd - 1, 1); g.restore(); }
+        g.fillStyle = I2.moved ? I.acc : I.neutral; g.globalAlpha = I2.cut ? 0.35 : 0.9; g.fillRect(xa, 66, Math.max(1, wd - 1), I2.moved ? 2 : 1);
       }
       g.globalAlpha = 1;
     }
   }
+  // ---------- the words as blocks (zoomed in): drag one to move it, its edges to stretch it; the words beside it give way.
+  // A tap lights a word: the picture goes to it, and snap arrows show above it. On a phone, a lit word drags; others scroll.
+  const WD = { a: 0, b: -1, pps: 0, el: new Map() };
+  function words(force) {
+    if (TL.pps < WPPS || TX.view !== "video") { if (WD.el.size) { wdBox.replaceChildren(); WD.el.clear(); } wdBox.hidden = true; WD.b = -1; return; }
+    wdBox.hidden = false; const w = vw(), sl = tlv.scrollLeft, v0 = sl / TL.pps, v1 = (sl + w) / TL.pps;
+    if (!force && WD.pps === TL.pps && v0 >= WD.a && v1 <= WD.b) return;
+    const span = w / TL.pps; WD.a = Math.max(0, v0 - span); WD.b = v1 + span; WD.pps = TL.pps;
+    const seen = new Set(), k0 = Math.max(0, X.nowIndex(WD.a) - 1);
+    for (let i = k0; i < X.N(); i++) {
+      if (!X.exists(i)) continue; const [s, e] = X.WT(i); if (s > WD.b) break; if (e < WD.a) continue; seen.add(i);
+      let el = WD.el.get(i); if (!el) { el = h("div", { class: "tw", "data-i": i }, h("span", { class: "tx" }), h("i", { class: "h a", "aria-hidden": "true" }), h("i", { class: "h b", "aria-hidden": "true" })); WD.el.set(i, el); wdBox.append(el); }
+      const I = X.info(i); el.firstChild.textContent = I.text || I.orig; put(el, s, e);
+      el.classList.toggle("moved", I.moved); el.classList.toggle("cut", I.cut); el.classList.toggle("st", I.rm); el.classList.toggle("hov", i === TL.hov);
+      lit(el, i === TL.wi);
+    }
+    for (const [i, el] of WD.el) if (!seen.has(i)) { el.remove(); WD.el.delete(i); }
+  }
+  const put = (el, s, e) => { el.style.left = s * TL.pps + "px"; el.style.width = Math.max(3, (e - s) * TL.pps) + "px"; };
+  function lit(el, on) {
+    el.classList.toggle("on", on); const r = el.querySelector(".xsnap");
+    if (on && !r) el.append(X.snapRow(() => TL.wi)); else if (!on && r) r.remove();
+  }
+  function pick(i) { TL.wi = i; TL.sel = null; TL.cutK = null; drawSel(); WD.el.forEach((el, k) => lit(el, k === i)); if (i >= 0 && X.jumpTo) X.jumpTo(i); }
+  function hover(i) {
+    const was = TL.hov; TL.hov = i; if (was === i) return;
+    const a = WD.el.get(was), b = WD.el.get(i); if (a) a.classList.remove("hov"); if (b) b.classList.add("hov");
+    if (TL.pps < WPPS) paint();
+  }
+  /* a word's drag shows as it goes: the word and the two beside it, a time tip on the word */
+  function wdDraft(D, patch) {
+    for (const [k, v] of Object.entries(patch)) { const el = WD.el.get(+k); if (el) put(el, v[0], v[1]); }
+    const el = WD.el.get(D.i); if (el) { el.classList.add("drag"); tipAt(el, `${tc(patch[D.i][0])} → ${tc(patch[D.i][1])}`); }
+  }
+  wdBox.addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; const w = e.target.closest(".tw"); if (w && X.hover) X.hover(+w.dataset.i); });
+  wdBox.addEventListener("pointerleave", () => { if (X.hover) X.hover(-1); });
+  wdBox.addEventListener("dblclick", (e) => { const w = e.target.closest(".tw"); if (w && X.timing) { e.preventDefault(); X.timing.open(+w.dataset.i, true); } });
+
   function tick(force) {
     if (typeof data === "undefined" || !data || !TL.pps) return;
     const t = au.currentTime || 0, xx = t * TL.pps; ph.style.left = xx + "px";
@@ -160,7 +200,7 @@
     const r = tlv.getBoundingClientRect(), phx = (au.currentTime || 0) * TL.pps - tlv.scrollLeft;
     const ax = cx != null ? cx - r.left : phx >= 0 && phx <= w ? phx : w / 2, tA = (tlv.scrollLeft + ax) / TL.pps;
     TL.pps = clamp(pps, w / dur, MAXPPS); TL.fit = TL.pps <= (w / dur) * 1.0005; TL.userAt = performance.now();
-    draw(); tlv.scrollLeft = tA * TL.pps - ax; paint(); placeFloat();
+    draw(); tlv.scrollLeft = tA * TL.pps - ax; paint(); words(true);
   }
   const zoomBy = (k, cx) => zoomTo(TL.pps * k, cx);
   $$z("[data-z]").forEach((b) => (b.onclick = () => (b.dataset.z === "fit" ? (TL.fit = true, draw()) : zoomBy(b.dataset.z === "in" ? 1.8 : 1 / 1.8))));
@@ -177,7 +217,7 @@
       else if (TL.drag && (TL.drag.armed || TL.drag.kind === "edge")) e.preventDefault();
     }, { passive: false });
     tlv.addEventListener("touchend", (e) => { if (e.touches.length < 2) P2 = null; }, { passive: true }); }
-  tlv.addEventListener("scroll", () => { requestAnimationFrame(paint); placeFloat(); }, { passive: true });
+  tlv.addEventListener("scroll", () => { requestAnimationFrame(() => { paint(); words(false); }); }, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(() => { if (TX.view === "video") draw(); }).observe(tlv);
 
   // ---------- a marked stretch: cut it, hear it, or (a cut) keep it
@@ -197,16 +237,21 @@
       b("play", () => { X.seek(S0[0]); au.play().catch(() => {}); TL.stop = S0[1]; }), b("×", clear));
     flt.hidden = false; placeFloat();
   }
-  function placeFloat() {
-    if (flt.hidden || !TL.sel) return; const sl = tlv.scrollLeft, w = vw(), fw = flt.offsetWidth || 160;
-    const mid = ((TL.sel[0] + TL.sel[1]) / 2) * TL.pps; flt.style.left = clamp(mid, sl + fw / 2 + 4, sl + w - fw / 2 - 4) + "px";
-  }
-  function clear() { TL.sel = null; TL.cutK = null; drawSel(); $$z(".cutb.on").forEach((c) => c.classList.remove("on")); }
+  function placeFloat() {}  // the marked stretch's buttons sit in the timeline's bar, clear of the ruler
+  function clear() { TL.sel = null; TL.cutK = null; drawSel(); $$z(".cutb.on").forEach((c) => c.classList.remove("on")); if (TL.wi >= 0) { TL.wi = -1; WD.el.forEach((el) => lit(el, false)); } }
 
   // ---------- pointers: one handler for the sound, the blocks and their edges
   tlin.addEventListener("pointerdown", (e) => {
-    if (e.button > 0 || e.target.closest(".tlfloat")) return;
+    if (e.button > 0 || e.target.closest(".tlfloat,.xsnap")) return;
     TL.userAt = performance.now();
+    const tw = e.target.closest(".tw");
+    if (tw) {
+      const i = +tw.dataset.i, hd = e.target.closest(".h"), touch = e.pointerType === "touch";
+      if (touch && TL.wi !== i) { TL.drag = { id: e.pointerId, x0: e.clientX, kind: "wtap", i, touch, moved: false }; return; }
+      const k = hd ? (hd.classList.contains("a") ? "a" : "b") : "move";
+      TL.drag = { id: e.pointerId, x0: e.clientX, t0: tAt(e), kind: "word", i, touch, moved: false, W: X.wdStart(i, k) };
+      tlin.setPointerCapture(e.pointerId); e.preventDefault(); return;
+    }
     const edge = e.target.closest(".edge"), blk = e.target.closest(".lkblk,.sblk,.cutb"), touch = e.pointerType === "touch";
     const D = TL.drag = { id: e.pointerId, x0: e.clientX, t0: tAt(e), moved: false, touch, blk, kind: "", side: edge ? (edge.classList.contains("a") ? "a" : "b") : "" };
     if (edge && blk) { D.kind = "edge"; edge.classList.add("live"); tlin.setPointerCapture(e.pointerId); e.preventDefault(); begin(D); }
@@ -219,13 +264,18 @@
     const D = TL.drag; if (!D || e.pointerId !== D.id) return;
     const dx = e.clientX - D.x0; if (Math.abs(dx) > (D.touch ? 8 : 3)) D.moved = true;
     if (D.kind === "press") { if (D.moved) { clearTimeout(D.timer); TL.drag = null; } return; }
+    if (D.kind === "wtap") { if (D.moved) TL.drag = null; return; }
+    if (D.kind === "word") { if (D.moved) { D.patch = X.wdApply(D.W, tAt(e) - D.t0); wdDraft(D, D.patch); edgePan(e); } return; }
     if (D.kind === "sel" && D.moved) { const t = snapT(tAt(e)); TL.sel = [Math.min(D.ts, t), Math.max(D.ts, t)]; TL.cutK = null; drawSel(); edgePan(e); }
     if ((D.kind === "edge" || D.kind === "body") && D.moved) { move(D, tAt(e)); edgePan(e); }
   });
   const up = (e) => {
     const D = TL.drag; if (!D || (e && e.pointerId !== D.id)) return; TL.drag = null; clearTimeout(D.timer); cancelAnimationFrame(PAN.raf); PAN.v = 0;
     $$z(".edge.live").forEach((x) => x.classList.remove("live"));
-    if (e && e.type === "pointercancel") { if (D.kind === "edge" || D.kind === "body") draw(); return; }
+    if (e && e.type === "pointercancel") { if (D.kind === "edge" || D.kind === "body" || D.kind === "word") draw(); return; }
+    if (D.kind === "wtap") { if (!D.moved) pick(D.i); return; }
+    if (D.kind === "word") { const el = WD.el.get(D.i); if (el) { el.classList.remove("drag"); const t = el.querySelector(".dtip"); if (t) t.remove(); }
+      if (D.moved && D.patch) { TL.wi = D.i; X.timeSet(D.patch, X.wdLabel(D.W, D.patch)); } else if (!D.moved) pick(D.i); return; }
     if (D.kind === "tap") { if (!D.moved) tapBlock(D.blk, e); return; }
     if (D.kind === "body" && !D.moved) { tapBlock(D.blk, e); return; }
     if (D.kind === "press" || (D.kind === "sel" && !D.moved)) { clear(); X.seek(D.t0); return; }
@@ -240,6 +290,7 @@
     PAN.v = e.clientX < r.left + z ? -(r.left + z - e.clientX) / z : e.clientX > r.right - z ? (e.clientX - (r.right - z)) / z : 0;
     if (PAN.v && !PAN.raf) { const step = () => { PAN.raf = 0; if (!PAN.v || !TL.drag) return; tlv.scrollLeft += PAN.v * 14; const D = TL.drag, t = tAt(PAN.e);
       if (D.kind === "sel") { const s = snapT(t); TL.sel = [Math.min(D.ts, s), Math.max(D.ts, s)]; drawSel(); } else if (D.kind === "edge" || D.kind === "body") move(D, t);
+      else if (D.kind === "word") { D.moved = true; D.patch = X.wdApply(D.W, t - D.t0); wdDraft(D, D.patch); }
       PAN.raf = requestAnimationFrame(step); }; PAN.raf = requestAnimationFrame(step); }
   }
   function tapBlock(blk, e) {
@@ -320,6 +371,6 @@
   X.hooks.push(() => { if (TX.view === "video") draw(); if (TL.found) { TL.found = found(); paint(); } });
   { let last = ""; setInterval(() => { if (!TX.open || TX.view !== "video") return; const d = X.deck ? X.deck.list() : [];
       const k = JSON.stringify([d.map((s) => [s.id, s.startMs, s.endMs, s.layout, s.title]), P.stage, P.preset, (data && data.duration) || 0]); if (k !== last) { last = k; draw(); } }, 700); }
-  X.timeline = { draw, paint, tick: () => tick(false), zoomBy, zoomTo, clear, stopAt: (t) => (TL.stop = t), get pps() { return TL.pps; } };
+  X.timeline = { draw, paint, tick: () => tick(false), zoomBy, zoomTo, clear, hover, pick, stopAt: (t) => (TL.stop = t), get pps() { return TL.pps; }, get lit() { return TL.wi; } };
   X.wave = wave; X.decode = decode;
 })();

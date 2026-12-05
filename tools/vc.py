@@ -713,6 +713,120 @@ def frames_features(x):
     return med, db, cen, floor
 
 
+def speech_mask(x, sr=SR):
+    """Per 10 ms frame: True where there is speech. Energy in the voice band (300-4000 Hz) against a running noise floor (the
+    quietest moments within 3 s), so steady background (car, wind, room) reads as quiet even when it is loud. When faster-whisper
+    is installed, its voice detector (Silero) also rules out bursts that are not voice."""
+    n = max(0, (len(x) - 400) // HOP + 1)
+    if n < 10:
+        return np.zeros(n, bool)
+    win = np.hanning(400).astype(np.float32)
+    fq = np.fft.rfftfreq(512, 1 / sr); band = (fq >= 300) & (fq <= 4000)
+    db = np.empty(n, np.float32)
+    for a in range(0, n, 4096):  # blocks keep memory flat on long recordings
+        b = min(n, a + 4096)
+        idx = np.arange(a, b)[:, None] * HOP + np.arange(400)[None, :]
+        P = np.abs(np.fft.rfft(x[idx] * win, 512, axis=1)) ** 2
+        db[a:b] = 10 * np.log10(P[:, band].sum(1) + 1e-10)
+    cell = 25  # 0.25 s cells: their 10th percentile, then the lowest within 3 s either side
+    m = int(math.ceil(n / cell))
+    pad = np.pad(db, (0, m * cell - n), mode="edge").reshape(m, cell)
+    lo = np.percentile(pad, 10, axis=1)
+    k = 12
+    lp = np.pad(lo, (k, k), mode="edge")
+    floor = np.min(np.lib.stride_tricks.sliding_window_view(lp, 2 * k + 1), axis=1)
+    floor = np.repeat(floor, cell)[:n]
+    sp = (db > floor + 6) & (db > np.percentile(db, 50) - 25)
+    try:  # optional: the transcriber's own voice detector
+        from faster_whisper.vad import get_speech_timestamps, VadOptions
+        v = np.zeros(n, bool)
+        for seg in get_speech_timestamps(x.astype(np.float32), VadOptions(min_silence_duration_ms=150, speech_pad_ms=100)):
+            v[seg["start"] // HOP:seg["end"] // HOP + 1] = True
+        if v.any():
+            sp &= v
+    except Exception:
+        pass
+
+    def runs(mask):
+        d = np.diff(np.concatenate([[0], mask.astype(np.int8), [0]]))
+        return list(zip(np.where(d == 1)[0], np.where(d == -1)[0]))
+    for a, b in runs(~sp):  # a closure inside a word (stops, short dips) is not a pause
+        if b - a < 6 and a > 0 and b < n:
+            sp[a:b] = True
+    for a, b in runs(sp):  # clicks are not speech
+        if b - a < 4:
+            sp[a:b] = False
+    return sp
+
+
+def refine_edges(W, x, sp=None):
+    """Word edges checked against where the voice actually is (speech_mask). Two faults are common in the aligners' output:
+    the first word after a pause starts in the pause (its sound comes later), and a word sits wholly in a pause while its sound,
+    claimed by no word, comes just after it. So, in order:
+      move:  a word with under a quarter of speech, next to a stretch of unclaimed speech (>= 80 ms, <= 1.5 s, in a gap of
+             >= 0.12 s), moves onto it; the gap after it is tried first, then the gap before;
+      start: a word that begins with >= 120 ms of quiet and has speech later starts 40 ms before that speech;
+      end:   a word that ends with >= 200 ms of quiet ends 60 ms after its last speech.
+    Order is kept and a word stays at least 60 ms long. Returns (words, counts)."""
+    if sp is None:
+        sp = speech_mask(x)
+    n, N = len(sp), len(W)
+    fr = lambda t: min(n, max(0, int(round(t * 100))))
+    rep = {"moved": 0, "start": 0, "end": 0}
+
+    def frac(s, e):
+        a, b = fr(s), fr(e)
+        return float(sp[a:b].mean()) if b > a else 0.0
+
+    def cluster(a, b, last):  # the speech in frames a..b, as runs merged across dips under 150 ms; the one nearest an edge
+        if b <= a:
+            return None
+        seg = sp[a:b]
+        d = np.diff(np.concatenate([[0], seg.astype(np.int8), [0]]))
+        rs = [[a + s, a + e] for s, e in zip(np.where(d == 1)[0], np.where(d == -1)[0])]
+        if not rs:
+            return None
+        cl = [rs[0]]
+        for r in rs[1:]:
+            if r[0] - cl[-1][1] < 15:
+                cl[-1][1] = r[1]
+            else:
+                cl.append(r)
+        c = cl[-1] if last else cl[0]
+        return c if 8 <= c[1] - c[0] <= 150 else None
+
+    W = [dict(w) for w in W]
+    for k, w in enumerate(W):
+        s, e = w["s"], w["e"]
+        pe = W[k - 1]["e"] if k > 0 else 0.0
+        ns = W[k + 1]["s"] if k + 1 < N else n / 100
+        if e - s >= 0.05 and frac(s, e) < 0.25:
+            c = cluster(fr(e), fr(ns), True) if ns - e >= 0.12 else None
+            if c:
+                s2, e2 = max(e, c[0] / 100 - 0.03), min(ns - 0.005, c[1] / 100 + 0.04)
+            else:
+                c = cluster(fr(pe), fr(s), False) if s - pe >= 0.12 else None
+                s2, e2 = (max(pe + 0.005, c[0] / 100 - 0.03), min(s, c[1] / 100 + 0.04)) if c else (s, e)
+            if c and e2 - s2 >= 0.06:
+                w["s"], w["e"] = round(s2, 3), round(e2, 3); rep["moved"] += 1
+                continue
+        a, b = fr(s), fr(e)
+        if b - a >= 18:
+            on = np.where(sp[a:b])[0]
+            if len(on) >= 5 and on[0] >= 12:
+                s2 = (a + on[0]) / 100 - 0.04
+                if e - s2 >= 0.06:
+                    w["s"] = round(s2, 3); rep["start"] += 1
+            if len(on) >= 5 and (b - a) - 1 - on[-1] >= 20:
+                e2 = (a + on[-1] + 1) / 100 + 0.06
+                if e2 - w["s"] >= 0.06:
+                    w["e"] = round(e2, 3); rep["end"] += 1
+    for k in range(1, N):  # keep order
+        if W[k]["s"] < W[k - 1]["s"]:
+            W[k]["s"] = W[k - 1]["s"]; W[k]["e"] = max(W[k]["e"], W[k]["s"] + 0.03)
+    return W, rep
+
+
 def rz(v):
     v = np.asarray(v, float)
     ok = ~np.isnan(v)
@@ -735,6 +849,10 @@ def analyze(out):
     if any(w.get("fl") for w in W) and not any("wh" in w for w in W):
         for k, v in _clean_forms([w["w"].strip() for w in W], None).items():
             W[k]["wh"] = " " + v
+    W, er = refine_edges(W, x)  # words that start in a pause, or sit in one while their sound comes after it
+    json.dump(er, open(f"{out}/edges.json", "w"))
+    if any(er.values()):
+        log(f"word edges: {er['moved']} words moved onto their sound, {er['start']} starts and {er['end']} ends trimmed to the voice")
     pitch, slope, loud, bright, stretch, contour = [], [], [], [], [], []
     act = db > floor + 8
     for k, w in enumerate(W):  # trim trailing silence that Whisper folds into word ends
