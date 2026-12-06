@@ -142,7 +142,7 @@
   function go(k) { const s = list()[k]; if (!s) return; D.id = s.id; TX.deckId = s.id; D.media = null; X.seek(s.startMs / 1000 + 0.05); render(); tl(); }
   function open(i, rect, keep) {
     const d = list(), s = typeof i === "number" ? d[i] : d.find((z) => z.id === i); if (!s) return;
-    X.closeSel(true); X.closeInsp(); if (!$("#txspan").hidden) X.closeSpan();
+    X.closeSel(true); if (!$("#txspan").hidden) X.closeSpan();
     const fresh = D.id !== s.id; D.id = s.id; TX.deckId = s.id; if (fresh) D.media = null;
     if (!keep) X.seek(s.startMs / 1000 + 0.05);
     render(rect); tl();

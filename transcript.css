@@ -115,6 +115,8 @@ html.touch #tx .sl .slx{display:block}
 #tx #txlog{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:24px clamp(14px,4vw,48px) 60px;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 22px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to bottom,transparent 0,#000 22px,#000 calc(100% - 40px),transparent);scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
 #tx .logi{position:relative;max-width:var(--mw,64ch);margin:0 auto;padding-bottom:min(36vh,300px)} /* room to follow the last lines up to the reading line */
 #tx #txc ::selection{background:transparent}
+#tx #txc[contenteditable="true"]{outline:none;caret-color:var(--accent)}
+#tx #txc[contenteditable="true"] .xw{cursor:text}
 #tx #txsv{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity var(--duration-word) var(--i-ease)}
 #tx #txsv.xon{opacity:1}
 #tx #txsv .band{position:absolute;display:none;border-radius:2px}
@@ -302,7 +304,6 @@ html.touch #tx .sl .slx{display:block}
 #tx #txsel .thd>summary{font:500 10.5px/1 var(--font-label-role);letter-spacing:.04em;color:var(--muted);cursor:pointer;padding:6px 0;list-style:none}
 #tx #txsel .thd>summary::-webkit-details-marker{display:none}
 #tx #txsel .thd>summary::after{content:" +"}#tx #txsel .thd[open]>summary::after{content:" −"}
-#tx #txinsp .field input{font-size:16px}
 #tx .xfa .xall{appearance:none;flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 6px;border:0;border-radius:var(--radius);background:none;color:var(--muted);font:500 10.5px/1 var(--font-label-role);cursor:pointer;white-space:nowrap;opacity:.8}
 #tx .xfa .xall i{width:10px;height:10px;border:var(--stroke-hair) solid var(--muted);border-radius:calc(var(--radius) * .5);flex:none}
 #tx .xfa .xall:hover{color:var(--ink);opacity:1}
@@ -567,48 +568,24 @@ html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!im
 #tx[data-flow="lines"] .blk{margin:0 0 .3em}
 #tx[data-flow="lines"] .gap{margin:10px 0 12px}
 #tx[data-flow="para"] .blk{margin:0 0 1.05em}
-/* the joins between words: a phrase's end in a paragraph, a joined pair with no space */
-#tx .sp.pb{position:relative;padding:0 .14em}
-#tx .sp.pb::after{content:"";position:absolute;left:50%;top:.32em;bottom:.22em;width:var(--stroke-hair);background:var(--neutral);opacity:.75}
+/* a joined pair: no space between */
 #tx .sp.gl{display:inline}
 /* punctuation: added (ink) and suggested (faint, a tap adds it) */
 #tx .pa{font-weight:inherit;color:var(--ink);cursor:text}
 #tx .pg{font-style:normal;color:var(--accent-text);opacity:.42;cursor:pointer;padding:0 .08em;border-radius:2px;transition:opacity var(--duration-tap) var(--i-ease-move),background-color var(--duration-tap) var(--i-ease-move)}
 #tx .pg:hover{opacity:1;background:var(--accsoft)}
-/* the cursor between words, and its row */
-#tx .xcaret{position:absolute;width:2px;background:var(--accent);border-radius:1px;pointer-events:none;z-index:5}
-#tx .xcaret.blink{animation:txblink 1.06s steps(1) infinite}
-@keyframes txblink{55%{opacity:0}}
-@media (prefers-reduced-motion:reduce){#tx .xcaret.blink{animation:none}}
-#tx .xjr{position:absolute;z-index:9;display:flex;align-items:center;gap:1px;padding:2px;background:var(--surface);color:var(--ink2);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) var(--neutral);font:500 11.5px/1 var(--font-label-role);white-space:nowrap;animation:txin var(--duration-tap) var(--i-ease) both}
-#tx .xjr[hidden]{display:none}
-#tx .xjr button{appearance:none;border:0;background:none;color:inherit;font:inherit;height:24px;min-width:24px;padding:0 6px;border-radius:calc(var(--radius) * .6);cursor:pointer}
-#tx .xjr button:hover{background:var(--tint);color:var(--ink)}
-#tx .xjr button[aria-pressed="true"]{color:var(--accent-text);background:var(--accsoft)}
-#tx .xjr button[disabled]{opacity:.38;cursor:default;background:none}
-#tx .xjr .sep{width:var(--stroke-hair);align-self:stretch;margin:3px 2px;background:var(--neutral)}
-[data-idiom="game"] #tx .xjr{border-radius:0;clip-path:var(--pix);box-shadow:none;border:var(--stroke-rule) solid var(--ink)}
 /* play from the line under the pointer */
 #tx .xgut{position:absolute;transform:translateY(-50%);display:flex;align-items:center;gap:5px;appearance:none;border:0;background:var(--ground);color:var(--muted);font:500 10.5px/1 var(--font-label-role);font-variant-numeric:tabular-nums;padding:4px 6px;border-radius:var(--radius);cursor:pointer;z-index:4;white-space:nowrap}
 #tx .xgut b{font-size:8px;color:var(--accent-text)}
 #tx .xgut:hover{color:var(--ink);background:var(--tint)}
 #tx .xgut[hidden]{display:none}
 @media (max-width:640px){ #tx .xgut{display:none} #tx #txtv{gap:5px 6px;padding:6px 8px 4px} }
-@media (pointer:coarse){ #tx .xjr button{height:34px;min-width:34px;padding:0 8px;font-size:13px} #tx #txtv .xtg{height:32px} }
-/* a narrow screen: the joins on one row, the marks and play on the next, so the row never runs off the screen */
-@media (max-width:640px){ #tx .xjr{flex-wrap:wrap;width:max-content;max-width:min(100%,300px);row-gap:2px;justify-content:center} #tx .xjr .sep.br,#tx .xjr .sep.br2{flex-basis:100%;height:0;min-height:0;margin:0;align-self:auto;background:none} }
+@media (pointer:coarse){ #tx #txtv .xtg{height:32px} }
 /* smoothed pauses on the timeline: faint, under the cuts */
 #tx .cutb.auto{pointer-events:none;z-index:2;background:color-mix(in srgb,var(--neutral) 22%,transparent);box-shadow:none}
 /* follow, held for a moment because the transcript was scrolled away: a hollow dot until the arrow brings the word back */
 #tx #txtv .xtg.held::before{background:transparent;box-shadow:inset 0 0 0 var(--stroke-rule) var(--accent)}
 
-/* the word's row: small icons (play from here, correct, strike, timing, history, more); with the cursor, the joins and the marks */
-#tx .xjr button.ico{width:26px;padding:0;display:inline-grid;place-items:center;color:var(--muted)}
-#tx .xjr button.ico:hover{color:var(--ink)}
-#tx .xjr button.ico[data-jr="play"]{color:var(--accent-text)}
-#tx .xjr button.ico svg{display:block}
-#tx .xjr[data-mode="hover"],#tx .xjr[data-mode="edit"]{box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) color-mix(in srgb,var(--neutral) 70%,transparent)}
-@media (pointer:coarse){ #tx .xjr button.ico{width:36px} }
 /* the word being corrected: a field in its place, the same size as the text */
 #tx .xed{position:absolute;z-index:10;display:flex;align-items:center;padding:2px 4px;background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) var(--neutral)}
 #tx .xed[hidden]{display:none}
@@ -639,3 +616,49 @@ html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!im
 #tx .xhist button:hover .go,#tx .xhist button:focus-visible .go{opacity:1}
 [data-idiom="game"] #tx .xhist li.now,[data-idiom="game"] #tx .xhist button,[data-idiom="game"] #tx .xhist .dot{border-radius:0}
 html.touch #tx .xhist button small::before{content:"↺ ";color:var(--accent-text)}
+
+/* ---------- the text surface (stage 1): the transcript is one text, typed in like a page */
+/* caption groups: the words that share a screen in the captions. Under the pointer the group lights (an echo, in the accent); with
+   markup on, every group shows its mark at rest, faintly. The mark follows the caption layout: an underline turned up at its ends
+   for phrases, a dashed one for the ticker, bookends for a page, a wash for editorial. A break in the mark is a new line inside
+   the same caption; a space with no mark is the edge between two captions */
+#tx #txc .gu{--gc:transparent;--gl:linear-gradient(var(--gc),var(--gc));background-image:var(--gl);background-repeat:no-repeat;background-size:100% 1.5px;background-position:0 calc(100% - 1px)}
+#tx #txc.gm .gu{--gc:color-mix(in srgb,var(--neutral) 50%,transparent)}
+#tx #txc .gu.gh{--gc:color-mix(in srgb,var(--accent) 80%,transparent)}
+#tx #txc .sp.gu.gln{background-size:0 0}
+#tx #txc .gk-u.ga,#tx #txc .gk-u.gz{border-radius:0}
+#tx #txc .gk-u.ga{background-image:var(--gl),var(--gl);background-size:100% 1.5px,1.5px .42em;background-position:0 calc(100% - 1px),0 calc(100% - 1px)}
+#tx #txc .gk-u.gz{background-image:var(--gl),var(--gl);background-size:100% 1.5px,1.5px .42em;background-position:0 calc(100% - 1px),100% calc(100% - 1px)}
+#tx #txc .gk-u.ga.gz{background-image:var(--gl),var(--gl),var(--gl);background-size:100% 1.5px,1.5px .42em,1.5px .42em;background-position:0 calc(100% - 1px),0 calc(100% - 1px),100% calc(100% - 1px)}
+#tx #txc .gk-d{background-image:linear-gradient(90deg,var(--gc) 0 55%,transparent 55%);background-size:6px 1.5px;background-repeat:repeat-x}
+#tx #txc .gk-b{background-size:100% 1px}
+#tx #txc .gk-b.ga,#tx #txc .gk-b.gz{border-radius:0}
+#tx #txc .gk-b.ga{background-image:var(--gl),var(--gl),var(--gl);background-size:100% 1px,1.5px 100%,.32em 1.5px;background-position:0 calc(100% - 1px),0 0,0 0}
+#tx #txc .gk-b.gz{background-image:var(--gl),var(--gl),var(--gl);background-size:100% 1px,1.5px 100%,.32em 1.5px;background-position:0 calc(100% - 1px),100% 0,100% 100%}
+#tx #txc .gk-b.ga.gz{background-image:var(--gl),var(--gl),var(--gl),var(--gl),var(--gl);background-size:100% 1px,1.5px 100%,.32em 1.5px,1.5px 100%,.32em 1.5px;background-position:0 calc(100% - 1px),0 0,0 0,100% 0,100% 100%}
+#tx #txc .gk-w{background-size:100% 100%;background-position:0 0}
+#tx #txc.gm .gk-w{--gc:color-mix(in srgb,var(--neutral) 20%,transparent)}
+#tx #txc .gk-w.gh{--gc:color-mix(in srgb,var(--accent) 13%,transparent)}
+/* "all N": over a word being corrected while others are written as it was */
+#tx #txall{position:absolute;z-index:6;display:inline-flex;align-items:center;height:20px;padding:0 7px;border:0;border-radius:var(--radius);background:var(--ink);color:var(--ground);font:500 10.5px/1 var(--font-label-role);white-space:nowrap;cursor:pointer;animation:txin var(--duration-tap) var(--i-ease) both}
+#tx #txall[hidden]{display:none}
+#tx #txall:hover{background:var(--accent);color:var(--ground)}
+[data-idiom="game"] #tx #txall{border-radius:0;clip-path:var(--pix)}
+/* the selection's slim row: icons over the selected words; look, theme and more grow it into the whole card in place */
+#tx #txsel.slim:not(.dock){padding:3px;overflow:visible;max-width:none;box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) color-mix(in srgb,var(--neutral) 70%,transparent);border-color:transparent}
+#tx .srow{display:flex;align-items:center;gap:1px;white-space:nowrap}
+#tx .srow .ib{min-width:28px;height:28px;padding:0 6px;border-color:transparent;background:transparent;color:var(--muted)}
+#tx .srow .ib:hover,#tx .srow .ib:focus-visible{color:var(--ink);background:var(--tint)}
+#tx .srow .ib[aria-pressed="true"]{color:var(--ink);background:var(--tint);border-color:transparent;box-shadow:none}
+#tx .srow .ib[data-k="play"]{color:var(--accent-text)}
+#tx .srow .ib svg{display:block}
+#tx .srow .sep{width:var(--stroke-hair);align-self:stretch;margin:5px 3px;background:var(--neutral)}
+[data-idiom="game"] #tx .srow .ib{clip-path:none;border-color:transparent}
+#tx .ic-aa{display:inline-grid;place-items:center;width:22px;height:16px;font-size:10.5px;line-height:1;font-style:normal;border-radius:3px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 22%,transparent)}
+#tx .ic-sw{display:block;width:11px;height:11px;border-radius:var(--i-dot-radius);background:var(--c);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 25%,transparent)}
+#tx .ic-sw.none{background:none;box-shadow:inset 0 0 0 1.5px var(--muted)}
+[data-idiom="game"] #tx .ic-aa,[data-idiom="game"] #tx .ic-sw{border-radius:0}
+#tx .pop .t .w1{font:500 15px/1.2 var(--font-body-role);color:var(--ink)}
+@media (pointer:coarse){ #tx .srow .ib{min-width:36px;height:40px;padding:0 4px} }
+#tx #txsel.dock.slim .srow{justify-content:space-between;padding:2px 0 4px}
+#tx #txsel.dock.slim .srow .sep{display:none}

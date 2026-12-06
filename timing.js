@@ -103,7 +103,7 @@
     if (!was) { const [s, e] = T(i), c = (s + e) / 2, half = innerWidth < 640 ? 1.4 : 2.2; ov.getAnimations().forEach((a) => a.cancel()); ov.style.pointerEvents = ""; ov.hidden = false; M.open = true; setView(c - half, c + half); }
     else keepInView(i);
     ov.classList.toggle("held", !M.pinned); hint();
-    X.closeSel(true); X.closeInsp(); getSelection().removeAllRanges();
+    X.closeSel(true); getSelection().removeAllRanges();
     if (X.decode) X.decode();
     draw();
     if (!was && window.UI && !X.reduced) {
@@ -190,8 +190,6 @@
     if (D.moved) commit(D); else draw();
   };
   addEventListener("pointerup", up); addEventListener("pointercancel", up);
-  // a double-click keeps it open
-  txc.addEventListener("dblclick", (e) => { const w = e.target.closest(".xw"); if (!w || M.open) return; e.preventDefault(); getSelection().removeAllRanges(); open(+w.dataset.i, true); });
 
   // ---------- kept open: words, edges and the sound respond to the pointer
   view.addEventListener("pointerdown", (e) => {

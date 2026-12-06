@@ -22,8 +22,9 @@
   const tc = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return `${m}:${x.toFixed(2).padStart(5, "0")}`; };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches, touch = matchMedia("(hover:none)").matches;
   if (touch) document.documentElement.classList.add("touch");
-  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, pic: true, tags: null, tools: null, arrive: true, flow: "lines", punct: false };
+  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 66, fillers: "show", follow: true, rate: 1, pic: true, tags: null, tools: null, arrive: true, flow: "para", punct: false, markup: false, v: 2 };
   const prefs = Object.assign({}, PF0, (() => { try { return JSON.parse(localStorage.getItem("vc-tx") || "{}"); } catch (e) { return {}; } })());
+  if ((+prefs.v || 1) < 2) Object.assign(prefs, { flow: "para", mw: 66, v: 2 });  // the text surface: prose by default
   const savePrefs = () => { try { localStorage.setItem("vc-tx", JSON.stringify(prefs)); } catch (e) {} };
 
   // ---------- icons for the header and the play bar (1.5 px strokes, currentColor)
@@ -61,7 +62,7 @@
     </aside>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txtl" aria-label="Timeline"></div><div id="txtinfo"></div></div>
-      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><i class="xcaret" id="txcaret" hidden aria-hidden="true"></i><div class="xjr" id="txjr" role="toolbar" aria-label="The word and the space after it" hidden></div><div class="xed" id="txed" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
+      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><button class="xall" id="txall" type="button" hidden></button><div class="xed" id="txed" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
         <button class="ib xi" id="txback5" type="button" aria-label="back 5 seconds" data-tip="back 5 s · ←">${ICON.back5}</button><button class="tile acc" id="txplay" type="button">play</button><button class="ib xi" id="txfwd5" type="button" aria-label="on 5 seconds" data-tip="on 5 s · →">${ICON.fwd5}</button>
         <div class="xscrub" id="txscrub" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0" aria-valuenow="0"><i class="trk" aria-hidden="true"></i><i class="hov" id="txshov" aria-hidden="true"></i><i class="fill" id="txfill" aria-hidden="true"></i><i class="knob" id="txph" aria-hidden="true"></i></div>
@@ -72,16 +73,15 @@
     <aside class="side" id="txtools" aria-label="Tools">
       <details open id="txpicd"><summary>picture</summary><div id="txpic" data-tip="picture\n\nThe captions as they will look. Tap: play or pause · hold: compare with Plain · tap a word: its card."></div></details>
       <details><summary>keys</summary><div class="keys">
-        <b>click a word</b><span>the cursor after it, as in text</span><b>space</b><span>play from the word at the cursor; then play, pause</span><b>type</b><span>correct the word at the cursor</span>
-        <b>enter</b><span>a new line at the cursor (while correcting: keep it)</span><b>backspace</b><span>a mark off, then join</span><b>, . ? … — -</b><span>a mark after the word</span>
-        <b>← →</b><span>the word before, after</span><b>tab</b><span>while correcting: keep it, on to the next</span><b>orange dot</b><span>what a corrected word was before</span>
-        <b>drag across words</b><span>hold them: looks, themes, cut</span><b>shift ← →</b><span>widen the held words</span><b>delete</b><span>strike the held words, or back</span><b>l</b><span>a look for the held words</span><b>t</b><span>the held word's timing</span>
-        <b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span>
-        <b>hold a word</b><span>its sound: drag to move it</span><b>double-click</b><span>timing, kept open</span><b>⌘ wheel</b><span>zoom the timeline</span></div></details>
+        <b>type</b><span>corrects the word at the cursor</span><b>space</b><span>play, pause; from the cursor when it has moved</span><b>⇧ space</b><span>a space</span>
+        <b>select, type</b><span>the new words take the old ones' places</span><b>delete</b><span>strikes: out of the captions, the sound stays</span>
+        <b>enter</b><span>a new line: a new caption from here</span><b>backspace</b><span>at the start of a word: a mark off, then join</span><b>, . ? … — -</b><span>a mark after the word</span>
+        <b>tab</b><span>the next word, selected</span><b>⌥ enter</b><span>a correction to every word written the same</span><b>⌘B ⌘I</b><span>heavier, accent</span>
+        <b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail (outside the text)</span>
+        <b>hold a word</b><span>its sound: drag to move it</span><b>⌘ wheel</b><span>zoom the timeline</span></div></details>
     </aside>
   </div>
   <div class="pop" id="txsel" hidden role="dialog" aria-label="Held words" data-dock="narrow"></div>
-  <div class="pop" id="txinsp" hidden role="dialog" aria-label="Word"></div>
   <div class="pop" id="txspan" hidden role="dialog" aria-label="Stretch" data-dock="narrow"></div>
   <div class="pop" id="txdeck" hidden role="dialog" aria-label="Slide" data-dock="narrow"></div>
   <div class="pop xhistc" id="txhist" hidden role="dialog" aria-label="The word's history"></div>
@@ -207,95 +207,100 @@
   const curSet = () => null;
 
   // ---------- the log
-  function wordHTML(I, set, k, cap) {
-    let cls = "xw"; const th = thName(I.i), hid = th && thHidden(th);
-    if (I.rm) cls += " st"; else if (I.fx) cls += " cr";
-    if (I.fl) cls += " xfl"; if (I.un) cls += " un";
-    const ts = termSt(I.i); if (ts && ts.st === "s" && !I.rm) cls += " tsug";
+  /* what the text shows. Without markup: the words of the video, as plain prose (no struck, cut or hidden words, no theme
+     colours, dots, chips, pauses or times). With markup: all of it, and every caption's extent drawn under its words */
+  const MK = () => !!prefs.markup;
+  function shows(i) { if (!exists(i)) return false; if (!MK()) return capWord(i); return !(prefs.fillers === "hide" && info(i).fl); }
+  /* the word as the text shows it: a capital after a sentence end added by hand (P.punctAdd), across lines too */
+  function disp(i) { const I = info(i), t = I.text || I.orig; if (I.rm) return t; const q = prevCap(i), m = q >= 0 ? (P.punctAdd || {})[q] : null; return m && /[.?!]$/.test(m) ? t.replace(/^(\P{L}*)(\p{Ll})/u, (x, a, c) => a + c.toUpperCase()) : t; }
+  /* the captions' screens, from the scene: a phrase each (a page's paragraph with the page placement), with where each line in it
+     starts. Drawn as LOG draws tags: an underline (phrase), a dashed one (line), bookends (page) or a wash (poster) */
+  let GR = null, GRsc = null;
+  function groups() {
+    if (typeof scene === "undefined" || !scene) return null; if (GRsc === scene) return GR;
+    const of = new Int32Array(N()).fill(-1), ln = new Uint8Array(N()), kind = [], list = [];
+    const take = (g, w) => { if (w && of[w.i] < 0) { of[w.i] = list.length - 1; g.push(w.i); } };
+    const add = (sc) => { if (!sc) return; const k0 = sc.placement === "page" ? "b" : sc.placement === "ticker" ? "d" : sc.placement === "editorial" ? "w" : "u";
+      if (sc.placement === "page") { let g = null; (sc.lines || []).forEach((L) => { if (!L.words.length) return; if (!g || L.para) { g = []; list.push(g); kind.push(k0); } else ln[L.words[0].i] = 1; L.words.forEach((w) => take(g, w)); }); }
+      else (sc.phrases || []).forEach((ph) => { const g = []; list.push(g); kind.push(k0); (ph.lines && ph.lines.length ? ph.lines : [{ words: ph.words }]).forEach((L, m) => { if (m && L.words[0]) ln[L.words[0].i] = 1; L.words.forEach((w) => take(g, w)); }); });
+      (sc.spans || []).forEach((x) => add(x.scene)); };
+    add(scene); GR = { of, ln, kind, list }; GRsc = scene; return GR;
+  }
+  function wordHTML(I, set, k, G) {
+    let cls = "xw"; const mk = MK(), th = mk ? thName(I.i) : null, hid = th && thHidden(th);
+    if (mk) { if (I.rm) cls += " st"; else if (I.fx) cls += " cr"; if (I.fl) cls += " xfl"; if (I.un) cls += " un"; const ts = termSt(I.i); if (ts && ts.st === "s" && !I.rm) cls += " tsug"; if (I.moved) cls += " tm"; if (I.cut) cls += " cut"; }
     if (I.ed === "emph") cls += " em"; else if (I.ed === "quiet") cls += " qt";
     if (I.mark) cls += " mk-" + I.mark;
-    if (I.moved) cls += " tm"; if (I.cut) cls += " cut";
     if (TX.arrive.has(I.i) && prefs.arrive && !reduced) cls += " arr";
     if (TX.pin === I.i) cls += " ins";
-    const sk = SPI[I.i] != null ? SPI[I.i] : -1, sw = sk >= 0 ? lookPal(SPANS()[sk].look).pal.bg : null;
+    const g = G ? G.of[I.i] : -1; if (g >= 0) { const L = G.list[g]; cls += ` gu gk-${G.kind[g]}${L[0] === I.i ? " ga" : ""}${L[L.length - 1] === I.i ? " gz" : ""}`; }
+    const sk = mk && SPI[I.i] != null ? SPI[I.i] : -1, sw = sk >= 0 ? lookPal(SPANS()[sk].look).pal.bg : null;
     if (sk >= 0) cls += " insp";
     const vars = [th && !hid ? `--c:${colOf(th)}` : "", th && !hid || TX.arrive.has(I.i) ? `--i:${k}` : "", sw ? `--sw:${sw}` : ""].filter(Boolean).join(";");
     const st = (th && !hid ? ` data-th="1"` : "") + (vars ? ` style="${vars}"` : "");
-    const t = I.text || I.orig;
-    const dot = I.fx && !I.rm ? `<b class="crd" data-cr="${I.i}" aria-hidden="true"></b>` : "";
-    return `<span class="${cls}" data-i="${I.i}"${st}>${esc(cap ? t.replace(/^(\P{L}*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase()) : t)}${dot}</span>`;
+    const dot = mk && I.fx && !I.rm ? `<b class="crd" data-cr="${I.i}" contenteditable="false" aria-hidden="true"></b>` : "";
+    return `<span class="${cls}" data-i="${I.i}"${st}>${esc(disp(I.i))}${dot}</span>`;
   }
-  function blockHTML(B, set) {
-    const out = [], vis = (i) => (!set || set.has(i)) && !(prefs.fillers === "hide" && info(i).fl), ids = B.ids, mark = prefs.mark;
+  function blockHTML(B, set, G) {
+    const out = [], vis = (i) => (!set || set.has(i)) && shows(i), ids = B.ids, mark = prefs.mark, mk = MK();
     let prev = null, n = 0;
-    const capAfter = (i) => { const q = prevCap(i); return q >= 0 && /[.?!]$/.test(PA[q] || ""); };  // a capital after an added sentence end, across lines too
-    const para = prefs.flow === "para", st = para ? phraseStarts() : null, PA = P.punctAdd || {};
+    const PA = P.punctAdd || {};
     for (let j = 0; j < ids.length; j++) {
       const i = ids[j];
-      if (!vis(i)) {
-        let r = j; while (r < ids.length && !vis(ids[r])) r++;
-        if (set) { if (r < ids.length) { const lead = ids.slice(Math.max(j, r - 3), r).map((x) => esc(info(x).text)); out.push(`<span class="ell">${n ? " … " : "… "}</span><span class="lead">${lead.join(" ")}</span> `); } else out.push(`<span class="ell"> …</span>`); prev = null; }
-        j = r - 1; continue;
-      }
-      const I = info(i), th = thName(i), hid = !th || thHidden(th);
-      const pth = prev != null ? thName(prev) : null, nx = ids.slice(j + 1).find(vis), nth = nx != null ? thName(nx) : null;
-      const sk = SPI[i], psk = prev != null ? SPI[prev] : -1, inS = sk >= 0 && psk === sk;
-      if (prev != null) { const sameTh = !hid && pth === th, gl = glued(i), pb = st && st.has(i);
-        out.push(`<span class="sp${inS ? " insp" : ""}${gl ? " gl" : ""}${pb ? " pb" : ""}" data-j="${i}"${sameTh && mark !== "bookend" ? ` data-th="1"` : ""} style="${sameTh && mark !== "bookend" ? `--c:${colOf(th)};` : ""}${inS ? `--sw:${lookPal(SPANS()[sk].look).pal.bg}` : ""}">${gl ? "" : " "}</span>`); }
+      if (!vis(i)) continue;
+      const I = info(i), th = mk ? thName(i) : null, hid = !th || thHidden(th);
+      const pth = prev != null && mk ? thName(prev) : null, nx = mk ? ids.slice(j + 1).find(vis) : null, nth = nx != null ? thName(nx) : null;
+      const sk = mk ? SPI[i] : -1, psk = prev != null && mk ? SPI[prev] : -1, inS = sk >= 0 && psk === sk;
+      if (prev != null) { const sameTh = !hid && pth === th, gl = glued(i), gin = G && G.of[i] >= 0 && G.of[i] === G.of[prev];
+        const gc = gin ? ` gu gk-${G.kind[G.of[i]]}${G.ln[i] ? " gln" : ""}` : "";
+        out.push(`<span class="sp${inS ? " insp" : ""}${gl ? " gl" : ""}${gc}" data-j="${i}"${sameTh && mark !== "bookend" ? ` data-th="1"` : ""} style="${sameTh && mark !== "bookend" ? `--c:${colOf(th)};` : ""}${inS ? `--sw:${lookPal(SPANS()[sk].look).pal.bg}` : ""}">${gl ? "" : " "}</span>`); }
       if (sk >= 0 && psk !== sk) { let q = i - 1; while (q >= 0 && !exists(q)) q--; if (q < 0 || SPI[q] !== sk) out.push(spanChip(SPANS()[sk], sk)); }
       let pre = "", post = "";
-      if (!hid && mark === "bookend") { if (pth !== th) pre = `<i class="bk xs" style="--c:${colOf(th)}"></i>`; if (nth !== th) post = `<i class="bk xe" style="--c:${colOf(th)}"></i>`; }
+      if (!hid && mark === "bookend") { if (pth !== th) pre = `<i class="bk xs" contenteditable="false" style="--c:${colOf(th)}"></i>`; if (nth !== th) post = `<i class="bk xe" contenteditable="false" style="--c:${colOf(th)}"></i>`; }
       // punctuation: an added mark in ink, or a suggestion (faint) while suggestions are on
       const pa = PA[i], sg = !pa && pa !== "" && SUG && SUG[i];
-      const pm = pa ? `<b class="pa" data-pa="${i}">${esc(pa)}</b>` : sg ? `<i class="pg" data-pg="${i}" title="suggested: a tap adds it">${esc(sg)}</i>` : "";
-      out.push(pre + wordHTML(I, set, n, !I.rm && capAfter(i)) + pm + post); prev = i; n++;
+      const pm = pa ? `<b class="pa" data-pa="${i}">${esc(pa)}</b>` : sg ? `<i class="pg" data-pg="${i}" contenteditable="false" data-tip="suggested\n\nA tap adds it.">${esc(sg)}</i>` : "";
+      out.push(pre + wordHTML(I, set, n, G) + pm + post); prev = i; n++;
     }
-    return `<div class="blk" data-b="${B.k}"><span class="bt" data-t="${B.s}" data-at="${B.ids[0]}" role="button" title="play from here">${fmt(B.s)}</span>${out.join("")}</div>`;
+    if (!n) return "";
+    return `<div class="blk" data-b="${B.k}">${mk ? `<span class="bt" contenteditable="false" data-t="${B.s}" data-at="${B.ids[0]}" role="button" data-tip="play from here">${fmt(B.s)}</span>` : ""}${out.join("")}</div>`;
   }
+  /* the words drawn, by index, for the text surface's arithmetic */
+  let ELW = new Map(), ELP = new Map(), ELS = new Map(), RW = [], RWI = [];
   function renderLog() {
     if (!TX.open || !data) return;
-    const box = $("#txc"), set = curSet(), parts = []; spanIndex(); SUG = prefs.punct ? suggest() : null; tvUI();
-    tx.dataset.flow = prefs.flow === "para" ? "para" : "lines";
-    $("#txlogi").dataset.hl = prefs.hl; box.className = "mk-" + prefs.mark;
+    const box = $("#txc"), set = curSet(), parts = [], keep = EDIT ? TX.selWant || selModel() : null, focus = !!TX.selWant; TX.selWant = null;
+    spanIndex(); SUG = prefs.punct ? suggest() : null; tvUI();
+    tx.dataset.flow = prefs.flow === "para" ? "para" : "lines"; tx.dataset.markup = MK() ? "on" : "off";
+    $("#txlogi").dataset.hl = prefs.hl; box.className = "mk-" + prefs.mark + (MK() ? " gm" : ""); if (EDIT) box.contentEditable = "true";
     tx.style.setProperty("--lfs", prefs.lfs + "px"); $("#txlogi").style.setProperty("--mw", prefs.mw + "ch");
-    parts.push(`<div class="day">${esc((CAP && CAP.title) || "Untitled")}<small>· ${fmt(data.duration || 0)}</small></div>`);
-    let om = [], omB = 0, shown = 0, blocks = 0;
-    const flushOm = () => { if (!om.length) return; const L = clamp(Math.ceil(om.length / 60), 1, 4); parts.push(`<div class="el" style="--l:${L}" role="button" tabindex="0"><div class="el-t">${esc(om.slice(0, 420).join(" "))}${om.length > 420 ? " …" : ""}</div><span class="el-n">${plural(om.length, "word")} folded${omB > 1 ? " · " + omB + " passages" : ""}</span></div>`); om = []; omB = 0; };
+    const G = groups();
+    let blocks = 0;
     for (const B of BLK) {
-      const vis = set ? B.ids.filter((i) => set.has(i)) : B.ids;
-      if (!vis.length) { B.ids.forEach((i) => om.push(info(i).text)); omB++; continue; }
-      flushOm();
-      if (!set && B.before >= 4) { const a = B.s - B.before, cl = cutLen(a, B.s), sq = cl <= 0.3 && +P.squeeze ? VC.squeezeKeep(B.before) : 0;
-        parts.push(`<div class="gap">pause · ${Math.round(B.before)} s${cl > 0.3 ? ` · ${cl.toFixed(1)} s cut` : sq ? ` · plays as ${sq.toFixed(1)} s` : ""}<button class="lnk gapx" type="button" data-a="${a}" data-b="${B.s}">${cl > 0.3 ? "keep it" : "cut to 0.4 s"}</button></div>`); }
-      parts.push(blockHTML(B, set)); shown += vis.length; blocks++;
+      if (MK() && !set && B.before >= 4) { const a = B.s - B.before, cl = cutLen(a, B.s), sq = cl <= 0.3 && +P.squeeze ? VC.squeezeKeep(B.before) : 0;
+        parts.push(`<div class="gap" contenteditable="false">pause · ${Math.round(B.before)} s${cl > 0.3 ? ` · ${cl.toFixed(1)} s cut` : sq ? ` · plays as ${sq.toFixed(1)} s` : ""}<button class="lnk gapx" type="button" data-a="${a}" data-b="${B.s}">${cl > 0.3 ? "keep it" : "cut to 0.4 s"}</button></div>`); }
+      const html = blockHTML(B, set, G); if (html) { parts.push(html); blocks++; }
     }
-    flushOm();
-    if (!blocks) parts.push(`<p class="empty">${set ? "nothing in the transcript answers this filter." : "no words yet."}</p>`);
+    if (!blocks) parts.push(`<p class="empty" contenteditable="false">no words yet.</p>`);
     box.innerHTML = parts.join(""); TX.arrive.clear(); TX.lastNow = -1;
-    restoreSel(); selDraw(); nowMark(true); mmDraw(); keptUI(); caretDraw();
-    if (HOV.i >= 0) { HOV.el = $(`#txc [data-i="${HOV.i}"]`); if (HOV.el) HOV.el.classList.add("hov"); }
+    ELW = new Map(); ELP = new Map(); RW = $$("#txc .xw"); RWI = RW.map((el) => { const i = +el.dataset.i; ELW.set(i, el); return i; });
+    ELS = new Map(); $$("#txc .pa").forEach((el) => ELP.set(+el.dataset.pa, el)); $$("#txc .sp[data-j]").forEach((el) => ELS.set(+el.dataset.j, el)); GH.els = [];
+    if (keep) setSel(keep, focus); else restoreSel();
+    selDraw(); nowMark(true); keptUI(); allUI(); grLight();
+    if (HOV.i >= 0) { HOV.el = ELW.get(HOV.i) || null; if (HOV.el) HOV.el.classList.add("hov"); }
   }
+  /* clicks on the things in the text that are not text: a suggestion, a correction's dot, a pause, a paragraph's time. On a phone
+     a tap on a word holds it and shows its row (the text is not editable there) */
   $("#txc").addEventListener("click", (e) => {
-    const el = e.target.closest(".el"); if (el) { el.classList.toggle("open"); return; }
     const bt = e.target.closest(".bt"); if (bt) { playFrom(+bt.dataset.at); return; }
     const gx = e.target.closest(".gapx"); if (gx) { const a = +gx.dataset.a, b = +gx.dataset.b; if (cutLen(a, b) > 0.3) cutDrop(a, b, "pause kept"); else cutAdd(a + 0.2, b - 0.2, `pause cut · ${(b - a - 0.4).toFixed(1)} s`); return; }
     if (TXI.noClick && performance.now() - TXI.noClick < 400) return;
-    if (!getSelection().isCollapsed) return;
-    const pg = e.target.closest(".pg"); if (pg) { const q = +pg.dataset.pg; caretClear(); punctSet(q, pg.textContent, `${markName(pg.textContent)} after “${info(q).text}”`); return; }  // added; a tap on it now puts the cursor after it
+    const pg = e.target.closest(".pg"); if (pg) { const q = +pg.dataset.pg; punctSet(q, pg.textContent, `${markName(pg.textContent)} after “${info(q).text}”`); return; }
     const cr = e.target.closest(".crd"); if (cr) { openHist(+cr.dataset.cr); return; }
-    // the cursor between words: put where the pointer is, so its row shows (on a phone, the tap)
-    const put = (j, at, p) => { closeInsp(); caretAt(j, at, p); if (!TX.caret) return; clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.want = -2; ROW.cv = true; rowDraw(); };
-    const pa = e.target.closest(".pa"); if (pa) { const q = +pa.dataset.pa; put(nextCap(q), "after", q); return; }
-    const jn = e.target.closest(".sp[data-j]"); if (jn) { put(+jn.dataset.j, "before"); return; }
-    const sp = e.target.closest(".xw");
-    if (sp) {  // the edge of a word puts the cursor there; the rest of it opens the word for correcting, its cursor where the click was
-      const r = sp.getBoundingClientRect(), z = e.pointerType === "touch" || touch ? Math.min(12, r.width * 0.22) : Math.min(5, r.width * 0.2), i = +sp.dataset.i;
-      if (e.clientX - r.left < z && prevCap(i) >= 0) { put(i, "before"); return; }
-      if (r.right - e.clientX < z && nextCap(i) >= 0) { put(nextCap(i), "after", i); return; }
-      editOpen(i, null, clickAt(sp, e.clientX, e.clientY)); return;
-    }
-    const blk = e.target.closest(".blk"); if (blk) { const hit = lineEnd(blk, e.clientX, e.clientY); if (hit) { put(hit.j, hit.at, hit.p); return; } }
-    caretClear();
+    if (EDIT) return;
+    if (!getSelection().isCollapsed) return;
+    const sp = e.target.closest(".xw"); if (sp) { const i = +sp.dataset.i; TX.tapAt = performance.now(); if (!$("#txsel").hidden && TX.held.length === 1 && TX.held[0] === i) closeSel(); else openSel([i], sp.getBoundingClientRect()); return; }
+    closeSel();
   });
 
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
@@ -307,7 +312,7 @@
   }
   /* a change to the look (a card, an option, a slider): undoable like any edit; a slider's drag is one step */
   function look(patch, label, key) {
-    const before = snap(); setP(patch, false); undoStep(label, before, snap(), key);
+    tsEnd(); const before = snap(); setP(patch, false); undoStep(label, before, snap(), key);
   }
   function undoStep(label, before, after, key) {
     if (after === before) return;
@@ -330,14 +335,14 @@
     }
   }
   function act(label, fn) {
-    const before = snap(), f0 = Object.assign({}, fixes); const patch = fn() || {};
-    applyFixes(); logFixes(f0); setP(patch, false); saveEdits();
+    tsEnd(); const before = snap(), f0 = Object.assign({}, fixes); const patch = fn() || {};
+    applyFixes(); if (!TX.nolog) logFixes(f0); setP(patch, false); saveEdits();
     const after = snap(); if (after === before) return;
-    TX.past.push({ label, before, after }); if (TX.past.length > 300) TX.past.shift(); TX.fut = []; undoUI(); toast(label);
+    TX.past.push({ label, before, after }); if (TX.past.length > 300) TX.past.shift(); TX.fut = []; undoUI(); if (!TX.quiet) toast(label);
     renderAll(); changed(); whenBuilt(() => { themeCols(); renderAll(); if (typeof renderWords === "function") renderWords(); });
   }
-  function undo() { const x = TX.past.pop(); if (!x) { toast("nothing to undo"); return; } put(x.before); TX.fut.push(x); undoUI(); toast("undone · " + x.label); }
-  function redo() { const x = TX.fut.pop(); if (!x) return; put(x.after); TX.past.push(x); undoUI(); toast("redone · " + x.label); }
+  function undo() { tsEnd(); const x = TX.past.pop(); if (!x) { toast("nothing to undo"); return; } put(x.before); TX.fut.push(x); undoUI(); toast("undone · " + x.label); }
+  function redo() { tsEnd(); const x = TX.fut.pop(); if (!x) return; put(x.after); TX.past.push(x); undoUI(); toast("redone · " + x.label); }
   function undoUI() { const u = $("#txundo"), r = $("#txredo"); u.disabled = !TX.past.length; r.disabled = !TX.fut.length; u.title = TX.past.length ? "undo " + TX.past[TX.past.length - 1].label : ""; r.title = TX.fut.length ? "redo " + TX.fut[TX.fut.length - 1].label : ""; }
   $("#txundo").onclick = undo; $("#txredo").onclick = redo;
 
@@ -409,8 +414,15 @@
   const hovBox = (() => { const st = document.getElementById("stage"); if (!st) return null; const b = h("i", { class: "xhov", hidden: true, "aria-hidden": "true" }); st.append(b); return b; })();
   function hover(i) {
     if (i === HOV.i) return; HOV.i = i; TX.hover = i;
-    if (HOV.el) HOV.el.classList.remove("hov"); HOV.el = i >= 0 ? $(`#txc [data-i="${i}"]`) : null; if (HOV.el) HOV.el.classList.add("hov");
-    hoverPic(); if (TXI.timeline && TXI.timeline.hover) TXI.timeline.hover(i);
+    if (HOV.el) HOV.el.classList.remove("hov"); HOV.el = i >= 0 ? ELW.get(i) || null : null; if (HOV.el) HOV.el.classList.add("hov");
+    hoverPic(); if (TXI.timeline && TXI.timeline.hover) TXI.timeline.hover(i); grWant(i);
+  }
+  /* echo: the words that share the word's screen in the captions light together (after a short rest; they go a little faster) */
+  const GH = { g: -1, t: 0, els: [] };
+  function grWant(i) { const G = groups(), g = i >= 0 && G ? G.of[i] : -1; clearTimeout(GH.t); if (g === GH.g) return; GH.t = setTimeout(() => { GH.g = g; grLight(); }, g >= 0 ? 110 : 70); }
+  function grLight() {
+    GH.els.forEach((e) => e.classList.remove("gh")); GH.els = []; const G = groups(), L = G && GH.g >= 0 ? G.list[GH.g] : null; if (!L) return;
+    L.forEach((i, k) => { const w = ELW.get(i); if (w) { w.classList.add("gh"); GH.els.push(w); } const sp = k ? ELS.get(i) : null; if (sp && sp.classList.contains("gu")) { sp.classList.add("gh"); GH.els.push(sp); } });
   }
   function hoverPic() {
     if (!hovBox) return; const sc = typeof compare !== "undefined" && compare && plainScene ? plainScene : scene;
@@ -418,7 +430,7 @@
     const px = 4, L = ((b.x - px) / sc.W) * 100, T = ((b.y - px) / sc.H) * 100;
     Object.assign(hovBox.style, { left: L + "%", top: T + "%", width: ((b.w + px * 2) / sc.W) * 100 + "%", height: ((b.h + px * 2) / sc.H) * 100 + "%" }); hovBox.hidden = false;
   }
-  $("#txc").addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; const w = e.target.closest && e.target.closest(".xw"); hover(w ? +w.dataset.i : -1); });
+  $("#txc").addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; const t = e.target.closest ? e.target : null, w = t && t.closest(".xw"); if (!w && t && t.closest(".sp,.pa,.bk")) return; hover(w ? +w.dataset.i : -1); });
   $("#txc").addEventListener("pointerleave", () => hover(-1));
   { const st = document.getElementById("stage"); if (st) {
     st.addEventListener("pointermove", (e) => { if (e.pointerType === "touch" || thumbOn || !scene) return; const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * scene.W, y = ((e.clientY - r.top) / r.height) * scene.H;
@@ -426,199 +438,343 @@
     st.addEventListener("pointerleave", () => { hover(-1); st.style.cursor = ""; }); } }
 
 
-  // ---------- the cursor between words. A click (or tap) between two words, at a word's edge, or at the start or end of a line puts
-  // it there. Backspace joins: a new line becomes a space (the two phrases share the screen), a space becomes no space (well-trained),
-  // and an added mark before the cursor goes first. Enter starts a new line there, once. A mark typed (, . ; : ? ! … — -) follows the
-  // word before the cursor. ← → move it; esc lets it go. On a phone its row above the cursor does the same.
+  // ---------- the text surface. On a computer the transcript is one editable text (contenteditable). Every edit is read from the
+  // browser's input events (beforeinput) and applied to the words, never left in the page: typing corrects the word at the
+  // cursor; a selection typed over takes the new words in order (words that stay the same keep their timing, new ones share the
+  // time of what they replaced); delete strikes; a mark typed at the end of a word follows it (P.punctAdd); enter starts a new
+  // line (a new caption) and backspace at the start of a word joins (line → space → no space). Space plays and pauses; shift and
+  // space types a space. On a phone the words stay taps: a tap holds the word and shows its row.
+  const EDIT = !touch;
   const MARKS = [[",", "comma"], [".", "full stop"], ["?", "question mark"], ["…", "trailing off"], ["—", "dash"], ["-", "hyphen", "joins the next word with no space"]];
   const markName = (m) => (MARKS.find((x) => x[0] === m) || [m, m === ";" ? "semicolon" : m === ":" ? "colon" : m === "!" ? "exclamation" : "mark"])[1];
-  function caretAt(j, at, p, lit) {
-    if (at === "after" ? !(p >= 0 && exists(p)) : j == null || j < 0 || !exists(j)) { caretClear(); return; }
-    TX.caret = { j: j == null ? -1 : j, at: at || "before", p: p != null ? p : prevCap(j), used: false }; getSelection().removeAllRanges(); hover(-1);
-    if ($("#txinsp").hidden) pinSet(lit != null ? lit : -1); ROW.hov = -1; ROW.cv = false; caretDraw();
+  const PUNCT = /^[,.;:?!…—–-]$/;
+  const txt = (i) => { const I = info(i); return I.text || I.orig; };  // a word as written (the text shows it with a capital after an added full stop)
+  const wlen = (i) => txt(i).length;
+  const live = (i) => fixes[i] !== "";
+  const lb = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; };
+  const nextR = (i) => { const k = lb(RWI, i + 1); return k < RWI.length ? RWI[k] : -1; };  // the next word drawn in the text
+  const prevR = (i) => { const k = lb(RWI, i) - 1; return k >= 0 ? RWI[k] : -1; };
+  /* a place in the text: word i, o characters into it; m: after the mark added after it */
+  const cmp = (p, q) => p.i - q.i || p.o - q.o || (p.m ? 1 : 0) - (q.m ? 1 : 0);
+  const keyOf = (S) => (S ? `${S.a.i}.${S.a.o}${S.a.m ? "m" : ""}-${S.b.i}.${S.b.o}${S.b.m ? "m" : ""}` : "");
+  const endOf = (i) => (ELP.has(i) ? { i, o: wlen(i), m: true } : { i, o: wlen(i) });
+  function posAt(node, off) {
+    const box = $("#txc"); if (!node || !box.contains(node)) return null;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    const w = el.closest(".xw");
+    if (w && box.contains(w)) { const i = +w.dataset.i, r = document.createRange(); r.setStart(w, 0); try { r.setEnd(node, off); } catch (e) { return { i, o: 0 }; } return { i, o: clamp(r.toString().length, 0, wlen(i)) }; }
+    const pa = el.closest(".pa");
+    if (pa) { const q = +pa.dataset.pa, at0 = node === pa ? off === 0 : off === 0; return at0 ? { i: q, o: wlen(q) } : { i: q, o: wlen(q), m: true }; }
+    const sp = el.closest(".sp[data-j]");
+    if (sp) { const j = +sp.dataset.j, after = sp.textContent.length > 0 && (node === sp ? off >= sp.childNodes.length : off >= node.length);
+      if (after) return { i: j, o: 0 };
+      for (let q = sp.previousSibling; q; q = q.previousSibling) { if (q.nodeType !== 1) continue; if (q.classList.contains("pa")) return endOf(+q.dataset.pa); if (q.classList.contains("xw")) return endOf(+q.dataset.i); if (q.classList.contains("sp")) break; }
+      return { i: j, o: 0 }; }
+    return nearPos(node, off);
   }
-  function caretClear() { if (!TX.caret) return; TX.caret = null; if ($("#txinsp").hidden) pinSet(-1); caretDraw(); }
-  function pinSet(i) { TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = i >= 0 && $(`#txc [data-i="${i}"]`); if (el) el.classList.add("ins"); }
-  /* the cursor after a word (after its mark), as after a correction or with ← →: nothing else opens. Space plays from the word;
-     typing corrects it; enter, backspace and the marks work on the space after it; its row shows while the pointer is on it */
-  function wordCaret(i) {
-    if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); closeHist(); if (!$("#txsel").hidden) closeSel(true);
-    caretAt(nextCap(i), "after", i); jumpTo(i);
+  /* a place between things that cannot hold the cursor (a paragraph's edge, a chip, a time): the end of the word before it in the
+     same paragraph, else the start of the next word */
+  function nearPos(node, off) {
+    if (!RW.length) return null; const r = document.createRange(); try { r.setStart(node, off); } catch (e) { return null; }
+    let lo = 0, hi = RW.length; while (lo < hi) { const m = (lo + hi) >> 1; if (r.comparePoint(RW[m], 0) < 0) lo = m + 1; else hi = m; }
+    const nx = RW[lo], pv = RW[lo - 1], el = node.nodeType === 1 ? node : node.parentElement, blk = el && el.closest && el.closest(".blk");
+    if (pv && (!nx || (blk && pv.closest(".blk") === blk))) return endOf(+pv.dataset.i);
+    return nx ? { i: +nx.dataset.i, o: 0 } : null;
   }
-  /* where in a word a click landed, in characters, so the correction's cursor goes there */
-  function clickAt(el, x, y) {
-    let node = null, off = 0;
-    if (document.caretPositionFromPoint) { const q = document.caretPositionFromPoint(x, y); if (q) { node = q.offsetNode; off = q.offset; } }
-    else if (document.caretRangeFromPoint) { const q = document.caretRangeFromPoint(x, y); if (q) { node = q.startContainer; off = q.startOffset; } }
-    if (!node || !el.contains(node)) return "end";
-    const rg = document.createRange(); rg.setStart(el, 0); try { rg.setEnd(node, off); } catch (err) { return "end"; } return rg.toString().length;
+  function domAt(p) {
+    let i = p.i, w = ELW.get(i), o = p.o, m = p.m;
+    if (!w) { const n = nextR(i), q = n >= 0 ? n : prevR(i); if (q < 0) return null; i = q; w = ELW.get(q); o = n >= 0 ? 0 : wlen(q); m = false; }
+    if (m) { const pa = ELP.get(i); if (pa && pa.firstChild) return [pa.firstChild, pa.firstChild.length]; }
+    const t = w.firstChild && w.firstChild.nodeType === 3 ? w.firstChild : null; if (!t) return [w, 0];
+    return [t, clamp(o, 0, t.length)];
   }
-  /* where a click in a line's empty space lands: before the first word of the line it is level with, or after its last word */
-  function lineEnd(blk, x, y) {
-    const ws = $$(".xw", blk).filter((el) => { const r = el.getClientRects()[0]; return r && y >= r.top - 4 && y <= r.bottom + 4; }); if (!ws.length) return null;
-    const a = ws[0], b = ws[ws.length - 1], ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-    if (x <= ra.left) { const j = +a.dataset.i; return prevCap(j) >= 0 ? { j, at: "before" } : null; }
-    if (x >= rb.right) { const p = +b.dataset.i, j = nextCap(p); return j >= 0 ? { j, at: "after", p } : null; }
-    return null;
+  function selModel() {
+    const s = getSelection(); if (!s.rangeCount) return null; const r = s.getRangeAt(0), box = $("#txc");
+    if (!box.contains(r.startContainer) || !box.contains(r.endContainer)) return null;
+    const a = posAt(r.startContainer, r.startOffset); if (!a) return null; if (r.collapsed) return { a, b: a, c: true };
+    const b = posAt(r.endContainer, r.endOffset); if (!b) return null;
+    return cmp(a, b) >= 0 ? { a, b: a, c: true } : { a, b, c: false };
   }
-  function caretDraw() {
-    const ca = $("#txcaret"), row = $("#txjr"), C = TX.caret;
-    if (!C || !TX.open) { ca.hidden = true; ROW.at = null; rowDraw(); return; }
-    const L = $("#txlogi").getBoundingClientRect(); let x, top, hh;
-    if (C.at === "after") {
-      const w = $(`#txc [data-i="${C.p}"]`); if (!w) { ca.hidden = true; ROW.at = null; rowDraw(); return; }
-      const m = $(`#txc [data-pa="${C.p}"], #txc [data-pg="${C.p}"]`), rs = (m || w).getClientRects(), r = rs[rs.length - 1]; x = r.right + 1.5; top = r.top; hh = r.height;
-    } else {
-      const w = $(`#txc [data-i="${C.j}"]`), sp = $(`#txc .sp[data-j="${C.j}"]`); if (!w) { ca.hidden = true; ROW.at = null; rowDraw(); return; }
-      const r = w.getClientRects()[0], rs = sp && sp.getClientRects()[0]; top = r.top; hh = r.height;
-      x = rs && Math.abs(rs.top - r.top) < r.height / 2 && rs.width > 1 ? rs.left + rs.width / 2 : r.left - 1.5;
+  function setSel(S, focus) {
+    if (!EDIT || !S) return; const a = domAt(S.a), b = S.c ? a : domAt(S.b); if (!a || !b) return; const box = $("#txc");
+    if (focus && document.activeElement !== box) box.focus({ preventScroll: true });
+    TX.selKey = keyOf(S.c ? { a: S.a, b: S.a } : S);
+    try { getSelection().setBaseAndExtent(a[0], a[1], b[0], b[1]); } catch (e) {}
+    if (S.c && TX.selS && !$("#txsel").hidden) closeSel();  // the selection typed over or struck: its row goes with it
+  }
+  const caretTo = (i, o, focus = true) => setSel({ a: { i, o }, b: { i, o }, c: true }, focus);
+  /* the cursor after a word (after its mark), as at the end of a correction */
+  function wordCaret(i) { if (!exists(i)) return; closeHist(); if (!$("#txsel").hidden) closeSel(); if (!EDIT) return; toView(i); setSel({ a: endOf(i), b: endOf(i), c: true }, true); jumpTo(i); }
+  /* a whole word selected, as a double-click does: typing replaces it, and its row shows */
+  function selectWord(i, focus = true) { if (!EDIT || !ELW.get(i)) return false; toView(i); setSel({ a: { i, o: 0 }, b: { i, o: wlen(i) }, c: false }, focus); TX.cue = i; clearTimeout(selT); selT = setTimeout(selCheck, 160); return true; }
+  /* the words a selection covers, each with the part of it covered, and whether the mark after it is covered */
+  function cover(S) {
+    const { a, b } = S, out = [];
+    for (let k = lb(RWI, a.i); k < RWI.length && RWI[k] <= b.i; k++) {
+      const i = RWI[k], L = wlen(i), lo = i === a.i ? (a.m ? L : a.o) : 0, hi = i === b.i ? b.o : L;
+      out.push({ i, L, lo, hi: Math.max(lo, hi), mk: ELP.has(i) && !(i === a.i && a.m) && (i < b.i || !!b.m), all: lo === 0 && hi >= L });
     }
-    Object.assign(ca.style, { left: x - L.left - 1 + "px", top: top - L.top + 2 + "px", height: hh - 4 + "px" }); ca.hidden = false;
-    ca.classList.remove("blink"); void ca.offsetWidth; ca.classList.add("blink");
-    ROW.at = { x, top, hh }; rowDraw();
+    return out;
   }
-  // ---------- one small row of icons over a word: shown while the pointer rests on a word (mouse, pen), and over the cursor (with
-  // the joins and the marks for the space after the word); on a phone a tap on a word shows it
-  const ROW = { hov: -1, want: -1, t: 0, out: 0, at: null, key: "", cv: false, press: 0 };
-  const RI = (d) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const RICON = {
-    play: RI(`<path d="M5 3.2v9.6L12.6 8z" fill="currentColor" stroke="none"/>`),
-    edit: RI(`<path d="M10.6 2.6l2.8 2.8L6 12.8H3.2V10z"/><path d="M9.2 4l2.8 2.8"/>`),
-    strike: RI(`<path d="M2.5 8h11"/><path d="M11 4.6C10.4 3.6 9.3 3 8 3 6.3 3 5 3.9 5 5.2c0 .9.5 1.5 1.3 1.9"/><path d="M5 11.2c.6 1 1.7 1.8 3.1 1.8 1.8 0 3-.9 3-2.3 0-.5-.2-1-.5-1.3"/>`),
-    timing: RI(`<circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.6v2.9l2 1.3M6.5 1.5h3"/>`),
-    hist: RI(`<path d="M2.8 8.5a5.3 5.3 0 1 0 1.6-3.8"/><path d="M2.6 2.4v2.8h2.8"/><path d="M8 5.6v2.9l1.9 1.2"/>`),
-    more: RI(`<circle cx="3.4" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.6" cy="8" r="1.15" fill="currentColor" stroke="none"/>`),
-  };
-  const rowFree = () => TX.open && !TX.editing && $("#txsel").hidden && $("#txinsp").hidden && $("#txhist").hidden && !(TXI.timing && TXI.timing.isOpen()) && getSelection().isCollapsed;
-  function rowDraw() {
-    const row = $("#txjr"), C = TX.caret, hv = ROW.hov >= 0 && rowFree() && $(`#txc [data-i="${ROW.hov}"]`) ? ROW.hov : -1;
-    const ed = touch && TX.editing && !$("#txed").hidden ? TX.editing.i : -1;
-    const mode = ed >= 0 ? "edit" : hv >= 0 ? "hover" : C && ROW.at && ROW.cv && !TX.editing ? "caret" : "";
-    if (!mode) { if (ROW.press && performance.now() - ROW.press < 700) return; row.hidden = true; ROW.key = ""; return; }
-    const w = mode === "edit" ? ed : mode === "hover" ? hv : -1;
-    jrUI(mode, w); row.hidden = false; row.dataset.mode = mode;
-    const L = $("#txlogi").getBoundingClientRect(); let x, top, hh;
-    if (mode === "hover") { const el = $(`#txc [data-i="${w}"]`), r = el.getClientRects()[0]; x = r.left + r.width / 2; top = r.top; hh = r.height; }
-    else if (mode === "edit") { const r = $("#txed").getBoundingClientRect(); x = r.left + Math.min(r.width, 160) / 2; top = r.top; hh = r.height; }
-    else ({ x, top, hh } = ROW.at);
-    const rw = row.offsetWidth || 200, rh = row.offsetHeight || 30, lx = clamp(x - L.left - rw / 2, 0, Math.max(0, L.width - rw));
-    // over the line, or under it when the top of the transcript would hide it
-    const above = top - L.top - rh - 6, seen = $("#txlog").getBoundingClientRect().top - L.top + 20;
-    row.style.left = lx + "px"; row.style.top = (above >= seen ? above : top - L.top + hh + 6) + "px";
+  const whole = (S) => (S && !S.c ? cover(S).filter((c) => c.all).map((c) => c.i) : []);
+  function fixOf(i, v) { const o = base.words[i].w.trim(); if (v === "") fixes[i] = ""; else if (v === o) delete fixes[i]; else fixes[i] = v; }
+  /* an edit that goes through act() (one undo step), the cursor then where `want` says */
+  function edit(label, fn, want) { TX.selWant = want || null; const n = TX.past.length; act(label, fn); if (TX.selWant) { const w = TX.selWant; TX.selWant = null; if (TX.past.length === n) setSel(w, true); } }
+
+  // ---------- typing in a word: the page changes in place; one undo step for a run of typing in the same word; the rest of the
+  // transcript is drawn again once typing rests. A run of typing also offers its correction to every word written the same way.
+  function typeIn(i, v, o) {
+    const lead = v.length - v.replace(/^\s+/, "").length; v = v.replace(/\s+/g, " ").trim(); o = clamp(o - lead, 0, v.length);
+    if (!v) { strikeWords([i], { a: { i, o: 0 }, b: { i, o: 0 }, c: true }); return; }
+    if (!TX.ts || TX.ts.i !== i) tsStart(i);
+    const before = snap(); fixOf(i, v); applyFixes(); setP({}, false); saveEdits();
+    undoStep(`corrected · ${v}`, before, snap(), "type:" + i);
+    const w = ELW.get(i);
+    if (w && w.firstChild && w.firstChild.nodeType === 3) { w.firstChild.nodeValue = disp(i); w.classList.remove("st", "un", "xfl", "tsug"); if (MK()) w.classList.toggle("cr", i in fixes); }
+    else { TX.selWant = { a: { i, o }, b: { i, o }, c: true }; renderAll(); }
+    caretTo(i, o); allUI(); selDraw();
+    clearTimeout(TX.tyT); TX.tyT = setTimeout(() => { if (TX.ts) { renderAll(); changed(); } }, 900);
   }
-  /* the row: the word's own icons (play from here, correct, strike, timing, its history when corrected, more); with the cursor
-     also join, new line, a space back and the marks */
-  function jrUI(mode, w) {
-    const C = TX.caret, row = $("#txjr");
-    const b = (k, label, tip, on, dis, ico) => `<button type="button" data-jr="${k}"${on ? ' aria-pressed="true"' : ""}${dis ? " disabled" : ""} data-tip="${esc(tip)}" aria-label="${esc(label)}"${ico ? ' class="ico"' : ""}>${ico || label}</button>`;
-    const parts = [];
-    if (w >= 0) {
-      const I = info(w);
-      parts.push(b("play", "play from here", "play from here\n\nFrom this word. In its correction, before anything is typed, the space bar does the same.", false, false, RICON.play),
-        mode === "edit" ? "" : b("edit", "correct", "correct\n\nType the word as it should read. A click on the word does the same.", false, false, RICON.edit),
-        b("strike", I.rm ? "back" : "strike", I.rm ? "back\n\nThe word returns to the captions." : "strike\n\nOut of the captions; the sound stays in the video.", I.rm, false, RICON.strike),
-        b("timing", "timing", "timing\n\nThe word over its sound: move it, or stretch its edges. With a mouse, hold the word and drag.", I.moved, false, RICON.timing),
-        I.fx && !I.rm ? b("hist", "history", "history\n\nWhat the word was before, and a tap to go back to it. The orange dot does the same.", false, false, RICON.hist) : "",
-        b("more", "more", "more\n\nIts time, theme, glossary term and weight.", false, false, RICON.more));
-    }
-    if (mode === "caret" && C) {
-      const st = C.j >= 0 ? jState(C.j) : "end", m = C.p >= 0 ? markAfter(C.p) : null, wj = C.j >= 0 ? info(C.j).text : "";
-      if (parts.length) parts.push(`<i class="sep br" aria-hidden="true"></i>`);
-      parts.push(
-        b("join", "⌫ join", st === "line" ? "join\n\nThe line after the cursor joins the one before it: they share the screen. Backspace does the same." : st === "space" ? "join\n\nThe two words join with no space between them. Backspace does the same." : "join\n\nAlready joined.", false, st === "glue" || st === "end"),
-        b("line", "↵ new line", st === "line" ? "new line\n\nA new line already starts here." : `new line\n\nA new phrase starts at “${wj}”: the words after the cursor go to the next screen. Enter does the same.`, st === "line", st === "line" || st === "end"),
-        st === "glue" ? b("space", "␣ space", "space\n\nThe space between the two words comes back. Shift and the space bar do the same.") : "",
-        `<i class="sep br2" aria-hidden="true"></i>`,
-        ...MARKS.map(([k, n, d]) => b("m" + k, k, `${n}\n\n${d ? d[0].toUpperCase() + d.slice(1) + "." : "After the word before the cursor."} Typing ${k} does the same; again takes it off.`, m === k, C.p < 0)));
-      if (w < 0) parts.push(`<i class="sep" aria-hidden="true"></i>`, b("play", "play from here", C.at === "after" ? "play from here\n\nFrom the word before the cursor. The space bar does the same." : "play from here\n\nFrom the word after the cursor. The space bar does the same.", false, false, RICON.play));
-    }
-    const html = parts.join(""); row.dataset.w = String(w);
-    if (html === ROW.key) return; ROW.key = html; row.innerHTML = html;
+  function tsStart(i) { tsEnd(); const I = info(i); TX.ts = { i, v0: I.rm ? "" : I.text, same: I.rm ? [] : sameAs(i), f0: Object.assign({}, fixes) }; }
+  function tsEnd() { if (!TX.rpBusy) rpEnd(); const T = TX.ts; if (!T) return; TX.ts = null; clearTimeout(TX.tyT); logFixes(T.f0); saveEdits(); allUI(); }
+  /* typing over a selection: the first letter replaces the words, and every letter after it, while the cursor stays at the end of
+     what was typed, replaces them again with the whole of what was typed, so the new words are shared out over the old ones (and
+     their time) as one replacement, and one undo step */
+  function rpStart(S, d) {
+    rpEnd();
+    { const C = cover(S).filter((c) => c.hi > c.lo), i = C.length === 1 && C[0].all ? C[0].i : -1;  // one whole word typed over: a correction of it, as typing in it is
+      if (i >= 0 && live(i) && !/\s/.test(d) && !PUNCT.test(d)) { typeIn(i, d, d.length); return; } }
+    const f0 = Object.assign({}, fixes), n = TX.past.length;
+    TX.nolog = true; try { replaceRange(S, d); } finally { TX.nolog = false; }
+    if (TX.past.length === n) { logFixes(f0); return; }
+    TX.rp = { S, s: d, f0, entry: TX.past[TX.past.length - 1], at: keyOf(selModel()) };
+    if (/ $/.test(d)) rpPad();
   }
-  function rowHover(i) { ROW.hov = i; rowDraw(); }
-  function rowHide() { clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.want = -1; ROW.cv = false; if (ROW.hov >= 0) rowHover(-1); else rowDraw(); }
-  /* nothing stays open: the row shows while the pointer rests on a word (about a third of a second; a moment when a row is already
-     up) or on the cursor between words, and goes a moment after the pointer leaves both it and the row */
-  const nearCaret = (x, y) => { const A = ROW.at; return !!(A && TX.caret && Math.abs(x - A.x) <= 8 && y >= A.top - 3 && y <= A.top + A.hh + 3); };
-  function rowLeave() { if (ROW.want !== -1 || $("#txjr").matches(":hover")) return; ROW.cv = false; rowHover(-1); }
-  function rowWant(i) {  // i: a word, -2 the cursor, -1 neither
-    if (i === ROW.want) return; ROW.want = i; clearTimeout(ROW.t); clearTimeout(ROW.out);
-    const up = ROW.cv ? -2 : ROW.hov; if (i === up) return;
-    if (i === -1) { ROW.out = setTimeout(rowLeave, 320); return; }
-    ROW.t = setTimeout(() => { if (ROW.want !== i || !rowFree()) return; if (i === -2) { ROW.hov = -1; ROW.cv = true; rowDraw(); } else { ROW.cv = false; rowHover(i); } }, i === -2 ? 90 : up !== -1 ? 150 : 340);
+  const rpOn = (S) => !!(TX.rp && S && S.c && keyOf(S) === TX.rp.at && TX.past[TX.past.length - 1] === TX.rp.entry);
+  function rpAgain(v) {
+    const R = TX.rp, E = TX.past.pop(), n = TX.past.length, o = JSON.parse(E.before);
+    TX.rpBusy = TX.nolog = TX.quiet = true;
+    try { fixes = o.fixes; GL = o.GL; if (o.TH) TH = o.TH; P = o.P; applyFixes(); setP({}, false); TX.sp = null; replaceRange(R.S, v); }
+    finally { TX.rpBusy = TX.nolog = TX.quiet = false; }
+    if (TX.past.length === n) { TX.rp = null; logFixes(R.f0); renderAll(); return; }  // typed back to what it was: nothing to undo
+    R.s = v; R.entry = TX.past[TX.past.length - 1]; R.at = keyOf(selModel()); if (/ $/.test(v)) rpPad();
   }
-  $("#txlogi").addEventListener("pointermove", (e) => {
-    if (e.pointerType === "touch" || touch || (e.buttons & 1) || TX.ptr) return;
-    if (e.target.closest && e.target.closest("#txjr")) { clearTimeout(ROW.out); clearTimeout(ROW.t); ROW.want = ROW.cv ? -2 : ROW.hov; return; }
-    const w = e.target.closest && e.target.closest("#txc .xw"); rowWant(nearCaret(e.clientX, e.clientY) ? -2 : w ? +w.dataset.i : -1);
-  });
-  $("#txlogi").addEventListener("pointerleave", () => { ROW.want = -1; clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.out = setTimeout(rowLeave, 320); });
-  $("#txjr").addEventListener("pointerenter", () => { clearTimeout(ROW.out); clearTimeout(ROW.t); });
-  for (const ev of ["pointerdown", "mousedown"]) $("#txjr").addEventListener(ev, (e) => { e.preventDefault(); ROW.press = performance.now(); });
-  $("#txjr").addEventListener("click", (e) => { const b = e.target.closest("[data-jr]"); if (!b || b.disabled) return; const k = b.dataset.jr, w = +($("#txjr").dataset.w || -1); ROW.press = 0;
-    const E = TX.editing; if (E && k !== "play") { commitEdit(); edEnd(E.i, "quiet"); }
-    if (k === "play") { const C = TX.caret, i = w >= 0 ? w : C ? (C.at === "after" ? C.p : C.j) : -1; if (i >= 0) { playFrom(i); if (C) C.used = true; if (E) { E.played = true; E.inp.focus({ preventScroll: true }); } } }
-    else if (k === "edit") editOpen(w, null, "end");
-    else if (k === "strike") strike([w]);
-    else if (k === "timing") { if (TXI.timing) { rowHide(); caretClear(); TXI.timing.open(w, true); } }
-    else if (k === "hist") openHist(w);
-    else if (k === "more") { rowHide(); openInsp(w); }
-    else if (k === "join") caretBack(); else if (k === "line") caretEnter(); else if (k === "space") caretSpace();
-    else if (k[0] === "m") caretMark(k.slice(1)); });
+  function rpPad() { const S = selModel(); if (S && S.c && padSpace(S.a.i) && TX.rp) TX.rp.at = TX.sp.at; }
+  function rpEnd() { const R = TX.rp; if (!R) return; TX.rp = null; logFixes(R.f0); }
+  /* a space typed at the end of a word (shift and space): shown at once, held until the next letter, which starts a new word that
+     shares the time of the word before it */
+  function padSpace(i) {
+    const w = ELW.get(i), tn = w && w.firstChild; if (!tn || tn.nodeType !== 3) return false;
+    tn.nodeValue = disp(i) + "\u00a0"; const n = tn.nodeValue.length; getSelection().setBaseAndExtent(tn, n, tn, n);
+    const k = keyOf(selModel()); TX.sp = { i, at: k }; TX.selKey = k; return true;
+  }
+  const spOn = (p) => !!(TX.sp && p && keyOf({ a: p, b: p, c: true }) === TX.sp.at);
+  function spClear(caret) {
+    const Q = TX.sp; if (!Q) return; TX.sp = null; const w = ELW.get(Q.i), tn = w && w.firstChild;
+    if (tn && tn.nodeType === 3 && tn.nodeValue !== disp(Q.i)) { tn.nodeValue = disp(Q.i); if (caret) { const n = tn.nodeValue.length; getSelection().setBaseAndExtent(tn, n, tn, n); TX.selKey = keyOf(selModel()); } }
+  }
+  /* "all N": shown over a word just corrected while other words are written exactly as it was */
+  function allUI() {
+    const b = $("#txall"), T = TX.ts, w = T && ELW.get(T.i), n = T ? T.same.length : 0;
+    if (!T || !n || !w || !live(T.i) || txt(T.i) === T.v0) { b.hidden = true; return; }
+    b.textContent = `all ${n + 1}`; b.dataset.tip = `every “${T.v0}”\n\nThe correction goes to all ${n + 1} places written “${T.v0}”, as one step. ⌥ enter does the same.`;
+    b.setAttribute("aria-label", `correct every “${T.v0}” the same way`);
+    const L = $("#txlogi").getBoundingClientRect(), rs = w.getClientRects(), r = rs[rs.length - 1]; if (!r) { b.hidden = true; return; }
+    b.hidden = false; b.style.left = clamp(r.left - L.left, 0, Math.max(0, L.width - b.offsetWidth)) + "px"; b.style.top = r.top - L.top - b.offsetHeight - 2 + "px";  // over the word, never over the words after it
+  }
+  function applyAll() { const T = TX.ts; if (!T || !T.same.length) return false; const i = T.i, v = txt(i), S = selModel(); tsEnd(); TX.selWant = S; correct(i, v, T.same); return true; }
+  $("#txall").addEventListener("pointerdown", (e) => e.preventDefault());
+  $("#txall").addEventListener("click", applyAll);
+
+  // ---------- strikes, joins and marks, from the text
+  function strikeWords(ids, want, back) {
+    const on = ids.filter((i) => live(i)); if (!on.length && !back) return;
+    if (on.length) edit(`struck · ${on.length === 1 ? "“" + txt(on[0]) + "”" : plural(on.length, "word")}`, () => { on.forEach((i) => (fixes[i] = "")); }, want);
+    else edit(`back · ${plural(ids.length, "word")}`, () => { ids.forEach((i) => { if (fixes[i] === "") delete fixes[i]; TX.arrive.add(i); }); }, want);
+  }
   function joinSet(j, v, label, after) {
     const b = Object.assign({}, P.breaks || {}); if (v == null) delete b[j]; else b[j] = v;
+    if (EDIT && !TX.selWant) TX.selWant = selModel();
     look({ breaks: b }, label); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); if (after) after(); });
   }
   function punctSet(q, m, label) {
     const pa = Object.assign({}, P.punctAdd || {}); if (m == null) delete pa[q]; else pa[q] = m;
+    if (EDIT && !TX.selWant) { const S = selModel(); TX.selWant = S && S.a.m && S.a.i === q && !m ? { a: { i: q, o: wlen(q) }, b: { i: q, o: wlen(q) }, c: true } : S; }
     look({ punctAdd: pa }, label); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); });
   }
-  /* backspace: the mark before the cursor goes first (an added one, a suggestion, or one the transcript had); then the join steps down */
-  function caretBack() {
-    const C = TX.caret; if (!C) return; const j = C.j, p = C.p, m = p >= 0 ? markAfter(p) : null;
-    if (m) { punctSet(p, SUG && SUG[p] ? "" : null, `${markName(m)} taken off · “${info(p).text}”`); return; }
-    if (p >= 0 && SUG && SUG[p] && m !== "") { punctSet(p, "", `no ${markName(SUG[p])} after “${info(p).text}”`); return; }
-    if (p >= 0 && C.at === "after" && /[,.;:!?…—]$/.test(info(p).text)) { correct(p, info(p).text.slice(0, -1)); return; }
-    if (j < 0) return;
-    const st = jState(j), wj = info(j).text, wp = p >= 0 ? info(p).text : "";
-    if (st === "line") joinSet(j, 0, `joined · “${wp} ${wj}” share a line`, () => { const s2 = phraseStarts(); if (s2 && s2.has(j)) toast(`that phrase is full · ${P.maxLines || 3} lines on screen (format)`); });
+  /* the join before word j steps down: an added mark before it goes first (or a suggestion is refused), then a new line becomes
+     a space (the two captions share a screen), and a space becomes no space */
+  function joinBack(j, marksFirst = true) {
+    if (j >= 0 && !capWord(j)) j = nextCap(j);
+    const p = j >= 0 ? prevCap(j) : -1; if (p < 0) return;
+    const m = markAfter(p);
+    if (marksFirst && m) { punctSet(p, null, `${markName(m)} taken off · “${info(p).text}”`); return; }
+    if (marksFirst && SUG && SUG[p] && m !== "") { punctSet(p, "", `no ${markName(SUG[p])} after “${info(p).text}”`); return; }
+    const st = jState(j), wj = info(j).text, wp = info(p).text;
+    if (st === "line") joinSet(j, 0, `joined · “${wp} ${wj}” share a line`, () => { const s2 = phraseStarts(); if (s2 && s2.has(j)) toast(`that caption is full · ${P.maxLines || 3} lines on screen (format)`); });
     else if (st === "space") joinSet(j, -1, `joined · “${wp}${wj}”`);
     else toast("already joined");
   }
-  function caretEnter() {
-    const C = TX.caret; if (!C || C.j < 0) return; const st = jState(C.j);
-    if (st === "line") { toast("a new line already starts here"); return; }
-    joinSet(C.j, 1, `new line · from “${info(C.j).text}”`);
+  function lineAt(j) {
+    if (j >= 0 && !capWord(j)) j = nextCap(j); if (j < 0 || prevCap(j) < 0) return;
+    if (jState(j) === "line") { toast("a new line already starts here"); return; }
+    joinSet(j, 1, `new line · from “${info(j).text}”`);
   }
-  function caretSpace() { const C = TX.caret; if (!C || C.j < 0 || jState(C.j) !== "glue") return false; joinSet(C.j, 0, `space · “${info(C.p).text} ${info(C.j).text}”`); return true; }
-  function caretMark(k) {
-    const C = TX.caret; if (!C || C.p < 0) return; const cur = markAfter(C.p);
-    const m = k === "." && cur === "." ? "…" : cur === k ? (SUG && SUG[C.p] ? "" : null) : k;
-    const label = m ? `${markName(m)} after “${info(C.p).text}”` : `${markName(k)} taken off · “${info(C.p).text}”`;
-    // a hyphen joins the next word, so a new line or a space set by hand at the cursor goes with it, in the same step
-    if (m === "-" && C.j >= 0 && (P.breaks || {})[C.j] != null) {
-      const pa = Object.assign({}, P.punctAdd || {}, { [C.p]: m }), b = Object.assign({}, P.breaks); delete b[C.j];
+  function spaceAt(j) { if (j >= 0 && !capWord(j)) j = nextCap(j); if (j < 0 || jState(j) !== "glue") return false; joinSet(j, 0, `space · “${info(prevCap(j)).text} ${info(j).text}”`); return true; }
+  /* a mark typed after word p: again takes it off ("." twice trails off); a hyphen joins the next word, so a new line or a space
+     set by hand there goes with it, in the same step */
+  function markAt(p, k) {
+    if (p < 0 || !exists(p)) return; const cur = markAfter(p), j = nextCap(p);
+    const m = k === "." && cur === "." ? "…" : cur === k ? (SUG && SUG[p] ? "" : null) : k;
+    const label = m ? `${markName(m)} after “${info(p).text}”` : `${markName(k)} taken off · “${info(p).text}”`;
+    if (EDIT) TX.selWant = { a: m ? { i: p, o: wlen(p), m: true } : { i: p, o: wlen(p) }, b: null, c: true };
+    if (TX.selWant) TX.selWant.b = TX.selWant.a;
+    if (m === "-" && j >= 0 && (P.breaks || {})[j] != null) {
+      const pa = Object.assign({}, P.punctAdd || {}, { [p]: m }), b = Object.assign({}, P.breaks); delete b[j];
       look({ punctAdd: pa, breaks: b }, label); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); }); return;
     }
-    punctSet(C.p, m, label);
+    punctSet(p, m, label);
   }
-  function caretMove(d) {
-    const C = TX.caret; if (!C) return; const p = C.p, q = d < 0 ? (p >= 0 ? prevCap(p) : -1) : p >= 0 ? nextCap(p) : C.j;
-    if (q == null || q < 0) return; wordCaret(q); toView(q);
+
+  // ---------- what a key or a paste does to the text
+  /* text typed or pasted with nothing selected */
+  function textIn(p, s) {
+    s = String(s || "").replace(/[\r\n\t]+/g, " "); if (!s) return;
+    const L = wlen(p.i), atEnd = p.m || p.o >= L, atStart = !p.m && p.o === 0, sp = spOn(p);
+    if (PUNCT.test(s) && (atEnd || (atStart && prevCap(p.i) >= 0))) { spClear(false); markAt(atEnd ? p.i : prevCap(p.i), s === "–" ? "—" : s); return; }
+    if (sp) { if (!s.trim()) return; const i = TX.sp.i; spClear(false); typeIn(i, txt(i) + " " + s.trimStart(), wlen(i) + 1 + s.trimStart().length); return; }
+    if (s === " ") { if (atEnd || atStart) {
+      const j = atEnd ? nextCap(p.i) : p.i;
+      if (atEnd && !p.m && live(p.i) && (j < 0 || jState(j) !== "glue")) { padSpace(p.i); return; }
+      if (!spaceAt(j)) toast("a space is already there"); return; } }
+    if (!live(p.i) && !MK()) return;
+    const t = txt(p.i), o = p.m ? L : p.o;
+    typeIn(p.i, t.slice(0, o) + s + t.slice(o), o + s.length);
   }
-  /* keys while the cursor is between words; true when the key was the cursor's */
-  function caretKey(e) {
-    const k = e.key;
-    if (k === "Backspace" || k === "Delete") { e.preventDefault(); caretBack(); return true; }
-    if (k === "Enter") { e.preventDefault(); caretEnter(); return true; }
-    if (k === " ") {  // the first press plays from the word at the cursor; then play and pause as usual
-      e.preventDefault(); const C = TX.caret; if (e.shiftKey) { caretSpace(); return true; }
-      if (!au.paused) au.pause(); else if (!C.used) { const i = C.at === "after" ? C.p : C.j; if (i >= 0) playFrom(i); C.used = true; } else au.play().catch(() => {});
-      return true;
+  /* backspace (d = -1) or delete (d = 1) with nothing selected; unit "word" for ⌥ */
+  function delAt(p, d, unit) {
+    const i = p.i, L = wlen(i), t = txt(i);
+    if (d < 0 && spOn(p)) { spClear(true); return; }
+    if (d < 0) {
+      if (p.m) { const m = markAfter(i); if (m) punctSet(i, null, `${markName(m)} taken off · “${info(i).text}”`); return; }
+      if (p.o > 0) { if (!live(i)) return; const k = unit === "word" ? 0 : p.o - (/[\uDC00-\uDFFF]/.test(t[p.o - 1] || "") ? 2 : 1), v = t.slice(0, Math.max(0, k)) + t.slice(p.o);
+        if (!v.trim()) { const q = prevR(i); strikeWords([i], q >= 0 ? { a: endOf(q), b: endOf(q), c: true } : null); } else { typeIn(i, v, Math.max(0, k)); if (p.o >= L && / $/.test(v)) padSpace(i); } return; }
+      joinBack(i); return;
     }
-    if (k.length === 1 && /[\p{L}'’]/u.test(k)) { e.preventDefault(); const C = TX.caret, i = C.at === "after" ? C.p : C.j; if (i >= 0) editOpen(i, k, C.at === "after" ? "end" : "start"); return true; }
-    if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); caretMove(k === "ArrowLeft" ? -1 : 1); return true; }
-    if ([",", ".", ";", ":", "?", "!", "…", "—", "–", "-"].includes(k)) { e.preventDefault(); caretMark(k === "–" ? "—" : k); return true; }
+    if (p.m || p.o >= L) { if (!p.m && markAfter(i)) { punctSet(i, null, `${markName(markAfter(i))} taken off · “${info(i).text}”`); return; } const j = nextCap(i); if (j >= 0) joinBack(j, false); return; }
+    if (!live(i)) return;
+    const k = unit === "word" ? L : p.o + (/[\uD800-\uDBFF]/.test(t[p.o] || "") ? 2 : 1), v = t.slice(0, p.o) + t.slice(k);
+    if (!v.trim()) strikeWords([i], { a: { i, o: 0 }, b: { i, o: 0 }, c: true }); else typeIn(i, v, p.o);
+  }
+  /* a selection deleted: the words it covers are struck (out of the captions, the sound stays); a word it covers in part keeps the
+     rest of its letters; covered marks go; two words cut in part join, as text would. A selection of struck words (shown with
+     markup) puts them back */
+  function delRange(S) {
+    const C = cover(S), ws = C.filter((c) => c.hi > c.lo);
+    if (!ws.length) { if (C.some((c) => c.mk)) { const c = C.find((x) => x.mk); punctSet(c.i, null, `${markName(markAfter(c.i))} taken off · “${info(c.i).text}”`); } else joinBack(S.b.m ? nextCap(S.b.i) : S.b.i); return; }
+    if (ws.every((c) => c.all && !live(c.i))) { strikeWords(ws.map((c) => c.i), { a: S.a, b: S.b, c: false }, true); return; }
+    const first = ws[0], last = ws[ws.length - 1], n = ws.filter((c) => live(c.i) && (c.all || !(txt(c.i).slice(0, c.lo) + txt(c.i).slice(c.hi)).trim())).length;
+    const label = n ? `struck · ${n === 1 && ws.length === 1 ? "“" + txt(first.i) + "”" : plural(n, "word")}` : `corrected · ${(txt(first.i).slice(0, first.lo) + txt(first.i).slice(first.hi)).trim()}`;
+    edit(label, () => {
+      const pa = Object.assign({}, P.punctAdd || {}), br = Object.assign({}, P.breaks || {});
+      C.forEach((c) => { if (c.mk) delete pa[c.i]; });
+      ws.forEach((c) => { if (!live(c.i)) return; const t = txt(c.i), v = c.all ? "" : (t.slice(0, c.lo) + t.slice(c.hi)).trim(); fixOf(c.i, v); if (v) TX.arrive.add(c.i); });
+      if (first !== last && first.lo > 0 && !first.all && last.hi < last.L && !last.all) br[last.i] = -1;
+      return { punctAdd: pa, breaks: br };
+    }, { a: S.a, b: S.a, c: true });
+  }
+  /* a selection typed or pasted over: the new words take the old ones' places. Words that stay the same keep their timing; where
+     the counts differ, the first old word of the run takes the new ones and the time of the whole run, and the others are struck;
+     new words with nothing to replace join the word before them */
+  function replaceRange(S, s) {
+    s = String(s || "").replace(/[\r\n\t]+/g, " ");
+    const C = cover(S).filter((c) => live(c.i) || c.hi > c.lo), ws = C.filter((c) => live(c.i));
+    if (!ws.length) { if (C.length && !MK()) return; delRange(S); return; }
+    const f = ws[0], l = ws[ws.length - 1], pre = f.all || f.lo === 0 ? "" : txt(f.i).slice(0, f.lo), suf = l.all || l.hi >= l.L ? "" : txt(l.i).slice(l.hi);
+    const full = (pre + s + suf).replace(/\s+/g, " "), lead = full.length - full.trimStart().length, body = full.trim(), cAt = clamp((pre + s).replace(/\s+/g, " ").length - lead, 0, body.length);
+    const toks = []; { const re = /\S+/g; let m; while ((m = re.exec(body))) toks.push({ t: m[0], a: m.index, b: m.index + m[0].length }); }
+    const old = ws.map((c) => txt(c.i)), n = old.length, mlen = toks.length;
+    // the longest run of words that stay the same (LCS over whole words)
+    const D = Array.from({ length: n + 1 }, () => new Int16Array(mlen + 1));
+    for (let x = n - 1; x >= 0; x--) for (let y = mlen - 1; y >= 0; y--) D[x][y] = old[x] === toks[y].t ? D[x + 1][y + 1] + 1 : Math.max(D[x + 1][y], D[x][y + 1]);
+    const pairs = []; for (let x = 0, y = 0; x < n && y < mlen;) { if (old[x] === toks[y].t) { pairs.push([x, y]); x++; y++; } else if (D[x + 1][y] >= D[x][y + 1]) x++; else y++; }
+    const out = new Map(), own = new Array(mlen), times = {}; let lastW = -1, pend = [];
+    // the word x takes the new words ys (with any new words that came before the first word kept the same)
+    const give = (x, ys) => { ys = pend.concat(ys); pend = []; const i = ws[x].i; let at = 0; ys.forEach((y) => { own[y] = [i, at]; at += toks[y].t.length + 1; }); out.set(i, ys.map((y) => toks[y].t).join(" ")); lastW = x; };
+    const run = (x0, x1, y0, y1) => {
+      const O = x1 - x0, M = y1 - y0, ys = Array.from({ length: M }, (_, k) => y0 + k); if (!O && !M) return;
+      if (O && M && O === M) { ys.forEach((y, k) => give(x0 + k, [y])); return; }
+      if (O && M) { give(x0, ys); for (let x = x0 + 1; x < x1; x++) out.set(ws[x].i, ""); if (O > 1) times[ws[x0].i] = [WT(ws[x0].i)[0], WT(ws[x1 - 1].i)[1]]; return; }
+      if (O) { for (let x = x0; x < x1; x++) out.set(ws[x].i, ""); return; }
+      // new words and no old ones: they join the word before, or, at the start, the next word kept
+      if (lastW < 0) { pend = pend.concat(ys); return; }
+      const i = ws[lastW].i, cur = out.get(i); let at = cur.length + 1; ys.forEach((y) => { own[y] = [i, at]; at += toks[y].t.length + 1; }); out.set(i, [cur, ...ys.map((y) => toks[y].t)].join(" "));
+    };
+    let x0 = 0, y0 = 0; for (const [x, y] of pairs) { run(x0, x, y0, y); give(x, [y]); x0 = x + 1; y0 = y + 1; } run(x0, n, y0, mlen);
+    // where the cursor goes: the end of what was typed, in the word that took it
+    let want = null; for (let y = 0; y < mlen; y++) { const T = toks[y]; if (cAt >= T.a && cAt <= T.b && own[y]) { want = { i: own[y][0], o: own[y][1] + cAt - T.a }; break; } if (cAt > T.b && own[y]) want = { i: own[y][0], o: own[y][1] + T.t.length }; }
+    if (!want) want = S.a;
+    const changedN = [...out].filter(([i, v]) => v !== txt(i) || !live(i)).length, struck = [...out.values()].filter((v) => v === "").length;
+    edit(changedN === 1 && !struck ? `corrected · ${[...out].find(([i, v]) => v !== txt(i))[1]}` : `retyped · ${plural(ws.length, "word")}${struck ? ` · ${struck} struck` : ""}`, () => {
+      const pa = Object.assign({}, P.punctAdd || {}); cover(S).forEach((c) => { if (c.mk && (c.i !== l.i || S.b.m)) delete pa[c.i]; });
+      out.forEach((v, i) => { fixOf(i, v); if (v) TX.arrive.add(i); });
+      const tm = Object.keys(times).length ? Object.assign({}, P.times || {}, times) : P.times;
+      return { punctAdd: pa, times: tm };
+    }, { a: want, b: want, c: true });
+  }
+  if (EDIT) {
+    const box = $("#txc");
+    Object.assign(box, { contentEditable: "true", spellcheck: false }); box.setAttribute("role", "textbox"); box.setAttribute("aria-multiline", "true"); box.setAttribute("aria-label", "The transcript");
+    box.setAttribute("autocorrect", "off"); box.setAttribute("autocapitalize", "off"); box.setAttribute("translate", "no");
+    box.addEventListener("beforeinput", (e) => {
+      const t = e.inputType; if (t === "insertCompositionText" || t === "insertFromComposition" || t === "deleteCompositionText") return;
+      e.preventDefault(); if (!TX.open) return;
+      const S = selModel(); if (!S) return;
+      const data = e.data != null ? e.data : e.dataTransfer ? e.dataTransfer.getData("text/plain") : "";
+      if (t === "historyUndo") { undo(); return; } if (t === "historyRedo") { redo(); return; }
+      if (t === "insertParagraph" || t === "insertLineBreak") { const p = S.a, L = wlen(p.i); lineAt(p.m || p.o >= L || p.o > 0 ? nextCap(p.i) : p.i); return; }
+      if (t.startsWith("insert")) { if (!data) return; if (!S.c) rpStart(S, data); else if (rpOn(S)) rpAgain(TX.rp.s + data); else textIn(S.a, data); return; }
+      if (t.startsWith("delete")) { if (t === "deleteByDrag") return; if (!S.c) { delRange(S); return; } const d = /Forward$/.test(t) ? 1 : -1, unit = /Word|Line/.test(t) ? "word" : "char";
+        if (d < 0 && unit === "char" && rpOn(S) && TX.rp.s.length > 1) { rpAgain(TX.rp.s.slice(0, -1)); return; } delAt(S.a, d, unit); return; }
+      if (t === "formatBold" || t === "formatItalic") { styleKey(t === "formatBold" ? "b" : "i"); return; }
+    });
+    /* an accent composed with dead keys or an input method arrives at the end: the page goes back to the words, then the text goes in */
+    let comp = null;
+    box.addEventListener("compositionstart", () => { comp = selModel(); });
+    box.addEventListener("compositionend", (e) => { const S = comp, d = e.data; comp = null; TX.selWant = S; renderAll(); if (S && d) { if (S.c) textIn(S.a, d); else replaceRange(S, d); } });
+    box.addEventListener("paste", (e) => { e.preventDefault(); const S = selModel(), d = e.clipboardData ? e.clipboardData.getData("text/plain") : ""; if (!S || !d) return; if (S.c) textIn(S.a, d); else replaceRange(S, d); rpEnd(); });
+    const plain = (S) => { const C = cover(S); return C.map((c, k) => { const t = disp(c.i).slice(c.lo, c.hi) + (c.mk ? markAfter(c.i) || "" : ""); const nx = C[k + 1]; return t + (nx && !glued(nx.i) ? " " : ""); }).join("").trim(); };
+    box.addEventListener("copy", (e) => { const S = selModel(); if (!S || S.c || !e.clipboardData) return; e.preventDefault(); e.clipboardData.setData("text/plain", plain(S)); });
+    box.addEventListener("cut", (e) => { const S = selModel(); if (!S || S.c) return; e.preventDefault(); if (e.clipboardData) e.clipboardData.setData("text/plain", plain(S)); delRange(S); });
+    box.addEventListener("dragstart", (e) => e.preventDefault()); box.addEventListener("drop", (e) => e.preventDefault());
+    box.addEventListener("blur", () => { tsEnd(); });
+  }
+  /* ⌘B heavier, ⌘I the accent, on the selected words (or the word at the cursor) */
+  function styleKey(k) {
+    const S = selModel(); if (!S) return; let ids = whole(S); if (!ids.length) { const c = cover(S).filter((x) => x.hi > x.lo || S.c); ids = c.length ? [c[0].i] : [S.a.i]; }
+    ids = ids.filter((i) => live(i)); if (!ids.length) return; TX.selWant = S;
+    if (k === "b") emphasis(ids, "emph"); else markAs(ids, "accent");
+    if (!$("#txsel").hidden) requestAnimationFrame(() => openSel(TX.held, null, TX.selMode));
+  }
+  /* space plays and pauses: from the word at the cursor when the cursor has moved since, else on from where it was */
+  function playToggle() {
+    if (!au.paused) { au.pause(); return; }
+    const i = TX.cue; TX.cue = -1;
+    if (i != null && i >= 0 && exists(i)) playFrom(i); else au.play().catch(() => {});
+  }
+  /* keys in the text (the rest arrive as input events) */
+  function textKey(e) {
+    const k = e.key, mod = e.metaKey || e.ctrlKey;
+    if (k === " " && !e.shiftKey && !mod && !e.altKey) { e.preventDefault(); playToggle(); return true; }
+    if (k === "Enter" && e.altKey) { e.preventDefault(); if (!applyAll()) toast("no other word is written that way"); return true; }
+    if (k === "Tab" && !mod) {  // the next word (shift: the one before), selected, so typing replaces it
+      e.preventDefault(); const S = selModel(); if (!S) return true; const from = e.shiftKey ? S.a : S.b;
+      let i = e.shiftKey ? (from.o > 0 && !from.m && S.c ? from.i : prevR(from.i)) : (S.c && !from.m && from.o < wlen(from.i) ? from.i : nextR(from.i));
+      while (i >= 0 && !live(i)) i = e.shiftKey ? prevR(i) : nextR(i);
+      if (i >= 0) { tsEnd(); selectWord(i); jumpTo(i); } return true;
+    }
+    if (mod && !e.altKey && (k === "b" || k === "i")) { e.preventDefault(); styleKey(k); return true; }
+    if (k === "Escape") { e.preventDefault(); tsEnd(); const S = selModel(); if (!$("#txsel").hidden) closeSel(); else if (S && !S.c) setSel({ a: S.b, b: S.b, c: true }); else $("#txc").blur(); return true; }
     return false;
   }
 
@@ -659,13 +815,14 @@
     look({ punctAdd: pa }, `punctuation · ${plural(n, "mark")} added`); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); });
   }
 
-  // ---------- the transcript's own row: lines or paragraph, punctuation suggestions, smoothed pauses
+  // ---------- the transcript's own row: paragraph or lines, markup, follow, punctuation suggestions, smoothed pauses
   function tvUI() {
     const r = $("#txtv"); if (!r) return; const n = SUG ? Object.keys(SUG).length : 0, fl = prefs.flow === "para" ? "para" : "lines";
     const tb = (attrs, label, tip) => `<button type="button" ${attrs} data-tip="${esc(tip)}">${label}</button>`;
     r.innerHTML = (`<span class="opts" role="group" aria-label="Layout">`
-      + tb(`data-flow="lines" aria-pressed="${fl === "lines"}"`, "lines", "lines\n\nOne caption phrase per line, as it shows on screen. Click between two words: enter starts a new line, backspace joins.")
-      + tb(`data-flow="para" aria-pressed="${fl === "para"}"`, "paragraph", "paragraph\n\nThe words as running prose; a thin mark shows where a phrase ends.") + `</span>`
+      + tb(`data-flow="para" aria-pressed="${fl === "para"}"`, "paragraph", "paragraph\n\nThe words as running prose, a new paragraph at a long pause. The words sharing a screen in the captions light together under the pointer.")
+      + tb(`data-flow="lines" aria-pressed="${fl === "lines"}"`, "lines", "lines\n\nOne caption per line, as it shows on screen. Enter starts a new one at the cursor; backspace at the start of a line joins it to the one before.") + `</span>`
+      + tb(`class="xtg" data-tv="markup" aria-pressed="${MK()}"`, "markup", "markup\n\nWhat lies behind the words: corrections and their history, struck and cut words, themes, glossary terms, stretches, pauses, times, and every caption's extent. Off: the words of the video, as plain text.")
       + tb(`class="xtg" data-tv="follow" aria-pressed="${!!prefs.follow}"`, "follow", "follow\n\nThe transcript keeps the playing word in sight. Scrolling away holds it until the arrow brings the word back.")
       + tb(`class="xtg" data-tv="punct" aria-pressed="${!!prefs.punct}"`, "punctuation", "punctuation\n\nSuggests marks from the voice itself: the length of each pause against your own, the voice falling or lifting, a word drawn out or said again. Faint until a tap adds one.")
       + (prefs.punct ? tb(`class="lnk" data-tv="all"${n ? "" : " disabled"}`, n ? `add all ${n}` : "none left", "add all\n\nEvery faint mark goes in, as one step.") : "")
@@ -677,7 +834,8 @@
   $("#txtv").addEventListener("click", (e) => {
     const f = e.target.closest("button[data-flow]"); if (f) { prefs.flow = f.dataset.flow; savePrefs(); const top = topWord(); renderAll(); if (top >= 0) scrollToWord(top); return; }
     const t = e.target.closest("[data-tv]"); if (!t || t.disabled) return;
-    if (t.dataset.tv === "follow") { prefs.follow = !prefs.follow; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); }
+    if (t.dataset.tv === "markup") { prefs.markup = !MK(); savePrefs(); const top = topWord(); renderAll(); if (top >= 0) scrollToWord(top); }
+    else if (t.dataset.tv === "follow") { prefs.follow = !prefs.follow; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); }
     else if (t.dataset.tv === "punct") { prefs.punct = !prefs.punct; savePrefs(); renderAll(); }
     else if (t.dataset.tv === "all") acceptAll();
     else if (t.dataset.tv === "squeeze") squeezeSet(!+P.squeeze);
@@ -686,10 +844,10 @@
   function topWord() { const L = $("#txlog").getBoundingClientRect(); for (const el of $$("#txc .xw")) { const r = el.getBoundingClientRect(); if (r.bottom > L.top + 30) return +el.dataset.i; } return -1; }
   function scrollToWord(i) { const el = $(`#txc [data-i="${i}"]`), log = $("#txlog"); if (!el) return; log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top - 40; }
 
-  // ---------- play from a line: its time shows beside the line under the pointer; a click plays from its first word
+  // ---------- play from a line (with markup): its time shows beside the line under the pointer; a click plays from its first word
   const GUT = { i: -1 };
   $("#txc").addEventListener("pointermove", (e) => {
-    if (e.pointerType === "touch") return; const w = e.target.closest && e.target.closest(".xw"); if (!w) return;
+    if (e.pointerType === "touch" || !MK()) return; const w = e.target.closest && e.target.closest(".xw"); if (!w) return;
     const blk = w.closest(".blk"), r0 = w.getClientRects()[0]; if (!blk || !r0) return;
     let first = w; for (let q = w.previousElementSibling; q; q = q.previousElementSibling) { if (!q.classList.contains("xw")) continue; const r = q.getClientRects()[0]; if (!r || Math.abs(r.top - r0.top) > 3) break; first = q; }
     const i = +first.dataset.i, g = $("#txgut"); if (i === GUT.i && !g.hidden) return; GUT.i = i;
@@ -762,9 +920,12 @@
     return row;
   }
 
-  // ---------- held words: the browser's selection, drawn as LOG draws it (one band per line, whole words)
+  // ---------- held words: the selection, drawn as LOG draws it (soft bands, one per line). On a computer it is the browser's own
+  // selection in the text, to the letter; the words it covers whole are held, and a slim row of actions shows over them once the
+  // selection rests (on release, after a drag). On a phone a tap holds a word, and a drag across words holds them.
   const sortIds = (ids) => [...new Set(ids)].sort((a, b) => a - b);
   function selWords() {
+    if (EDIT) return whole(selModel());
     const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return [];
     const r = s.getRangeAt(0), box = $("#txc"); if (!box.contains(r.commonAncestorContainer)) return [];
     const out = []; for (const el of box.querySelectorAll("[data-i]")) if (r.intersectsNode(el)) out.push(+el.dataset.i);
@@ -772,46 +933,82 @@
   }
   const heldNow = () => { const s = selWords(); return s.length ? s : !$("#txsel").hidden ? TX.held : []; };
   let selT = 0;
-  /* a mouse or pen drag across the words opens the card when it lets go, not while it is still dragging */
+  /* a mouse or pen drag across the words shows the row when it lets go, not while it is still dragging */
   $("#txc").addEventListener("pointerdown", (e) => { if (e.pointerType !== "touch" && e.button === 0) TX.ptr = true; });
   const ptrUp = () => { if (!TX.ptr) return; TX.ptr = false; clearTimeout(selT); selT = setTimeout(selCheck, 20); };
   document.addEventListener("pointerup", ptrUp, true); document.addEventListener("pointercancel", ptrUp, true);
   document.addEventListener("selectionchange", () => {
-    if (!TX.open) return; selDraw(); clearTimeout(selT); if (TX.ptr) return;
+    if (!TX.open) return; selDraw();
+    if (EDIT) { surfaceSel(); return; }
+    clearTimeout(selT); if (TX.ptr) return;
     selT = setTimeout(selCheck, 140);
   });
+  /* the cursor or the selection moved in the text: the picture goes to the word there (paused), space will play from it, and a
+     run of typing in another word ends */
+  function surfaceSel() {
+    const S = selModel(), k = keyOf(S), pop = $("#txsel");
+    if (k === TX.selKey) return; TX.selKey = k;
+    if (TX.sp && k !== TX.sp.at) spClear(false); if (TX.rp && k !== TX.rp.at) rpEnd();
+    if (!S) { clearTimeout(selT); if (!pop.hidden && !TX.ptr) selT = setTimeout(() => { if (!selModel() && !pop.contains(document.activeElement)) closeSel(); }, 60); return; }
+    if (TX.ts && !(S.c && S.a.i === TX.ts.i)) tsEnd();
+    TX.cue = S.a.i; if (au.paused) jumpTo(S.a.i); allUI();
+    clearTimeout(selT); if (TX.ptr) return; selT = setTimeout(selCheck, S.c ? 0 : 160);
+  }
   function selCheck() {
-    {
-      const pop = $("#txsel"); if (pop.contains(document.activeElement)) return;
-      const ids = selWords();
-      if (ids.length) { closeInsp(); const s = getSelection(); openSel(ids, s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : null); }
-      else if (!pop.hidden && !pop.matches(":hover") && !TX.keyHold) closeSel();
-    }
+    const pop = $("#txsel"); if (pop.contains(document.activeElement)) return;
+    if (EDIT) { const S = selModel(), ids = whole(S); if (ids.length) { TX.selS = S; if (!(!pop.hidden && sameIds(ids, TX.held))) openSel(ids, selRect()); } else if (!pop.hidden) closeSel(); return; }
+    const ids = selWords();
+    if (ids.length) { if (!pop.hidden && sameIds(sortIds(ids), TX.held)) return; const s = getSelection(); openSel(ids, s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : null); }
+    else if (!pop.hidden && !pop.matches(":hover") && !TX.keyHold && performance.now() - (TX.tapAt || 0) > 800) closeSel();  // a selection change just after the row opened (a tap's own) keeps it
+  }
+  const sameIds = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
+  /* the selection's first line, where its row goes */
+  function selRect() {
+    const s = getSelection(); if (!s.rangeCount) return null; const R = s.getRangeAt(0), rs = [...R.getClientRects()].filter((r) => r.width > 1 && r.height > 4 && r.height < 80);
+    if (!rs.length) return R.getBoundingClientRect(); const t0 = rs[0].top, h0 = rs[0].height, ln = rs.filter((r) => Math.abs(r.top - t0) < h0 / 2);
+    return { left: Math.min(...ln.map((r) => r.left)), right: Math.max(...ln.map((r) => r.right)), top: Math.min(...ln.map((r) => r.top)), bottom: Math.max(...ln.map((r) => r.bottom)) };
   }
   function restoreSel() {
     if ($("#txsel").hidden || !TX.held.length || $("#txsel").contains(document.activeElement)) return;
+    if (EDIT) { if (TX.selS) setSel(TX.selS, false); return; }
     const a = $(`#txc [data-i="${TX.held[0]}"]`), b = $(`#txc [data-i="${TX.held[TX.held.length - 1]}"]`); if (!a || !b) return;
     try { const r = document.createRange(); r.setStartBefore(a); r.setEndAfter(b); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {}
   }
   const SV = { pool: [], on: false, timer: 0, raf: 0 };
+  /* the bands: from the selection itself in the text (to the letter), else around the held words */
+  function selLines(L) {
+    const s = getSelection(); if (!EDIT || !s.rangeCount || s.isCollapsed) return null; const R = s.getRangeAt(0);
+    if (!$("#txc").contains(R.startContainer) || !$("#txc").contains(R.endContainer)) return null;
+    const rs = [...R.getClientRects()].filter((r) => r.width >= 1 && r.height >= 4); if (!rs.length) return null;
+    const hs = rs.map((r) => r.height).sort((a, b) => a - b), hm = hs[Math.floor(hs.length / 2)], lines = [];
+    rs.filter((r) => r.height <= hm * 1.6).sort((a, b) => a.top - b.top || a.left - b.left).forEach((r) => {
+      const cy = (r.top + r.bottom) / 2, ln = lines.find((x) => Math.abs(x.cy - cy) < r.height * 0.5);
+      if (ln) { ln.l = Math.min(ln.l, r.left); ln.r = Math.max(ln.r, r.right); ln.t = Math.min(ln.t, r.top); ln.b = Math.max(ln.b, r.bottom); } else lines.push({ cy, l: r.left, r: r.right, t: r.top, b: r.bottom });
+    });
+    return lines;
+  }
   function drawSel() {
     SV.raf = 0; const box = $("#txsv"), logi = $("#txlogi");
     $$("#txc .sl").forEach((e) => e.classList.remove("sl"));
+    const L = logi.getBoundingClientRect(); let lines = selLines(L);
     const ids = sortIds(heldNow().length ? heldNow() : TX.held.length && !$("#txsel").hidden ? TX.held : []);
-    if (!ids.length) { if (SV.on) { SV.on = false; box.classList.remove("xon", "fresh"); clearInterval(SV.timer); } return; }
-    const L = logi.getBoundingClientRect(), lines = []; let pv = -9;
-    ids.forEach((id, k) => {
-      const el = $(`#txc [data-i="${id}"]`); if (!el) return; el.classList.add("sl"); el.style.setProperty("--k", k % 13);
-      const cont = id === pv + 1 || BLKOF[id] === BLKOF[pv]; pv = id;
-      for (const r of el.getClientRects()) {
-        if (r.width < 1 || r.height < 4) continue; const cy = (r.top + r.bottom) / 2, ln = lines[lines.length - 1];
-        if (ln && cont && Math.abs(ln.cy - cy) < r.height * 0.5) { ln.l = Math.min(ln.l, r.left); ln.r = Math.max(ln.r, r.right); ln.t = Math.min(ln.t, r.top); ln.b = Math.max(ln.b, r.bottom); }
-        else lines.push({ cy, l: r.left, r: r.right, t: r.top, b: r.bottom });
-      }
-    });
+    ids.forEach((id, k) => { const el = ELW.get(id); if (el) { el.classList.add("sl"); el.style.setProperty("--k", k % 13); } });
+    if (!lines) {
+      lines = []; let pv = -9;
+      ids.forEach((id) => {
+        const el = ELW.get(id); if (!el) return;
+        const cont = id === pv + 1 || BLKOF[id] === BLKOF[pv]; pv = id;
+        for (const r of el.getClientRects()) {
+          if (r.width < 1 || r.height < 4) continue; const cy = (r.top + r.bottom) / 2, ln = lines[lines.length - 1];
+          if (ln && cont && Math.abs(ln.cy - cy) < r.height * 0.5) { ln.l = Math.min(ln.l, r.left); ln.r = Math.max(ln.r, r.right); ln.t = Math.min(ln.t, r.top); ln.b = Math.max(ln.b, r.bottom); }
+          else lines.push({ cy, l: r.left, r: r.right, t: r.top, b: r.bottom });
+        }
+      });
+    }
+    if (!lines.length) { if (SV.on) { SV.on = false; box.classList.remove("xon", "fresh"); clearInterval(SV.timer); } SV.pool.forEach((d) => d.classList.remove("u")); return; }
     while (SV.pool.length < lines.length) { const d = h("div", { class: "band" }); box.prepend(d); SV.pool.push(d); }
-    SV.pool.forEach((d, i) => { const ln = lines[i]; if (!ln) { d.classList.remove("u"); return; } d.classList.add("u"); const x = Math.floor(ln.l - L.left - 3), y = Math.floor(ln.t - L.top - 2);
-      d.style.left = x + "px"; d.style.top = y + "px"; d.style.width = Math.ceil(ln.r - L.left + 3) - x + "px"; d.style.height = Math.ceil(ln.b - L.top + 2) - y + "px"; });
+    SV.pool.forEach((d, i) => { const ln = lines[i]; if (!ln) { d.classList.remove("u"); return; } d.classList.add("u"); const x = Math.floor(ln.l - L.left - 2), y = Math.floor(ln.t - L.top - 2);
+      d.style.left = x + "px"; d.style.top = y + "px"; d.style.width = Math.ceil(ln.r - L.left + 2) - x + "px"; d.style.height = Math.ceil(ln.b - L.top + 2) - y + "px"; });
     if (!SV.on) { SV.on = true; box.classList.add("xon", "fresh"); setTimeout(() => box.classList.remove("fresh"), 320); clearInterval(SV.timer); SV.timer = setInterval(spark, 240); }
   }
   function selDraw() { if (!SV.raf) SV.raf = requestAnimationFrame(drawSel); }
@@ -844,11 +1041,14 @@
     pop.style.maxHeight = "";
     const W = pop.offsetWidth, H = pop.offsetHeight, vw = innerWidth, vh = vvH(), below = vh - r.bottom - 18, above = r.top - 18;
     let x = clamp(r.left, 10, vw - W - 10), y;
-    if (H <= below) y = r.bottom + 8;
+    const top0 = $("#txlog").getBoundingClientRect().top + 2;
+    const up = pop.classList.contains("slim") || pop.dataset.up === "1";
+    if (up && r.top - H - 8 >= Math.max(10, top0)) y = r.top - H - 8;
+    else if (H <= below) y = r.bottom + 8;
     else if (H <= above) y = r.top - H - 8;
     else if (below >= above) y = Math.min(r.bottom + 8, vh - 10 - Math.min(H, 220));
     else y = Math.max(10, r.top - 8 - H);
-    y = Math.max(10, y);
+    y = Math.max(10, y); if (pop.classList.contains("slim")) pop.dataset.up = y < r.top ? "1" : "";
     pop.classList.toggle("glide", was && how === "move" && !reduced);
     pop.style.left = x + "px"; pop.style.top = y + "px"; pop.style.maxHeight = Math.max(120, vh - y - 10) + "px";
     if (!was && how !== "flip" && window.UI) UI.arrive(pop, y < r.top ? "below" : "above");
@@ -914,22 +1114,85 @@
     inp.addEventListener("keydown", (e) => { const os = opts(); if (e.key === "ArrowDown") { si++; draw(); e.preventDefault(); } else if (e.key === "ArrowUp") { si--; draw(); e.preventDefault(); } else if (e.key === "Enter") { e.preventDefault(); pick(os[si] || os[0]); } else if (e.key === "Escape") { closeSel(true); } });
     return [h("div", { class: "field", style: "margin-top:6px" }, inp), sug, inp];
   }
-  function openSel(ids, rect) {
-    ids = sortIds(ids).filter(exists); if (!ids.length) return; TX.held = ids; const pop = $("#txsel");
-    const I0 = info(ids[0]), I1 = info(ids[ids.length - 1]);
-    const head = h("div", { class: "t" }, plural(ids.length, "word"), h("small", {}, `${tc(I0.s)} → ${tc(I1.e)}`));
-    const redraw = (focus) => { const y = parseFloat(pop.style.top), r = isNaN(y) ? null : { left: parseFloat(pop.style.left) || 0, top: y - 8, bottom: y - 8 }; requestAnimationFrame(() => { openSel(TX.held, r); if (focus) { const i = pop.querySelector(".field input"); if (i) i.focus(); } }); };
-    const [fld, sug] = themeField(ids, redraw);
+  /* the selection's row: slim (play, look, strike, heavier, theme, cut, timing, more), growing in place into the whole card for
+     a look, a theme or the rest. One word and many open the same row; with one word the card also holds its record */
+  const RI = (d) => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const SIC = {
+    play: RI(`<path d="M5 3.2v9.6L12.6 8z" fill="currentColor" stroke="none"/>`),
+    edit: RI(`<path d="M10.6 2.6l2.8 2.8L6 12.8H3.2V10z"/><path d="M9.2 4l2.8 2.8"/>`),
+    strike: RI(`<path d="M2.5 8h11"/><path d="M11 4.6C10.4 3.6 9.3 3 8 3 6.3 3 5 3.9 5 5.2c0 .9.5 1.5 1.3 1.9"/><path d="M5 11.2c.6 1 1.7 1.8 3.1 1.8 1.8 0 3-.9 3-2.3 0-.5-.2-1-.5-1.3"/>`),
+    heavier: RI(`<path d="M4.5 2.8h4.3a2.6 2.6 0 0 1 0 5.2H4.5zM4.5 8h5a2.6 2.6 0 0 1 0 5.2h-5z" stroke-width="2"/>`),
+    cut: RI(`<circle cx="4.2" cy="12" r="2.1"/><circle cx="11.8" cy="12" r="2.1"/><path d="M5.6 10.4 12 2.2M10.4 10.4 4 2.2"/>`),
+    keep: RI(`<path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M2.8 2.2v2.6h2.6"/>`),
+    timing: RI(`<circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.6v2.9l2 1.3M6.5 1.5h3"/>`),
+    more: RI(`<circle cx="3.4" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.6" cy="8" r="1.15" fill="currentColor" stroke="none"/>`),
+  };
+  function slimRow(ids, redraw) {
+    const ws = words(ids), one = ids.length === 1, row = h("div", { class: "srow", role: "toolbar", "aria-label": one ? "The word" : "The selected words" });
+    const E = P.edits || {}, every = (f) => ws.length > 0 && ws.every(f), anyOn = ids.some((i) => live(i)), anyCut = ids.some(isCut);
+    const spk = ws.length ? SPI[ws[0]] : null, sp1 = spk != null && spk >= 0 && ws.every((i) => SPI[i] === spk) ? SPANS()[spk] : null;
+    const th = ws.length ? thName(ws[0]) : null, thAll = th && ws.every((i) => thName(i) === th);
+    const b = (k, label, tip, ico, fn, on) => { const x = h("button", { type: "button", class: "ib", "data-k": k, "aria-label": label, "data-tip": tip }); x.innerHTML = ico; if (on) x.setAttribute("aria-pressed", "true");
+      x.addEventListener("pointerdown", (e) => e.preventDefault()); x.addEventListener("click", fn); row.append(x); return x; };
+    const sep = () => row.append(h("i", { class: "sep", "aria-hidden": "true" }));
+    b("play", "play", `play\n\nFrom ${one ? "the word" : "the first of these words"}. The space bar does the same.`, SIC.play, () => playFrom(ids[0]));
+    if (!EDIT && one) b("correct", "correct", "correct\n\nType the word as it should read.", SIC.edit, () => editOpen(ids[0], null, "end"));
+    const { pal, font } = lookPal(sp1 ? sp1.look : P);
+    b("look", "look", sp1 ? `look · ${sp1.name}\n\nThese words play in another look. A tap shows the looks.` : "look\n\nThese words in another look, then back to the default.", `<span class="ic-aa" style="background:${pal.bg};color:${pal.ink};font-family:'${font}'" aria-hidden="true">Aa</span>`, () => redraw("look"), !!sp1);
+    sep();
+    b(anyOn ? "strike" : "unstrike", anyOn ? "strike" : "back", anyOn ? "strike\n\nOut of the captions; the sound stays in the video. Delete does the same." : "back\n\nStruck: a tap puts the words back in the captions.", SIC.strike, () => { strike(ids); closeSel(true); }, !anyOn);
+    const hv = every((i) => E[i] === "emph");
+    b("heavier", "heavier", `heavier${hv ? " · on" : ""}\n\nThe voice lands harder on these words. ⌘B does the same.`, SIC.heavier, () => { emphasis(ids, "emph"); redraw(TX.selMode); }, hv);
+    b("theme", "theme", th ? `theme · ${th}\n\nA tap shows the themes.` : "theme\n\nA theme for these words.", `<i class="ic-sw${th ? "" : " none"}" style="--c:${th ? colOf(th) : "transparent"}" aria-hidden="true"></i>`, () => redraw("theme"), !!thAll);
+    if (anyCut) b("keep", "keep", "keep\n\nCut: a tap puts their sound back in the video.", SIC.keep, () => { cutDrop(WT(ids[0])[0], WT(ids[ids.length - 1])[1]); closeSel(true); }, true);
+    else b("cut", "cut", "cut\n\nTheir sound out of the video, and the pause after them.", SIC.cut, () => { cutWords(ids); closeSel(true); });
+    b("timing", "timing", "timing\n\nThe word over its sound: move it, or stretch its edges. Holding a word and dragging does the same.", SIC.timing, () => { const i = ids[0]; closeSel(true); if (TXI.timing) TXI.timing.open(i, true); });
+    sep();
+    b("more", "more", "more\n\nQuieter, the video's marks, copy" + (one ? ", and the word's record: its time, what it was, its glossary term." : "."), SIC.more, () => redraw("all"));
+    return row;
+  }
+  /* one word's record, at the head of its card: its time, moved or cut, what it was, a filler, heard with doubt, its glossary term */
+  function record(i) {
+    const I = info(i), kids = [], m = (...k) => kids.push(h("div", { class: "m" }, ...k)), again = () => requestAnimationFrame(() => openSel([i], null, TX.selMode || "all"));
+    if (I.moved) { const back = h("button", { class: "lnk", type: "button" }, "back"); back.onclick = () => { timeSet({ [i]: null }, `timing back · ${txt(i)}`); again(); }; m("moved · Claude had it at ", h("b", {}, tc(I.b.s)), " · ", back); }
+    if (I.cut) { const c = VC.cutAt(P.cuts, (I.s + I.e) / 2), keep = h("button", { class: "lnk", type: "button" }, "keep it"); keep.onclick = () => { cutDrop(c[0], c[1]); again(); }; m(`cut out of the video · ${(c[1] - c[0]).toFixed(1)} s · `, keep); }
+    if (I.rm) m("struck · out of the captions");
+    else if (I.fx) { const hb = h("button", { class: "lnk", type: "button" }, "history"); hb.onclick = () => openHist(i); m("was ", h("b", {}, `“${I.orig}”`), " · ", hb); }
+    if (I.fl) m("a filler · hidden in the captions unless fillers are shown");
+    if (I.un) m(`heard with doubt · ${Math.round((I.b.p || 0) * 100)}%`);
+    const ts = termSt(i);
+    if (ts) { m("glossary · ", h("b", {}, ts.t.t), ts.st === "s" ? " · suggested" : ts.st === "r" ? " · rejected" : " · in the glossary");
+      if (ts.st === "s") { const ok = h("button", { class: "tile", type: "button" }, "accept"), no = h("button", { class: "tile", type: "button" }, "reject");
+        ok.onclick = () => { act(`accepted · ${ts.t.t}`, () => { glOp({ op: "accept", term: ts.t.t }); }); again(); };
+        no.onclick = () => { act(`rejected · ${ts.t.t}`, () => { glOp({ op: "reject", term: ts.t.t }); }); again(); };
+        kids.push(h("div", { class: "acts", style: "margin-top:4px;padding-top:2px" }, ok, no)); } }
+    return kids;
+  }
+  function openSel(ids, rect, mode) {
+    ids = sortIds(ids).filter(exists); if (!ids.length) return; TX.held = ids; const pop = $("#txsel"); TX.selMode = mode || ""; if (!EDIT) TX.tapAt = performance.now();
+    if (EDIT) { const S = selModel(); if (S && !S.c) TX.selS = S; }
+    /* drawn again in place: the card keeps its top left where it is, and grows or shrinks from there */
+    const here = () => { const y = parseFloat(pop.style.top); return pop.hidden || isNaN(y) || pop.classList.contains("dock") ? null : { left: parseFloat(pop.style.left) || 0, top: y - 8, bottom: y - 8 }; };
+    if (pop.hidden) pop.dataset.up = "";
+    const at = () => (pop.dataset.up === "1" ? anchorOf(TX.held) : here());
+    const redraw = (md, focus) => requestAnimationFrame(() => { if (!TX.held.length) return; openSel(TX.held, at(), md == null ? TX.selMode : md); if (focus) { const i = pop.querySelector(".field input"); if (i) i.focus(); } });
+    if (!mode) {
+      pop.classList.add("slim"); show(pop, [slimRow(ids, (md) => redraw(md, md === "theme"))], rect || anchorOf(ids));
+      heldUI(); selDraw(); jumpTo(ids[0]); return;
+    }
+    const I0 = info(ids[0]), I1 = info(ids[ids.length - 1]), one = ids.length === 1;
+    const head = h("div", { class: "t" }, one ? h("b", { class: "w1" }, txt(ids[0])) : plural(ids.length, "word"), h("small", {}, `${tc(I0.s)} → ${tc(I1.e)}`));
+    const [fld, sug] = themeField(ids, () => redraw(null, true));
     const acts = h("div", { class: "acts icons" }), cap = h("div", { class: "acap", "aria-hidden": "true" });
     const say = (n, d) => { cap.replaceChildren(...(n ? [h("b", {}, n), " ", d] : [])); cap.classList.toggle("xon", !!n); };
     const ab = (k, lab, desc, ico, fn) => { const b = h("button", { class: "ib", type: "button", "data-k": k, "aria-label": `${lab}: ${desc}` }); b.innerHTML = ico; b.append(h("span", { class: "ibl", "aria-hidden": "true" }, lab)); b.addEventListener("pointerdown", (e) => e.preventDefault()); b.addEventListener("click", fn);
       for (const ev of ["pointerenter", "focus"]) b.addEventListener(ev, () => say(lab, desc)); for (const ev of ["pointerleave", "blur"]) b.addEventListener(ev, () => say()); acts.append(b); return b; };
     /* a state the held words all have already shows as on (chosen, on a tint); a tap takes it off */
     const ws = words(ids), every = (f) => ws.length > 0 && ws.every(f), on = (b, v) => { if (v) b.setAttribute("aria-pressed", "true"); return b; };
-    const anyOn = ids.some((i) => fixes[i] !== "");
+    const anyOn = ids.some((i) => live(i));
     if (anyOn) ab("strike", "strike", "takes the words out of the captions; they stay here, struck", ICO.strike, () => { strike(ids); closeSel(true); });
     else on(ab("unstrike", "back", "struck: a tap puts the words back in the captions", ICO.unstrike, () => { strike(ids); closeSel(true); }), true);
-    ab("retype", "retype", "types the stretch again; the new words take the old ones' places", ICO.retype, () => retypeField(ids, pop));
+    if (!EDIT) ab("retype", "retype", "types the stretch again; the new words take the old ones' places", ICO.retype, () => retypeField(ids, pop));
     const E = P.edits || {}, mk = (m) => every((i) => info(i).mark === m), offd = " (on: a tap takes it off)";
     const hv = every((i) => E[i] === "emph"), qt = every((i) => E[i] === "quiet"), ms = mk("strike"), ac = mk("accent"), tg = mk("tag");
     on(ab("heavier", "heavier", "the voice lands harder on these words" + (hv ? offd : ""), ICO.heavier, () => { emphasis(ids, "emph"); redraw(); }), hv);
@@ -942,16 +1205,21 @@
     else ab("cut", "cut", "cuts their sound out of the video, and the pause after them", ICO.cut, () => { cutWords(ids); closeSel(true); });
     ab("timing", "timing", "their sound, to move or stretch them", ICO.timing, () => { const i = ids[0]; closeSel(true); if (TXI.timing) TXI.timing.open(i, true); });
     ab("play", "play", "plays from the first of these words", ICO.play, () => { playFrom(ids[0]); });
-    ab("copy", "copy", "copies the words as plain text", ICO.copy, () => { const t = ids.filter((i) => fixes[i] !== "").map((i) => info(i).text).join(" "); navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast("copied"), () => toast("copy refused")); });
+    ab("copy", "copy", "copies the words as plain text", ICO.copy, () => { const t = ids.filter((i) => live(i)).map((i) => info(i).text).join(" "); navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast("copied"), () => toast("copy refused")); });
     const inSp = ids.some((i) => SPI[i] >= 0), lk = h("div", { class: "lks" });
     const spk = ws.length ? SPI[ws[0]] : null, sp1 = spk != null && spk >= 0 && ws.every((i) => SPI[i] === spk) ? SPANS()[spk] : null;  // all in one stretch: its look is on
     LOOKS().forEach((L) => lk.append(lookChip(L, !!(sp1 && sp1.name === L.name), (L2) => { spanSet(ids, L2); closeSel(true); })));
     if (inSp) { const d = h("button", { type: "button", class: "lkc def", "data-look": "" }, h("span", { class: "pv" }, "×"), h("span", { class: "nm" }, "default look")); d.addEventListener("pointerdown", (e) => e.preventDefault()); d.onclick = () => { spanSet(ids, null); closeSel(true); }; lk.append(d); }
-    const thd = h("details", { class: "thd" }, h("summary", {}, "theme"), fld, sug, themeChips(ids, redraw), scopeRow(redraw));
-    if (prefs.selTheme) thd.open = true; thd.addEventListener("toggle", () => { prefs.selTheme = thd.open; savePrefs(); });
-    const r = rect || ($(`#txc [data-i="${ids[ids.length - 1]}"]`) || $("#txc")).getBoundingClientRect();
-    show(pop, [head, h("div", { class: "lab" }, "play this stretch in"), lk, acts, cap, thd], r); heldUI(); selDraw(); jumpTo(ids[0]);
+    const thd = h("details", { class: "thd" }, h("summary", {}, "theme"), fld, sug, themeChips(ids, () => redraw()), scopeRow(() => redraw()));
+    if (prefs.selTheme || mode === "theme") thd.open = true; thd.addEventListener("toggle", () => { prefs.selTheme = thd.open; savePrefs(); });
+    const lookPart = [h("div", { class: "lab" }, "play this stretch in"), lk];
+    const kids = mode === "theme" ? [head, thd] : mode === "look" ? [head, ...lookPart] : [head, ...(one ? record(ids[0]) : []), ...lookPart, acts, cap, thd];
+    pop.classList.remove("slim");
+    show(pop, kids, rect || at() || anchorOf(ids)); heldUI(); selDraw(); jumpTo(ids[0]);
+    if (mode === "theme") requestAnimationFrame(() => { const i = pop.querySelector(".field input"); if (i) i.focus({ preventScroll: true }); });
   }
+  /* where a card for these words goes: over the selection's first line in the text, else the words themselves */
+  function anchorOf(ids) { if (EDIT) { const S = selModel(); if (S && !S.c) return selRect(); } const el = ELW.get(ids[0]) || $("#txc"); return el.getBoundingClientRect(); }
   function retypeField(ids, pop) {
     const cur = words(ids).map((i) => (fixes[i] === "" ? "" : info(i).text)).filter(Boolean).join(" ");
     const inp = h("input", { value: cur, "aria-label": "Retype these words", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
@@ -959,7 +1227,12 @@
     const head = pop.querySelector(".t"); show(pop, [head, f, h("div", { class: "m" }, "enter keeps it · esc leaves it as it was")], null); inp.focus(); inp.select();
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); retype(ids, inp.value); closeSel(true); } if (e.key === "Escape") { e.preventDefault(); closeSel(true); } });
   }
-  function closeSel(clear) { shut($("#txsel")); TX.held = []; selDraw(); heldUI(); if (clear) getSelection().removeAllRanges(); }
+  /* the row goes; on a computer the selection collapses to its end, so the cursor stays in the text */
+  function closeSel(clear) {
+    shut($("#txsel")); TX.held = []; TX.selS = null; TX.selMode = ""; selDraw(); heldUI();
+    if (!clear) return; if (!EDIT) { getSelection().removeAllRanges(); return; }
+    const S = selModel(); if (S && !S.c) setSel({ a: S.b, b: S.b, c: true }, false);
+  }
   CLOSERS.txsel = () => closeSel(true);
 
   // ---------- stretches: held words played in another look, then back to the default look. The engine draws them (P.spans),
@@ -1001,10 +1274,10 @@
   /* the stretch's chip in the transcript: its look, in that look's own colours */
   function spanChip(sp, k) {
     const { pal, font } = lookPal(sp.look);
-    return `<span class="spc" role="button" tabindex="0" contenteditable="false" data-s="${k}" style="--sb:${pal.bg};--sf:${pal.ink};font-family:'${font}'" title="${esc(sp.name)} · tap for its transitions">${esc(sp.name)}<small>${esc((VC.TRANSITIONS[sp.tin] || "").toLowerCase())}</small></span>`;
+    return `<span class="spc" role="button" tabindex="0" contenteditable="false" data-s="${k}" style="--sb:${pal.bg};--sf:${pal.ink};font-family:'${font}'" data-tip="${esc(sp.name)}\n\nA tap shows its look and its transitions.">${esc(sp.name)}<small>${esc((VC.TRANSITIONS[sp.tin] || "").toLowerCase())}</small></span>`;
   }
   function openSpan(k, rect) {
-    const sp = SPANS()[k]; if (!sp) return; closeSel(true); closeInsp(); const pop = $("#txspan"); TX.span = k;
+    const sp = SPANS()[k]; if (!sp) return; closeSel(true); const pop = $("#txspan"); TX.span = k;
     const cur = lookKeyOf(sp.look), T = Object.entries(VC.TRANSITIONS);
     const head = h("div", { class: "t" }, sp.name, h("small", {}, `${tc(info(sp.a).s)} → ${tc(info(sp.b).e)} · ${plural(spanWords(sp), "word")}`));
     const lk = h("div", { class: "lks" }); LOOKS().forEach((L) => lk.append(lookChip(L, lookKeyOf(L.rec) === cur, (L2) => { spanEdit(k, { look: L2.rec, name: L2.name }, `stretch · ${L2.name}`); openSpan(k, null); })));
@@ -1048,48 +1321,13 @@
   $("#txc").addEventListener("click", (e) => { const c = e.target.closest(".spc"); if (c) { e.stopPropagation(); openSpan(+c.dataset.s, c.getBoundingClientRect()); } }, true);
   $("#txc").addEventListener("keydown", (e) => { const c = e.target.closest && e.target.closest(".spc"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSpan(+c.dataset.s); } });
 
-  // ---------- one word's own card (a tap): its time, what it was, its theme, and the quick edits
-  function openInsp(i, editing) {
-    if (editing) { editOpen(i); return; }
-    if (TX.editing) commitEdit(); caretClear(); rowHide(); closeHist();
-    if (!exists(i)) return; const I = info(i), pop = $("#txinsp");
-    TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = $(`#txc [data-i="${i}"]`); if (el) el.classList.add("ins");
-    const kids = [h("div", { class: "t" }, tc(I.s), h("small", {}, `→ ${tc(I.e)}`))];
-    if (I.moved) { const back = h("button", { class: "lnk", type: "button" }, "back"); back.onclick = () => { timeSet({ [i]: null }, `timing back · ${I.text || I.orig}`); requestAnimationFrame(() => openInsp(i)); };
-      kids.push(h("div", { class: "m" }, "moved · Claude had it at ", h("b", {}, tc(I.b.s)), " · ", back)); }
-    if (I.cut) { const c = VC.cutAt(P.cuts, (I.s + I.e) / 2), keep = h("button", { class: "lnk", type: "button" }, "keep it"); keep.onclick = () => { cutDrop(c[0], c[1]); requestAnimationFrame(() => openInsp(i)); };
-      kids.push(h("div", { class: "m" }, `cut out of the video · ${(c[1] - c[0]).toFixed(1)} s · `, keep)); }
-    if (I.rm) kids.push(h("div", { class: "m" }, "struck · out of the captions"));
-    else if (I.fx) kids.push(h("div", { class: "m" }, "was ", h("b", {}, `“${I.orig}”`)));
-    if (I.fl) kids.push(h("div", { class: "m" }, "a filler · hidden in the captions unless fillers are shown"));
-    if (I.un) kids.push(h("div", { class: "m" }, `heard with doubt · ${Math.round((I.b.p || 0) * 100)}%`));
-    if (I.ed) kids.push(h("div", { class: "m" }, I.ed === "emph" ? "heavier" : I.ed === "quiet" ? "quieter" : "normal weight"));
-    if (I.mark) kids.push(h("div", { class: "m" }, `marked · ${I.mark}`));
-    const ts = termSt(i);
-    if (ts) { const g = h("div", { class: "m" }, "glossary · ", h("b", {}, ts.t.t), ts.st === "s" ? " · suggested" : ts.st === "r" ? " · rejected" : " · in the glossary");
-      kids.push(g);
-      if (ts.st === "s") { const ok = h("button", { class: "tile", type: "button" }, "accept"), no = h("button", { class: "tile", type: "button" }, "reject");
-        ok.onclick = () => { act(`accepted · ${ts.t.t}`, () => { glOp({ op: "accept", term: ts.t.t }); }); requestAnimationFrame(() => openInsp(i)); };
-        no.onclick = () => { act(`rejected · ${ts.t.t}`, () => { glOp({ op: "reject", term: ts.t.t }); }); requestAnimationFrame(() => openInsp(i)); };
-        kids.push(h("div", { class: "acts", style: "margin-top:4px;padding-top:2px" }, ok, no)); }
-    }
-    const th = thName(i);
-    if (th) { const b = h("button", { class: "xchip", type: "button", style: `--c:${colOf(th)}`, "aria-label": `take ${th} off` }, h("i", { class: "xsw", style: `--c:${colOf(th)}` }), th, h("span", { class: "x" }, "×"));
-      b.onclick = () => { theme([i], ""); openInsp(i); }; kids.push(h("div", { class: "tgs" }, b)); }
-    else kids.push(h("div", { class: "m" }, "no theme"));
-    const acts = h("div", { class: "acts" });
-    const cb = h("button", { class: "tile", type: "button", "data-a": "correct" }, "correct"); cb.onclick = () => editOpen(i);
-    const sb = h("button", { class: "tile", type: "button", "data-a": "strike", "data-tip": "strike\n\nOut of the captions; the sound stays in the video." }, I.rm ? "back" : "strike"); sb.onclick = () => { TX.editing = null; strike([i]); closeInsp(); };
-    const tb = h("button", { class: "tile", type: "button" }, "theme"); tb.onclick = () => { closeInsp(); openSel([i], el && el.getBoundingClientRect()); setTimeout(() => { const x = $("#txsel .field input"); if (x) x.focus(); }, 30); };
-    const mb = h("button", { class: "tile", type: "button", "data-a": "timing", "data-tip": "timing\n\nThe word over its sound: move it, or stretch its edges. On a computer, hold the word and drag." }, "timing"); mb.onclick = () => { closeInsp(); if (TXI.timing) TXI.timing.open(i, true); };
-    const pb = h("button", { class: "tile", type: "button" }, "play"); pb.onclick = () => playFrom(i);
-    acts.append(cb, sb, tb, mb, pb); kids.push(acts);
-    show(pop, kids, el ? el.getBoundingClientRect() : null); heldUI(); jumpTo(i);
-  }
-  /* correcting: the word becomes a field in place, the same size as the text. Typing with the cursor after a word starts it (the
-     letter goes where the cursor is); the pencil opens it with the word selected. enter keeps it and puts the cursor back after
-     the word, tab keeps it and goes on to the next word (shift-tab, the one before), esc leaves it as it was; a click elsewhere
-     keeps what was typed. "all N" sends the correction to every word written the same way */
+  /* one word's card: the selection's card grown whole, its record at the head (kept for older callers) */
+  function openInsp(i) { if (!exists(i)) return; if (EDIT) selectWord(i, true); openSel([i], null, "all"); }
+  /* the word under the history card, marked while it is open */
+  function pinSet(i) { TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = i >= 0 && ELW.get(i); if (el) el.classList.add("ins"); }
+  /* correcting on a phone: the word becomes a field in place, the same size as the text (on a computer the text itself is typed
+     in). enter keeps it, tab keeps it and goes on to the next word (shift-tab, the one before), esc leaves it as it was; a tap
+     elsewhere keeps what was typed. "all N" sends the correction to every word written the same way */
   function editField(i, end) {
     const I = info(i), v0 = I.rm ? "" : I.text, inp = h("input", { value: v0, "data-edit": "", "aria-label": "Corrected word", maxlength: "80", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
     const same = I.rm ? [] : sameAs(i), E = (TX.editing = { i, inp, v0, same, all: false, typed: false, played: false, t0: performance.now() });
@@ -1104,8 +1342,7 @@
       else if (e.key === "Escape") { e.preventDefault(); TX.editing = null; end("esc"); }
     });
     const gone = () => { if (TX.editing && TX.editing.inp === inp) { commitEdit(); end("blur"); } };
-    inp.addEventListener("blur", () => {  // a press on the row's icons decides for itself what happens to the field
-      if (ROW.press && performance.now() - ROW.press < 700) { setTimeout(() => { if (document.activeElement !== inp) gone(); }, 800); return; } gone(); });
+    inp.addEventListener("blur", gone);
     inp.addEventListener("mousedown", (e) => {  // the second click of a double-click on the word: its timing, as before
       if (e.detail < 2 || E.typed || performance.now() - E.t0 > 700 || !TXI.timing) return;
       e.preventDefault(); TX.editing = null; end("quiet"); TXI.noClick = performance.now(); TXI.timing.open(i, true);
@@ -1117,10 +1354,12 @@
     return h("div", { class: "field xfa" }, inp, ab);
   }
   const MEAS = document.createElement("canvas").getContext("2d");
+  /* a word to correct: on a computer the cursor goes into it in the text (after it, or the word selected); on a phone, the field */
   function editOpen(i, seed, where) {
-    if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); closeHist(); if (!$("#txsel").hidden) closeSel(true);
+    if (!exists(i)) return;
+    if (EDIT) { if (where === "end") wordCaret(i); else selectWord(i, true); return; }
+    if (TX.editing) commitEdit(); closeHist(); if (!$("#txsel").hidden) closeSel(true);
     toView(i); const el = $(`#txc [data-i="${i}"]`); if (!el) return;
-    caretClear(); rowHide();
     const box = $("#txed"), f = editField(i, (how) => edEnd(i, how)), inp = f.querySelector("input"), cs = getComputedStyle(el);
     box.replaceChildren(f); box.hidden = false; inp.style.font = cs.font; inp.style.letterSpacing = cs.letterSpacing;
     MEAS.font = cs.font; const fit = () => { inp.style.width = Math.ceil(Math.max(el.getBoundingClientRect().width, MEAS.measureText(inp.value || " ").width) + 18) + "px"; };
@@ -1132,15 +1371,14 @@
       fit(); inp.focus({ preventScroll: true }); inp.setSelectionRange(at, at);
     } else if (where === "end" || typeof where === "number") { fit(); inp.focus({ preventScroll: true }); const at = where === "end" ? inp.value.length : clamp(where, 0, inp.value.length); inp.setSelectionRange(at, at); }
     else { fit(); inp.focus({ preventScroll: true }); inp.select(); }
-    inp.addEventListener("input", fit); el.classList.add("xeding"); jumpTo(i); rowDraw();
+    inp.addEventListener("input", fit); el.classList.add("xeding"); jumpTo(i);
   }
   function edEnd(i, how) {
-    const box = $("#txed"); box.hidden = true; box.replaceChildren(); $$("#txc .xeding").forEach((x) => x.classList.remove("xeding")); rowDraw();
-    if (how === "next" || how === "prev") { const j = step(i, how === "prev" ? -1 : 1); requestAnimationFrame(() => (j >= 0 ? editOpen(j) : wordCaret(i))); return; }
-    if (how === "enter" || how === "esc") requestAnimationFrame(() => { wordCaret(i); });
+    const box = $("#txed"); box.hidden = true; box.replaceChildren(); $$("#txc .xeding").forEach((x) => x.classList.remove("xeding"));
+    if (how === "next" || how === "prev") { const j = step(i, how === "prev" ? -1 : 1); if (j >= 0) requestAnimationFrame(() => editOpen(j)); }
   }
 
-  // ---------- a corrected word's history (its orange dot, or the row's history icon): what it is now, what it was before, and what
+  // ---------- a corrected word's history (its orange dot with markup on, or "history" in its card): what it is now, what it was before, and what
   // Claude heard. A tap on an earlier version brings it back, as one step
   const ago = (ms) => { const d = (Date.now() - ms) / 1000; if (d < 50) return "just now"; if (d < 3600) return Math.round(d / 60) + " min ago"; if (d < 86400) return Math.round(d / 3600) + " h ago"; return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
   function histOf(i) {
@@ -1151,7 +1389,7 @@
     return out;
   }
   function openHist(i) {
-    if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); rowHide(); const pop = $("#txhist"), V = histOf(i);
+    if (!exists(i)) return; if (TX.editing) commitEdit(); if (!$("#txsel").hidden) closeSel(); const pop = $("#txhist"), V = histOf(i);
     const anchor = $(`#txc [data-cr="${i}"]`) || $(`#txc [data-i="${i}"]`);
     const word = (t) => (t === "" ? h("i", { class: "gone" }, "struck") : h("b", {}, t));
     const rows = V.map((v, k) => {
@@ -1165,22 +1403,19 @@
     show(pop, [h("div", { class: "t" }, h("span", { class: "lab" }, "history"), h("small", {}, plural(V.length, "version"))), x, h("ol", { class: "xhist" }, ...rows)], anchor ? anchor.getBoundingClientRect() : null);
     pinSet(i);
   }
-  function closeHist() { const pop = $("#txhist"); if (pop.hidden) return; shut(pop); if (!TX.caret && $("#txinsp").hidden) pinSet(-1); }
+  function closeHist() { const pop = $("#txhist"); if (pop.hidden) return; shut(pop); pinSet(-1); }
   CLOSERS.txhist = closeHist;
   function commitEdit() { const E = TX.editing; TX.editing = null; if (E && E.inp.value.trim() !== E.v0.trim()) correct(E.i, E.inp.value, E.all ? E.same : null); }
-  function closeInsp() { if ($("#txinsp").hidden) return; shut($("#txinsp")); if (!TX.caret) pinSet(-1); heldUI(); }
-  CLOSERS.txinsp = closeInsp;
   const step = (i, d) => { let q = i + d; while (q >= 0 && q < N() && (!exists(q) || !$(`#txc [data-i="${q}"]`))) q += d; return q >= 0 && q < N() ? q : -1; };
   function toView(i) { const el = $(`#txc [data-i="${i}"]`), log = $("#txlog"); if (!el) return; const r = el.getBoundingClientRect(), L = log.getBoundingClientRect(); if (r.top < L.top + 40 || r.bottom > L.bottom - 40) log.scrollTop += r.top - (L.top + L.height * 0.4); }
   document.addEventListener("pointerdown", (e) => {
     if (!TX.open) return;
-    if (TX.caret && !(e.target.closest && e.target.closest("#txc, #txjr, #txpb, #txundo, #txredo"))) caretClear();
-    { const p = $("#txhist"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".crd,#txjr"))) closeHist(); }
-    for (const id of ["#txsel", "#txinsp"]) { const p = $(id); if (!p.hidden && !p.contains(e.target)) { if (id === "#txinsp" && e.target.closest && e.target.closest("#txc .xw")) continue; if (id === "#txsel" && e.target.closest && e.target.closest("#txc")) continue; id === "#txinsp" ? closeInsp() : closeSel(); } }
+    { const p = $("#txhist"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".crd,#txsel"))) closeHist(); }
+    { const p = $("#txsel"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest("#txc"))) closeSel(); }
     { const p = $("#txspan"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".spc,.spcard,.lkblk,.tlfloat"))) closeSpan(); }
     { const p = $("#txdeck"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".sblk,.tlbar,#txtime,.ds-tip,#txundo,#txredo,#txvbox,#txtl,#txpb")) && CLOSERS.txdeck) CLOSERS.txdeck(); }
   }, true);
-  $("#txlog").addEventListener("scroll", () => { if (!$("#txinsp").hidden) { const el = $(`#txc [data-i="${TX.pin}"]`); if (el) place($("#txinsp"), el.getBoundingClientRect(), "scroll"); } if (!$("#txsel").hidden && TX.held.length) { const el = $(`#txc [data-i="${TX.held[TX.held.length - 1]}"]`); if (el) place($("#txsel"), el.getBoundingClientRect(), "scroll"); } selDraw(); mmDraw(); }, { passive: true });
+  $("#txlog").addEventListener("scroll", () => { const p = $("#txsel"); if (!p.hidden && TX.held.length) place(p, anchorOf(TX.held), "scroll"); selDraw(); mmDraw(); }, { passive: true });
   for (const ev of ["wheel", "touchmove"]) $("#txlog").addEventListener(ev, () => { TX.userScroll = performance.now(); followUI(); }, { passive: true });
   { let nbT = 0; $("#txlog").addEventListener("scroll", () => { cancelAnimationFrame(nbT); nbT = requestAnimationFrame(nowBtn); }, { passive: true }); }
 
@@ -1436,28 +1671,34 @@
   // ---------- keys
   document.addEventListener("keydown", (e) => {
     if (!TX.open || e.isComposing) return;
-    const inField = /INPUT|TEXTAREA/.test(e.target.tagName), mod = e.metaKey || e.ctrlKey;
+    const inField = /INPUT|TEXTAREA/.test(e.target.tagName), mod = e.metaKey || e.ctrlKey, inText = EDIT && !!(e.target.closest && e.target.closest("#txc"));
     if (mod && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (inField) return;
-    if (e.key === "Escape") { if (TXI.timing && TXI.timing.isOpen()) return; e.preventDefault(); if (!$("#txhist").hidden) closeHist(); else if (TX.caret) caretClear(); else if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return; }
+    if (e.key === "Escape") {
+      if (TXI.timing && TXI.timing.isOpen()) return;
+      if (!$("#txhist").hidden) { e.preventDefault(); closeHist(); return; }
+      if (inText) { textKey(e); return; }
+      e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return;
+    }
     if (TXI.timing && TXI.timing.isOpen()) return;
-    if (TX.caret && !mod && !e.altKey && $("#txinsp").hidden && $("#txsel").hidden && caretKey(e)) return;
-    if (e.key === "l" && !mod && heldNow().length) { e.preventDefault(); const ids = heldNow(); openSel(ids); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }
-    if (e.key === " ") { e.preventDefault(); au.paused ? au.play().catch(() => {}) : au.pause(); return; }
+    if (inText) { textKey(e); return; }  // in the text: typing and the cursor's own keys; space plays and pauses
+    if (e.key === " ") { e.preventDefault(); playToggle(); return; }
     if ((e.key === "=" || e.key === "+" || e.key === "-") && TX.view === "video" && TXI.timeline) { e.preventDefault(); TXI.timeline.zoomBy(e.key === "-" ? 1 / 1.6 : 1.6); return; }
     if (!mod && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setView(["transcript", "video", "thumbnail"][+e.key - 1]); return; }
-    const held = !$("#txsel").hidden ? TX.held : TX.pin >= 0 ? [TX.pin] : [];
-    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && held.length) {
+    const onSlider = !!(e.target.closest && e.target.closest("[role=slider],.ds-meter,#txrate")), onCtl = onSlider || !!(e.target.closest && e.target.closest("button,a,select"));
+    const held = EDIT ? [] : !$("#txsel").hidden ? TX.held : [];
+    if (e.key === "l" && !mod && held.length) { e.preventDefault(); openSel(held, null, "look"); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !mod && !onSlider) {
       e.preventDefault(); const d = e.key === "ArrowLeft" ? -1 : 1;
-      if (e.shiftKey) { const a = held[0], b = held[held.length - 1], q = step(d < 0 ? a : b, d); if (q < 0) return; const ids = d < 0 ? [q, ...held] : [...held, q]; closeInsp(); TX.keyHold = true; getSelection().removeAllRanges(); openSel(ids); TX.keyHold = false; toView(q); return; }
-      const q = step(d < 0 ? held[0] : held[held.length - 1], d); if (q < 0) return; closeSel(true); toView(q); wordCaret(q); return;
+      if (!held.length) { jump(d * 5); return; }
+      if (e.shiftKey) { const a = held[0], b = held[held.length - 1], q = step(d < 0 ? a : b, d); if (q < 0) return; TX.keyHold = true; openSel(d < 0 ? [q, ...held] : [...held, q]); TX.keyHold = false; toView(q); return; }
+      const q = step(d < 0 ? held[0] : held[held.length - 1], d); if (q < 0) return; openSel([q], ELW.get(q) && ELW.get(q).getBoundingClientRect()); toView(q); return;
     }
-    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !held.length && !mod) { if (e.target.closest && e.target.closest("#txrate,.ds-meter,[role=slider]")) return; e.preventDefault(); jump(e.key === "ArrowLeft" ? -5 : 5); return; }
-    if (!held.length) return;
+    if (!held.length || onCtl) return;
     if (e.key === "Enter" || e.key.toLowerCase() === "e") { e.preventDefault(); if (held.length === 1) editOpen(held[0]); else retypeField(held, $("#txsel")); return; }
     if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); strike(held); closeSel(true); return; }
     if (e.key.toLowerCase() === "p") { e.preventDefault(); playFrom(held[0]); }
-    if (e.key.toLowerCase() === "t" && TXI.timing) { e.preventDefault(); const i = held[0]; closeSel(true); closeInsp(); TXI.timing.open(i, true); }
+    if (e.key.toLowerCase() === "t" && TXI.timing) { e.preventDefault(); const i = held[0]; closeSel(true); TXI.timing.open(i, true); }
   });
 
   // ---------- open, close, panels
@@ -1502,10 +1743,10 @@
     return [Math.max(40, cw), Math.max(24, ch), ch];
   };
   /* a word tapped on the picture opens its card in the transcript (the thumbnail keeps its own word sheet) */
-  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); editOpen(i, null, "end"); };
+  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); editOpen(i, null, EDIT ? null : "end"); };
   /* a message the studio would have shown on its old page (no recording, sign-in needed, not processed yet) */
   if (typeof block === "function") { const block0 = block; block = function (html) { block0(html); blocked(html); }; }
-  function blocked(html) { tx.classList.add("xon"); $("#txc").innerHTML = `<p class="empty">${html}</p>`; }
+  function blocked(html) { tx.classList.add("xon"); const c = $("#txc"); c.contentEditable = "false"; c.innerHTML = `<p class="empty">${html}</p>`; }
   function setView(v) {
     if (!["transcript", "video", "thumbnail"].includes(v)) v = "transcript";
     TX.view = v; prefs.view = v; savePrefs(); tx.dataset.view = v;
@@ -1561,9 +1802,9 @@
       if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
     }; wait(); }
   window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
-    topWord, scrollToWord, caretAt, wordCaret, editOpen, openHist, rowHover, histOf, suggest: () => suggest(), phraseStarts, glued, jState };
+    topWord, scrollToWord, wordCaret, selectWord, selModel, setSel, applyAll, editOpen, openHist, histOf, suggest: () => suggest(), phraseStarts, glued, jState };
   Object.assign(TXI, { h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
-    renderAll, loudness, closeSel, closeInsp, openInsp, toView, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },
+    renderAll, loudness, closeSel, openInsp, toView, wordCaret, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },
     hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw, CUTS, squeezeSet });
 })();
