@@ -252,6 +252,29 @@
   }
   const loudAt = (env, t) => { const i = Math.floor(t * env.hz); return i >= 0 && i < env.loud.length ? env.loud[i] / 255 : 0; };
   const pitchAt = (env, t) => { const i = Math.floor(t * env.hz); const v = i >= 0 && i < env.pitch.length ? env.pitch[i] : 0; return v ? (v - 128) / 8 : null; };
+  /* letters for a word that has no letter timing of its own (a correction made in the studio, or older captions): its time is
+     shared evenly among its letters, and each letter takes the loudest moment and the middle pitch of its share of the sound.
+     Punctuation goes with the letter beside it. So a corrected word of any length is measured at the weight and size it is
+     drawn at while spoken, and its width follows its letters. Returns per character [onset offset (s), loudness 0-1, pitch]. */
+  function guessLetters(d, chars, env) {
+    if (!env || !env.loud || !env.loud.length || !chars.length) return null;
+    const isL = chars.map((c) => /[\p{L}\p{N}]/u.test(c)), n = isL.filter(Boolean).length, all = !n;
+    const dur = Math.max(0.02, d.e - d.s), N = all ? chars.length : n;
+    const at = (j) => {
+      const t0 = d.s + (dur * j) / N, t1 = d.s + (dur * (j + 1)) / N;
+      const f0 = Math.max(0, Math.floor(t0 * env.hz)), f1 = Math.min(env.loud.length, Math.max(f0 + 1, Math.ceil(t1 * env.hz)));
+      let pk = 0; const ps = [];
+      for (let f = f0; f < f1; f++) { if (env.loud[f] > pk) pk = env.loud[f]; const v = env.pitch[f]; if (v) ps.push(v); }
+      ps.sort((x, y) => x - y);
+      return [t0 - d.s, pk / 255, ps.length ? (ps[ps.length >> 1] - 128) / 8 : null];
+    };
+    let j = -1, cur = null;
+    return chars.map((c, k) => {
+      if (all || isL[k]) { j++; cur = at(j); }
+      else if (!cur) cur = at(0);  // punctuation before the first letter goes with it
+      return cur;
+    });
+  }
   function displayText(s, P) {
     let t = s.trim();
     if (!P.punct) t = t.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "") || t;
@@ -372,17 +395,17 @@
       const em = S, sp = P.stretch * Math.max(0, clamp(w.stretch, -1, 2.5)) * 0.045 * em;
       const chars = [...text];
       const lo = d.lo || [], lc = d.lc || "", la = d.la || [], lp = d.lp || [], sy = d.sy || [0];
-      const shift = off;
+      const shift = off, gl = lo.length ? null : guessLetters(d, chars, env);  // no letter timing (a studio correction): from the sound
       let x = 0, sIdx = 0;
       w.chars = chars.map((c, k) => {
-        const kk = clamp(k + shift, 0, Math.max(0, lo.length - 1));
-        const a = la.length ? la[kk] / 255 : 0.55;
+        const kk = clamp(k + shift, 0, Math.max(0, lo.length - 1)), g = gl && gl[k];
+        const a = g ? g[1] : la.length ? la[kk] / 255 : 0.55;
         while (sIdx + 1 < sy.length && sy[sIdx + 1] <= kk) sIdx++;
-        const onset = d.s + (lo.length ? lo[kk] / 1000 : 0);
+        const onset = d.s + (g ? g[0] : lo.length ? lo[kk] / 1000 : 0);
         const sOn = d.s + (lo.length ? lo[clamp(sy[sIdx], 0, lo.length - 1)] / 1000 : 0);
         const wt = w.fixW || wOf(a, w), sc = w.fixW ? 1 : sOf(a, w), size = em * sc;
         const cw = measure(c, w.fam || P.font, (w.style || "") + wt, size);
-        const ch = { c, x, cw, a, wt, size, onset, sOn, cls: lc[kk] || "V", pit: lp.length && lp[kk] ? (lp[kk] - 128) / 8 : null };
+        const ch = { c, x, cw, a, wt, size, onset, sOn, cls: lc[kk] || "V", pit: g ? g[2] : lp.length && lp[kk] ? (lp[kk] - 128) / 8 : null };
         x += cw + sp;
         return ch;
       });

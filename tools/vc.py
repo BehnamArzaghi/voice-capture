@@ -1349,7 +1349,8 @@ def cut_audio(src, cuts, total, dest):
 
 def with_fixes(data, P):
     """The studio's word corrections that Claude has not re-timed yet (P["fixes"], index -> text, "" strikes), applied the way
-    the studio shows them: the corrected word keeps its time, takes the new text, and loses its letter timing."""
+    the studio shows them: the corrected word keeps its time, takes the new text, and loses its letter timing (engine.js then shares
+    its time among its letters and takes their loudness and pitch from the sound: guessLetters)."""
     fixes = (P or {}).get("fixes") or {}
     if not fixes:
         return data

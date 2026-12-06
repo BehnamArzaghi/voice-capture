@@ -143,6 +143,30 @@ except FileNotFoundError:
 C(jv == "no node" or jv == [sq, vc.squeeze_cuts(SQ, SQP)], "smooth: the studio and the render cut exactly the same (moved words and the studio's own cuts too)", [jv, vc.squeeze_cuts(SQ, SQP)])
 C(len(vc.squeeze_cuts(SQ, SQP)) == 2, "smooth: a pause one of the studio's cuts touches is left to that cut", vc.squeeze_cuts(SQ, SQP))
 
+# a corrected word (no letter timing): its time is shared among its letters, each loud as its share of the sound, so it is measured
+# at the weight it is drawn at and a longer correction takes more room (engine.js guessLetters)
+import base64
+LOUD = bytes([0] * 50 + [min(255, 60 + 4 * k) for k in range(50)] + [0] * 50)  # 50 Hz: silence, a rising voice from 1 s to 2 s, silence
+GW = {"words": [{"w": " a", "s": 0.2, "e": 0.4}, {"w": " regrettably,", "s": 1.0, "e": 2.0, "fixed": True}, {"w": " ok", "s": 1.0, "e": 2.0, "fixed": True}],
+      "env": {"hz": 50, "loud": base64.b64encode(LOUD).decode(), "pitch": ""}, "duration": 3, "themes": []}
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); const D = JSON.parse(process.argv[2]);"
+                         "const m = (t, f, w, em) => t.length * em * 0.5 * (+String(w).match(/\\d+/)[0] / 400);"
+                         "const sc = VC.buildScene(D, VC.params({ preset: 'Plain' }), m);"
+                         "console.log(JSON.stringify(sc.words.map((w) => ({ i: w.i, width: w.width, on: w.chars.map((c) => +(c.onset - w.s).toFixed(3)), a: w.chars.map((c) => +c.a.toFixed(3)) }))))",
+                         os.path.join(HERE, "..", "engine.js"), json.dumps(GW)], capture_output=True, text=True)
+    gv = json.loads(js.stdout) if js.returncode == 0 else js.stderr[-300:]
+except FileNotFoundError:
+    gv = "no node"
+if gv != "no node":
+    rg = next((w for w in gv if isinstance(gv, list) and w["i"] == 1), None)
+    ok = next((w for w in gv if isinstance(gv, list) and w["i"] == 2), None)
+    C(rg and len(rg["on"]) == 12 and rg["on"] == sorted(rg["on"]) and rg["on"][0] == 0 and rg["on"][-1] == rg["on"][-2] and 0.85 < rg["on"][-1] < 1,
+      "corrected word: its letters share its time in order; the comma goes with the letter before it", gv)
+    C(rg and rg["a"] == sorted(rg["a"]) and rg["a"][0] > 0.2 and rg["a"][-1] > 0.95,
+      "corrected word: each letter is as loud as its share of the sound (here a rising voice)", rg and rg["a"])
+    C(rg and ok and rg["width"] > ok["width"] * 4, "corrected word: a longer correction is measured wider", [rg and rg["width"], ok and ok["width"]])
+
 # the studio's corrections, joins and added marks are final: the render and the subtitles read them without Claude
 m = next(i for i in range(k + 1, len(ws) - 1) if ws[i]["w"].strip().isalpha() and ws[i + 1]["w"].strip().isalpha()
          and ws[i + 1]["w"].strip()[0].islower() and not ws[i].get("fl") and not ws[i + 1].get("fl"))
