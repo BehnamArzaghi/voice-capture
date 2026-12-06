@@ -703,7 +703,13 @@ async def t_transcript(p, base):
         C(pin > int(i) + 3 and (await pg.evaluate("window.__studio.fixes")).get(str(pin)) == "", f"transcript: → steps to the next word; delete strikes it ({name})", pin)
         await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
         C(any('"fixes":{' in x and '""' in x for x in H.SAVES), f"transcript: edits save to Drive like the word sheet's ({name})")
-        C(await pg.evaluate("document.getElementById('txscv').width > 0 && !document.getElementById('txmini') && !document.getElementById('txq')"), f"transcript: the scrub is drawn; no map, no filter ({name})")
+        sc = await pg.evaluate("""() => { const s = document.getElementById('txscrub'), r = s.querySelector('.trk').getBoundingClientRect(), pb = document.getElementById('txpb');
+          return { p: s.style.getPropertyValue('--p'), lh: r.height, mini: !!document.getElementById('txmini'), q: !!document.getElementById('txq'),
+            gone: ['txpbt', 'txsnapb', 'txfollow', 'txscv'].filter((id) => document.getElementById(id)), digits: /\\d:\\d\\d/.test(pb.textContent),
+            follow: !!document.querySelector('#txtv [data-tv=follow][aria-pressed=true]'), top: parseFloat(getComputedStyle(document.getElementById('txlog')).top), row: document.getElementById('txtv').offsetHeight }; }""")
+        C(sc["p"].endswith("%") and 0 < sc["lh"] <= 3 and not sc["mini"] and not sc["q"], f"transcript: the scrub is a thin line that tracks the time; no map, no filter ({name})", sc)
+        C(not sc["gone"] and not sc["digits"], f"play bar: no time numbers, no jump-to-word or follow buttons ({name})", sc)
+        C(sc["follow"] and abs(sc["top"] - sc["row"]) < 1.5, f"transcript: follow is a setting in the transcript's row; the transcript starts under the row ({name})", sc)
         # the look, from the left panel: a look card, a colour, a slider, the stage; each undoable
         if mob: await pg.click("#txtagsb"); await pg.wait_for_timeout(200)
         p0 = await pg.evaluate("window.__studio.P.preset")
@@ -782,13 +788,23 @@ async def t_timeline(p, base):
 
         await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(700)
         z0 = await pg.evaluate("window.__txi.timeline.pps")
+        zw = await pg.evaluate(f"[document.getElementById('tlv').clientWidth, {S}.data.duration, document.getElementById('tlz').textContent]")
+        C(abs(z0 - max(zw[0] / 20, zw[0] / zw[1])) < 1e-3 and zw[2] == "20 s", f"timeline: opens on a 20 s window ({name})", [z0, zw])
+        # it moves along with the playhead while playing; paused, a jump elsewhere brings the playhead into sight
+        fo = await pg.evaluate("""async () => { const v = document.getElementById('tlv'), au = document.getElementById('au'), ph = document.getElementById('tlph'), w = v.clientWidth;
+          const rel = () => parseFloat(ph.style.left) - v.scrollLeft, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          au.pause(); au.currentTime = 60; await wait(400); const far = rel();
+          au.currentTime = 30; await au.play().catch(() => {}); await wait(500); const s0 = v.scrollLeft, r0 = rel(); await wait(1500); const s1 = v.scrollLeft, r1 = rel(), played = !au.paused;
+          au.pause(); au.currentTime = 0; await wait(300); return { w, far, s0, s1, r0, r1, played }; }""")
+        C(0 <= fo["far"] <= fo["w"], f"timeline: paused, a jump elsewhere brings the playhead into sight ({name})", fo)
+        C(fo["played"] and fo["s1"] > fo["s0"] + 20 and 0.15 * fo["w"] < fo["r1"] < 0.45 * fo["w"], f"timeline: moves along with the playhead while playing, holding it a third of the way in ({name})", fo)
         await pg.click("#txtl [data-z=in]"); await pg.wait_for_timeout(150); await pg.click("#txtl [data-z=in]"); await pg.wait_for_timeout(250)
         z1 = await pg.evaluate("[window.__txi.timeline.pps, document.getElementById('tlin').offsetWidth, document.getElementById('tlv').clientWidth, document.getElementById('tlz').textContent]")
         C(z1[0] > z0 * 3 and z1[1] > z1[2] * 3 and z1[3] != "all", f"timeline: zooms in ({name})", [z0, z1])
         await pg.evaluate("document.getElementById('tlv').scrollLeft = 0")
         await pg.screenshot(path=f"{H.OUT}/tl_zoom_{name}.png")
         await pg.click("#txtl [data-z=fit]"); await pg.wait_for_timeout(250)
-        C(abs(await pg.evaluate("window.__txi.timeline.pps") - z0) < 1e-6, f"timeline: 'whole' fits the recording again ({name})")
+        C(abs(await pg.evaluate("window.__txi.timeline.pps") - zw[0] / zw[1]) < 1e-6, f"timeline: 'whole' fits the recording ({name})")
         # a drag across the sound marks a stretch; its tile cuts it; the length readout follows; one undo step
         hb = await pg.locator("#tlhit").bounding_box(); y = hb["y"] + 40
         await pg.mouse.move(hb["x"] + hb["width"] * 0.3, y); await pg.mouse.down(); await pg.mouse.move(hb["x"] + hb["width"] * 0.38, y, steps=4); await pg.mouse.move(hb["x"] + hb["width"] * 0.45, y, steps=4); await pg.mouse.up(); await pg.wait_for_timeout(250)
@@ -977,6 +993,16 @@ async def t_edit(p, base):
             await pg.mouse.move(sb["x"] + sb["width"] * 0.2, y); await pg.mouse.move(sb["x"] + sb["width"] * 0.8, y, steps=6); await pg.wait_for_timeout(150)
             t3 = await pg.evaluate("document.getElementById('au').currentTime")
             C(abs(t3 - 20) < 0.05, f"play bar: hovering over the scrub never moves the playback ({name})", t3)
+            # hovering shows the picture at that moment above the line, with its time; the line thickens
+            pv = await pg.evaluate("""() => { const p = document.getElementById('txprev'), c = document.getElementById('txprevc'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let ink = 0; for (let k = 3; k < d.length; k += 4) if (d[k] > 0) ink++;
+              const r = p.getBoundingClientRect(), s = document.getElementById('txscrub').getBoundingClientRect(), m = /^(\\d+):(\\d\\d)/.exec(document.getElementById('txprevt').textContent);
+              return { shown: !p.hidden && p.classList.contains('xon'), sec: m ? +m[1] * 60 + +m[2] : -1, w: c.width, ink: ink / Math.max(1, c.width * c.height), above: r.bottom <= s.top + 2, inside: r.left >= 0 && r.right <= innerWidth,
+                lh: document.querySelector('#txscrub .trk').getBoundingClientRect().height, dur: window.__studio.data.duration }; }""")
+            C(pv["shown"] and abs(pv["sec"] - 0.8 * pv["dur"]) < 2 and pv["w"] > 100 and pv["ink"] > 0.5 and pv["above"] and pv["inside"], f"play bar: hovering the scrub shows the picture at that moment, with its time, above the line ({name})", pv)
+            C(pv["lh"] >= 3.5, f"play bar: the line thickens under the pointer ({name})", pv["lh"])
+            await pg.screenshot(path=f"{H.OUT}/ed_scrub_preview_{name}.png")
+            await pg.mouse.move(700, 300); await pg.wait_for_timeout(350)
+            C(await pg.evaluate("document.getElementById('txprev').hidden"), f"play bar: the picture goes when the pointer leaves the line ({name})")
             # a press and drag on the scrub still seeks, and stops with the button
             await pg.mouse.move(sb["x"] + sb["width"] * 0.25, y); await pg.mouse.down(); await pg.mouse.move(sb["x"] + sb["width"] * 0.5, y, steps=4); await pg.mouse.up(); await pg.wait_for_timeout(100)
             dur = await pg.evaluate("window.__studio.data.duration || document.getElementById('au').duration")

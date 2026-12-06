@@ -22,7 +22,7 @@
   const tc = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return `${m}:${x.toFixed(2).padStart(5, "0")}`; };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches, touch = matchMedia("(hover:none)").matches;
   if (touch) document.documentElement.classList.add("touch");
-  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, jump: true, pic: true, tags: null, tools: null, arrive: true, flow: "lines", punct: false };
+  const PF0 = { mark: "bookend", hl: "ember", lfs: 17, mw: 64, fillers: "show", follow: true, rate: 1, pic: true, tags: null, tools: null, arrive: true, flow: "lines", punct: false };
   const prefs = Object.assign({}, PF0, (() => { try { return JSON.parse(localStorage.getItem("vc-tx") || "{}"); } catch (e) { return {}; } })());
   const savePrefs = () => { try { localStorage.setItem("vc-tx", JSON.stringify(prefs)); } catch (e) {} };
 
@@ -36,8 +36,6 @@
     frame: sv(16, 16, `<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="m2.5 11.5 3.5-3.5 2.5 2.5 2-2 3 3"/><circle cx="10.5" cy="5.8" r="1"/>`),
     back5: sv(20, 16, `<path d="M4 4.5A6 6 0 1 1 3 9"/><path d="M4 1.5v3h3"/><text x="10" y="11" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="inherit">5</text>`),
     fwd5: sv(20, 16, `<path d="M16 4.5A6 6 0 1 0 17 9"/><path d="M16 1.5v3h-3"/><text x="10" y="11" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="inherit">5</text>`),
-    target: sv(16, 16, `<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2M8 13.2v2M.8 8h2M13.2 8h2"/>`),
-    follow: sv(16, 16, `<path d="M3 3.5h10M3 7h7M3 10.5h10"/><path d="m11.5 12 1.5 1.8 1.8-3.3"/>`),
   };
   // ---------- the view
   const tx = h("div", { id: "tx", role: "dialog", "aria-label": "Transcript" });
@@ -66,11 +64,8 @@
       <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><i class="xcaret" id="txcaret" hidden aria-hidden="true"></i><div class="xjr" id="txjr" role="toolbar" aria-label="Between the words" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
         <button class="ib xi" id="txback5" type="button" aria-label="back 5 seconds" data-tip="back 5 s · ←">${ICON.back5}</button><button class="tile acc" id="txplay" type="button">play</button><button class="ib xi" id="txfwd5" type="button" aria-label="on 5 seconds" data-tip="on 5 s · →">${ICON.fwd5}</button>
-        <span class="pbt" id="txpbt"></span>
-        <div class="xscrub" id="txscrub"><canvas id="txscv"></canvas><i id="txph"></i></div>
+        <div class="xscrub" id="txscrub" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0" aria-valuenow="0"><i class="trk" aria-hidden="true"></i><i class="hov" id="txshov" aria-hidden="true"></i><i class="fill" id="txfill" aria-hidden="true"></i><i class="knob" id="txph" aria-hidden="true"></i></div>
         <div class="xdial" id="txrate" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="0.5" aria-valuemax="2.5" data-tip="speed\n\nDrag up or down; a double-click goes back to 1×. ↑ ↓ when it is focused."><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="trk" cx="16" cy="16" r="13"/><circle class="arc" cx="16" cy="16" r="13"/></svg><b id="txratev">1×</b></div>
-        <button class="ib xi" id="txsnapb" type="button" aria-pressed="true" aria-label="the picture jumps to the selected word" data-tip="jump to the word\n\nThe picture shows the word you select in the transcript or the timeline.">${ICON.target}</button>
-        <button class="ib xi" id="txfollow" type="button" aria-label="follow" data-tip="follow\n\nThe transcript keeps the playing word in sight.">${ICON.follow}</button>
       </div>
     </main>
     <aside class="side" id="txcol" aria-label="Side column"></aside>
@@ -87,6 +82,7 @@
   <div class="pop" id="txinsp" hidden role="dialog" aria-label="Word"></div>
   <div class="pop" id="txspan" hidden role="dialog" aria-label="Stretch" data-dock="narrow"></div>
   <div class="pop" id="txdeck" hidden role="dialog" aria-label="Slide" data-dock="narrow"></div>
+  <div class="xprev" id="txprev" hidden aria-hidden="true"><canvas id="txprevc"></canvas><b id="txprevt"></b></div>
   <div id="txtoast" role="status"></div>`;
   tx.innerHTML = tx.innerHTML.replace(/\\n\\n/g, "&#10;&#10;");
   document.body.append(tx);
@@ -385,7 +381,7 @@
   function seek(t) { au.currentTime = clamp(t, 0, au.duration || data.duration || 0); dirty = true; TX.userScroll = 0; nowMark(true); }
   function playFrom(i) { seek(WT(i)[0] - 0.3); au.play().catch(() => {}); }
   function jumpTo(i) {
-    if (!prefs.jump || !au.paused || !exists(i) || thumbOn) return; const [s0, e0] = WT(i), t = s0 + Math.min(0.12, Math.max(0, e0 - s0) / 2);
+    if (!au.paused || !exists(i) || thumbOn) return; const [s0, e0] = WT(i), t = s0 + Math.min(0.12, Math.max(0, e0 - s0) / 2);
     if (Math.abs((au.currentTime || 0) - t) < 0.005) return; au.currentTime = clamp(t, 0, au.duration || data.duration || 0); dirty = true; nowMark(false);
   }
   function jump(d) { seek((au.currentTime || 0) + d); drawScrub(); pbWake(); }
@@ -565,14 +561,19 @@
     r.innerHTML = (`<span class="opts" role="group" aria-label="Layout">`
       + tb(`data-flow="lines" aria-pressed="${fl === "lines"}"`, "lines", "lines\n\nOne caption phrase per line, as it shows on screen. Click between two words: enter starts a new line, backspace joins.")
       + tb(`data-flow="para" aria-pressed="${fl === "para"}"`, "paragraph", "paragraph\n\nThe words as running prose; a thin mark shows where a phrase ends.") + `</span>`
+      + tb(`class="xtg" data-tv="follow" aria-pressed="${!!prefs.follow}"`, "follow", "follow\n\nThe transcript keeps the playing word in sight. Scrolling away holds it until the arrow brings the word back.")
       + tb(`class="xtg" data-tv="punct" aria-pressed="${!!prefs.punct}"`, "punctuation", "punctuation\n\nSuggests marks from the voice itself: the length of each pause against your own, the voice falling or lifting, a word drawn out or said again. Faint until a tap adds one.")
       + (prefs.punct ? tb(`class="lnk" data-tv="all"${n ? "" : " disabled"}`, n ? `add all ${n}` : "none left", "add all\n\nEvery faint mark goes in, as one step.") : "")
       + tb(`class="xtg" data-tv="squeeze" aria-pressed="${!!+P.squeeze}"`, "smooth pauses", "smooth pauses\n\nEvery pause over a second is shortened in proportion: 3 s plays as 1.1 s, 6 s as 1.2 s, 20 s as 1.7 s. Off: as recorded.")).replace(/\\n\\n/g, "&#10;&#10;");
+    followUI();
   }
+  /* the transcript starts under the row, however many lines the row takes (two on a phone) */
+  if (window.ResizeObserver) new ResizeObserver(() => { const hh = $("#txtv").offsetHeight; $("#txlog").style.top = hh ? hh + "px" : ""; }).observe($("#txtv"));
   $("#txtv").addEventListener("click", (e) => {
     const f = e.target.closest("button[data-flow]"); if (f) { prefs.flow = f.dataset.flow; savePrefs(); const top = topWord(); renderAll(); if (top >= 0) scrollToWord(top); return; }
     const t = e.target.closest("[data-tv]"); if (!t || t.disabled) return;
-    if (t.dataset.tv === "punct") { prefs.punct = !prefs.punct; savePrefs(); renderAll(); }
+    if (t.dataset.tv === "follow") { prefs.follow = !prefs.follow; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); }
+    else if (t.dataset.tv === "punct") { prefs.punct = !prefs.punct; savePrefs(); renderAll(); }
     else if (t.dataset.tv === "all") acceptAll();
     else if (t.dataset.tv === "squeeze") squeezeSet(!+P.squeeze);
   });
@@ -1044,43 +1045,77 @@
   })();
   $("#txplay").onclick = () => (au.paused ? au.play().catch(() => {}) : au.pause());
   $("#txback5").onclick = () => jump(-5); $("#txfwd5").onclick = () => jump(5);
-  $("#txsnapb").onclick = () => { prefs.jump = !prefs.jump; savePrefs(); snapUI(); const i = TX.pin >= 0 ? TX.pin : TX.held[0]; if (prefs.jump && i != null) jumpTo(i); };
-  function snapUI() { $("#txsnapb").setAttribute("aria-pressed", String(!!prefs.jump)); }
   /* over the picture the play bar shows while the pointer is there, and for a moment after a jump from the keys */
   let pbT = 0; function pbWake() { const pb = $("#txpb"); pb.classList.add("wake"); clearTimeout(pbT); pbT = setTimeout(() => pb.classList.remove("wake"), 1800); }
-  $("#txfollow").onclick = () => { prefs.follow = !prefs.follow; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); };
-  function followUI() { const off = !prefs.follow || (TX.userScroll && performance.now() - TX.userScroll < 4000 && !au.paused); $("#txfollow").setAttribute("aria-pressed", String(prefs.follow && !off)); }
+  /* follow is a setting of the transcript (its row); scrolling away holds it for a moment, and the arrow brings it back */
+  function followUI() { const b = $('#txtv [data-tv="follow"]'); if (!b) return; const away = !!(TX.userScroll && performance.now() - TX.userScroll < 4000 && !au.paused); b.setAttribute("aria-pressed", String(!!prefs.follow)); b.classList.toggle("held", !!prefs.follow && away); }
   let LOUD = null;
   function loudness() {
     if (LOUD) return LOUD; const e = data.env || {}; LOUD = { hz: e.hz || 50, v: new Uint8Array(0) };
     try { const bin = atob(e.loud || ""); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); LOUD.v = u; } catch (x) {}
     return LOUD;
   }
+  /* the scrub: one thin line. The played part and the knob move every frame (a CSS variable); the cuts are gaps in the line,
+     a mask made again only when the cuts or the width change */
+  let SCK = "", SCS = -1;
   function drawScrub() {
-    const c = $("#txscv"), r = c.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); if (!r.width) return;
-    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
-    const g = c.getContext("2d"), L = loudness(), dur = data.duration || au.duration || 1, cols = Math.floor(r.width / 3), t = au.currentTime || 0;
-    for (let k = 0; k < cols; k++) {
-      const a = Math.floor(((k / cols) * dur) * L.hz), b = Math.max(a + 1, Math.floor((((k + 1) / cols) * dur) * L.hz)); let m = 0;
-      for (let q = a; q < b && q < L.v.length; q++) m = Math.max(m, L.v[q]);
-      const hh = Math.max(1, Math.round((m / 255) * 7)) * 2 * dpr * 2, x = k * 3 * dpr;
-      g.fillStyle = (k / cols) * dur <= t ? INK.ink : INK.ink3; g.globalAlpha = (k / cols) * dur <= t ? 0.9 : 0.45;
-      g.fillRect(Math.round(x), Math.round((c.height - hh) / 2), Math.max(1, Math.round(2 * dpr)), Math.round(hh));
-    }
-    g.globalAlpha = 0.5; g.fillStyle = INK.paper;
-    const AC = CUTS(); AC.forEach((cu) => { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; g.fillRect(x0, 0, Math.max(1, x1 - x0), c.height); });
-    g.globalAlpha = 1; g.fillStyle = INK.neutral;
-    AC.forEach((cu) => { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; g.fillRect(x0, c.height / 2 - dpr / 2, Math.max(1, x1 - x0), dpr); });
-    $("#txph").style.left = (t / dur) * r.width + "px";
-    $("#txpbt").textContent = `${fmt(t)} / ${fmt(dur)}`;
+    const s = $("#txscrub"); if (!s) return; const w = s.clientWidth; if (!w) return;
+    const dur = data.duration || au.duration || 1, t = au.currentTime || 0;
+    s.style.setProperty("--p", (clamp(t / dur, 0, 1) * 100).toFixed(3) + "%");
+    const sec = Math.floor(t); if (sec !== SCS) { SCS = sec; s.setAttribute("aria-valuemax", String(Math.round(dur))); s.setAttribute("aria-valuenow", String(sec)); s.setAttribute("aria-valuetext", `${fmt(t)} of ${fmt(dur)}`); }
+    const AC = CUTS(); let sum = 0; for (const c of AC) sum += c[0] * 3 + c[1];
+    const key = `${w}|${dur}|${AC.length}|${sum.toFixed(3)}`; if (key === SCK) return; SCK = key;
+    if (!AC.length) { s.style.removeProperty("--cutmask"); s.classList.remove("cuts"); return; }
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = 1; const g = c.getContext("2d");
+    g.fillStyle = "#000"; g.fillRect(0, 0, c.width, 1);
+    for (const cu of AC) { const x0 = (cu[0] / dur) * c.width, x1 = (cu[1] / dur) * c.width; if (x1 - x0 < 0.5) continue; const m = (x0 + x1) / 2, hw = Math.max(1, (x1 - x0) / 2); g.clearRect(Math.floor(m - hw), 0, Math.max(2, Math.ceil(2 * hw)), 1); }
+    s.style.setProperty("--cutmask", `url(${c.toDataURL()})`); s.classList.add("cuts");
   }
+  /* the picture at the moment under the pointer, over the scrub (while hovering with a mouse, and while dragging) */
+  const PV = { t: 0, raf: 0, on: false };
+  function prevShow(x) {
+    const s = $("#txscrub"), pv = $("#txprev"), r = s.getBoundingClientRect(), sc = scene; if (!r.width || !sc || thumbOn) return;
+    const dur = data.duration || au.duration || 0, f = clamp((x - r.left) / r.width, 0, 1); PV.t = f * dur;
+    s.style.setProperty("--h", (f * 100).toFixed(3) + "%");
+    const narrow = innerWidth < 640, maxW = narrow ? 144 : 216, maxH = narrow ? 128 : 168;
+    let pw = maxW, ph = (pw * sc.H) / sc.W; if (ph > maxH) { ph = maxH; pw = (ph * sc.W) / sc.H; }
+    pw = Math.round(pw); ph = Math.round(ph);
+    const c = $("#txprevc"); c.style.width = pw + "px"; c.style.height = ph + "px";
+    const cut = VC.cutAt ? VC.cutAt(CUTS(), PV.t) : null;
+    $("#txprevt").textContent = fmt(PV.t) + (cut ? " · cut" : ""); pv.classList.toggle("cut", !!cut);
+    const left = clamp(x - pw / 2 - 4, 8, innerWidth - pw - 16), top = Math.max(8, r.top - ph - 34);
+    pv.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    if (!PV.on) { PV.on = true; pv.hidden = false; requestAnimationFrame(() => pv.classList.add("xon")); }
+    if (!PV.raf) PV.raf = requestAnimationFrame(prevDraw);
+  }
+  function prevDraw() {
+    PV.raf = 0; const sc = scene, c = $("#txprevc"); if (!PV.on || !sc) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), cw = Math.round(parseFloat(c.style.width) * dpr), ch = Math.round(parseFloat(c.style.height) * dpr);
+    if (!cw || !ch) return; if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const g = c.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch); const k = cw / sc.W; g.setTransform(k, 0, 0, k, 0, 0);
+    try { VC.draw(g, sc, PV.t); } catch (e) {}
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  function prevHide() { const pv = $("#txprev"); if (!PV.on) return; PV.on = false; pv.classList.remove("xon"); $("#txscrub").style.removeProperty("--h"); setTimeout(() => { if (!PV.on) pv.hidden = true; }, 200); }
   /* the scrub seeks only while it is pressed: a press it never hears end (a cancelled pointer, lost capture, a button let go
-     elsewhere) is over at the next move without a button, so a pointer passing over the play bar never moves the playback */
-  (() => { const s = $("#txscrub"); let down = -1; const go = (e) => { const r = s.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * (data.duration || au.duration || 0)); drawScrub(); };
-    const end = () => (down = -1);
-    s.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); try { s.setPointerCapture(e.pointerId); } catch (er) { return; } down = e.pointerId; go(e); });
-    s.addEventListener("pointermove", (e) => { if (down !== e.pointerId) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { end(); return; } go(e); });
-    ["pointerup", "pointercancel", "lostpointercapture"].forEach((k) => s.addEventListener(k, end)); })();
+     elsewhere) is over at the next move without a button, so a pointer passing over the play bar never moves the playback;
+     hovering only shows the picture at that moment */
+  (() => {
+    const s = $("#txscrub"); let down = -1;
+    const tAt = (x) => { const r = s.getBoundingClientRect(); return clamp((x - r.left) / r.width, 0, 1) * (data.duration || au.duration || 0); };
+    const over = (e) => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6; };
+    const end = (e) => { if (down < 0) return; down = -1; s.classList.remove("drag"); if (!e || e.pointerType === "touch" || !over(e)) prevHide(); };
+    s.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); try { s.setPointerCapture(e.pointerId); } catch (er) { return; } down = e.pointerId; s.classList.add("drag"); seek(tAt(e.clientX)); drawScrub(); prevShow(e.clientX); });
+    s.addEventListener("pointermove", (e) => {
+      if (down === e.pointerId) { if (e.pointerType !== "touch" && !(e.buttons & 1)) { end(e); if (over(e)) prevShow(e.clientX); return; } seek(tAt(e.clientX)); drawScrub(); prevShow(e.clientX); return; }
+      if (down < 0 && e.pointerType !== "touch") prevShow(e.clientX);
+    });
+    s.addEventListener("pointerleave", () => { if (down < 0) prevHide(); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((k) => s.addEventListener(k, (e) => { if (e.type !== "lostpointercapture" || down === e.pointerId) end(e); }));
+    s.addEventListener("keydown", (e) => { const k = e.key, dur = data.duration || au.duration || 0;
+      if (k === "ArrowLeft" || k === "ArrowDown") jump(-5); else if (k === "ArrowRight" || k === "ArrowUp") jump(5); else if (k === "Home") seek(0); else if (k === "End") seek(dur); else return;
+      e.preventDefault(); e.stopPropagation(); drawScrub(); });
+  })();
   function nowIndex(t) { let lo = 0, hi = N() - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (WT(m)[0] <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k; }
   function nowMark(force) {
     if (!TX.open || !base) return; const k = nowIndex(au.currentTime || 0);
@@ -1271,7 +1306,7 @@
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
-    makeAssets(); themeCols(); LOUD = null; panels(); rateSet(+prefs.rate || 1); snapUI(); buildCtl();
+    makeAssets(); themeCols(); LOUD = null; panels(); rateSet(+prefs.rate || 1); buildCtl();
     $("#txdate").textContent = (CAP && CAP.title) || ""; $("#txdate").title = $("#txdate").textContent;
     setView(TX.view);
     $("#txplay").textContent = au.paused ? "play" : "pause";

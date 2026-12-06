@@ -7,8 +7,8 @@
 (() => {
   const X = window.__txi; if (!X) return;
   const { h, esc, tc, clamp, plural, $, TX, prefs, savePrefs } = X;
-  const host = $("#txtl"), TOP = 80, MAXPPS = 600, WPPS = 40;
-  const TL = { pps: 0, fit: true, sel: null, cutK: null, userAt: 0, drag: null, found: null, stop: 0, wi: -1, hov: -1 };
+  const host = $("#txtl"), TOP = 80, MAXPPS = 600, WPPS = 40, WIN = 20;
+  const TL = { pps: 0, fit: false, lastT: -1, sel: null, cutK: null, userAt: -1e9, drag: null, found: null, stop: 0, wi: -1, hov: -1 };
   host.innerHTML = `
     <div class="tlbar">
       <span class="grp" role="group" aria-label="Zoom"><button class="tile" type="button" data-z="out" aria-label="Zoom out" data-tip="zoom out\n\n− key · ⌘ or ctrl with the wheel · pinch">−</button><span class="zlab" id="tlz">all</span><button class="tile" type="button" data-z="in" aria-label="Zoom in" data-tip="zoom in\n\n+ key · ⌘ or ctrl with the wheel · pinch">+</button><button class="tile" type="button" data-z="fit" data-tip="whole\n\nThe whole recording fits the timeline again.">whole</button></span>
@@ -73,8 +73,10 @@
   function draw() {
     if (!TX.open || TX.view !== "video" || typeof data === "undefined" || !data) return;
     const dur = X.DUR(), w = vw(); if (!dur || !w) return;
-    const fitP = w / dur; if (TL.fit || !TL.pps) TL.pps = fitP; TL.pps = clamp(TL.pps, fitP, MAXPPS); TL.fit = TL.pps <= fitP * 1.0005;
+    /* it opens on a 20 s window (the whole recording when that is shorter), around the playhead */
+    const fitP = w / dur, first = !TL.pps; if (TL.fit) TL.pps = fitP; else if (first) TL.pps = w / WIN; TL.pps = clamp(TL.pps, fitP, MAXPPS); TL.fit = TL.pps <= fitP * 1.0005;
     const pps = TL.pps; tlin.style.width = Math.ceil(dur * pps) + "px";
+    if (first && !TL.fit) tlv.scrollLeft = Math.max(0, (au.currentTime || 0) * pps - w * 0.3);
     $("#tlz").textContent = TL.fit ? "all" : fmtS(w / pps); host.querySelector('[data-z="fit"]').hidden = TL.fit; host.querySelector('[data-z="out"]').disabled = TL.fit;
     const AC = X.CUTS(), cl = VC.cutLength(AC), nOwn = (P.cuts || []).length, sq = +P.squeeze ? AC.length - nOwn : 0;
     $("#tllen").innerHTML = cl > 0.05 ? `recording <b>${fmt(dur)}</b> → video <b>${fmt(dur - cl)}</b> · ${[nOwn ? plural(nOwn, "cut") : "", sq > 0 ? plural(sq, "pause") + " smoothed" : ""].filter(Boolean).join(" · ")}` : `<b>${fmt(dur)}</b> · nothing cut`;
@@ -192,10 +194,21 @@
 
   function tick(force) {
     if (typeof data === "undefined" || !data || !TL.pps) return;
-    const t = au.currentTime || 0, xx = t * TL.pps; ph.style.left = xx + "px";
+    const t = au.currentTime || 0, xx = t * TL.pps, now = performance.now(); ph.style.left = xx + "px";
     if (TL.stop && t >= TL.stop) { au.pause(); TL.stop = 0; }
-    if (!au.paused && !TL.drag && performance.now() - TL.userAt > 2500) { const sl = tlv.scrollLeft, w = vw(); if (xx > sl + w * 0.92 || xx < sl - 2) tlv.scrollLeft = xx - w * 0.15; }
-    if (!au.paused && performance.now() - (TL.painted || 0) > (TL.fit ? 250 : 60)) { TL.painted = performance.now(); paint(); }
+    const moved = Math.abs(t - TL.lastT) > 1e-3; TL.lastT = t;
+    if (!TL.fit && !TL.drag && (au.paused ? moved && now - TL.userAt > 300 : now - TL.userAt > 2500)) follow(xx);
+    if (!au.paused && now - (TL.painted || 0) > (TL.fit ? 250 : 60)) { TL.painted = now; paint(); }
+  }
+  /* the window moves along with the playhead, holding it a third of the way in; not while something in it is dragged, nor
+     for 2.5 s after a scroll, a zoom or a press in it. Paused, a jump elsewhere (a word picked in the transcript, the scrub)
+     brings the playhead into sight */
+  function follow(xx) {
+    const w = vw(), sl = tlv.scrollLeft; if (!w) return;
+    if (au.paused && xx >= sl + 8 && xx <= sl + w - 8) return;
+    const to = clamp(xx - w * 0.3, 0, Math.max(0, tlin.offsetWidth - w)), d = to - sl; if (Math.abs(d) < 0.5) return;
+    tlv.scrollLeft = au.paused || Math.abs(d) > w * 0.6 || Math.abs(d) < 2 ? to : sl + d * 0.2;
+    paint(); words(false); TL.painted = performance.now();
   }
 
   // ---------- zoom: anchored where the pointer is, else at the playhead when it is in sight, else the middle
@@ -221,6 +234,7 @@
       else if (TL.drag && (TL.drag.armed || TL.drag.kind === "edge")) e.preventDefault();
     }, { passive: false });
     tlv.addEventListener("touchend", (e) => { if (e.touches.length < 2) P2 = null; }, { passive: true }); }
+  tlv.addEventListener("pointerdown", () => (TL.userAt = performance.now()), { passive: true });  // its scrollbar too
   tlv.addEventListener("scroll", () => { requestAnimationFrame(() => { paint(); words(false); }); }, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(() => { if (TX.view === "video") draw(); }).observe(tlv);
 
@@ -380,6 +394,6 @@
   X.hooks.push(() => { if (TX.view === "video") draw(); if (TL.found) { TL.found = found(); paint(); } });
   { let last = ""; setInterval(() => { if (!TX.open || TX.view !== "video") return; const d = X.deck ? X.deck.list() : [];
       const k = JSON.stringify([d.map((s) => [s.id, s.startMs, s.endMs, s.layout, s.title]), P.stage, P.preset, (data && data.duration) || 0]); if (k !== last) { last = k; draw(); } }, 700); }
-  X.timeline = { draw, paint, tick: () => tick(false), zoomBy, zoomTo, clear, hover, pick, stopAt: (t) => (TL.stop = t), get pps() { return TL.pps; }, get lit() { return TL.wi; } };
+  X.timeline = { draw, paint, tick: () => tick(false), zoomBy, zoomTo, clear, hover, pick, stopAt: (t) => (TL.stop = t), get pps() { return TL.pps; }, get lit() { return TL.wi; }, get state() { return TL; } };
   X.wave = wave; X.decode = decode;
 })();
