@@ -135,19 +135,22 @@
 
   // ---------- blocks: the transcript broken where the speaker pauses or a sentence ends on a breath
   let BLK = [], BLKOF = new Int32Array(0);
-  /* lines: one caption phrase per line, exactly as the captions break them (the scene the studio drew); paragraph: running prose,
-     a new paragraph after a long pause. Before the first scene, passages broken at pauses. */
+  /* lines: one caption phrase per line, exactly as the captions break them (the scene the studio drew); paragraph: running prose.
+     A paragraph starts only where a caption starts (never inside one, so words joined into one caption stay in one paragraph,
+     and never where a join was set by hand), after a long pause, once the paragraph holds a sentence or two: a short fragment
+     after a pause runs on in the same paragraph. Before the first scene, passages broken at pauses. */
   function makeBlocks() {
     BLK = []; BLKOF = new Int32Array(N()).fill(-1); let cur = null, prevE = null, prevT = "";
-    const para = prefs.flow === "para", st = phraseStarts();
+    const para = prefs.flow === "para", st = phraseStarts(), BR = P.breaks || {};
     for (let i = 0; i < N(); i++) {
       if (!exists(i)) continue;
       const w = base.words[i], t = WT(i), gap = prevE == null ? 0 : t[0] - prevE, endP = /[.?!…]["”’)]*$/.test(prevT);
       const n = cur ? cur.ids.length : 0;
-      const brk = !cur || (para ? gap >= 3 || (gap >= 1.5 && n >= 40) || (n >= 150 && gap >= 0.5) || n >= 260
+      const may = BR[i] !== 0 && BR[i] !== -1 && (!st || st.has(i));
+      const brk = !cur || (para ? may && (n >= 260 || (gap >= 6 && n >= 6) || (gap >= 3 && (n >= 30 || (endP && n >= 12))) || (gap >= 1.5 && endP && n >= 45) || (gap >= 0.5 && n >= 150))
         : st ? st.has(i) && n > 0 : gap > 1.2 || (endP && gap > 0.35) || (n >= 70 && endP) || n >= 120);
       if (brk) { cur = { k: BLK.length, s: t[0], ids: [], before: prevE == null ? 0 : gap }; BLK.push(cur); }
-      cur.ids.push(i); BLKOF[i] = cur.k; prevE = t[1]; prevT = w.w.trim();
+      cur.ids.push(i); BLKOF[i] = cur.k; prevE = t[1]; prevT = (i in fixes ? fixes[i] : w.w).trim() + ((P.punctAdd || {})[i] || "");
     }
     BLK.forEach((B) => (B.e = WT(B.ids[B.ids.length - 1])[1]));
   }
@@ -615,6 +618,21 @@
     else if (st === "space") joinSet(j, -1, `joined · “${wp}${wj}”`);
     else toast("already joined");
   }
+  /* the held words as one caption: every new line inside them becomes a space (P.breaks 0), as one step. When they already share
+     one, a tap gives the joins set by hand inside them back to the pauses. after: once the captions are drawn again */
+  function joinNeed(ids) { const ws = ids.filter(capWord), b = P.breaks || {}; return ws.slice(1).filter((j) => jState(j) === "line" && b[j] !== 0); }
+  function joinRange(ids, after) {
+    const ws = ids.filter(capWord); if (ws.length < 2) { toast("one word: nothing to join"); return; }
+    const inner = ws.slice(1), b = Object.assign({}, P.breaks || {}), need = joinNeed(ids);
+    let label;
+    if (need.length) { need.forEach((j) => (b[j] = 0)); label = `one caption · “${info(ws[0]).text} … ${info(ws[ws.length - 1]).text}”`; }
+    else { const set = inner.filter((j) => b[j] === 0); if (!set.length) { toast("already one caption"); return; } set.forEach((j) => delete b[j]); label = `joins taken off · ${plural(set.length, "join")}`; }
+    if (EDIT && !TX.selWant) TX.selWant = selModel();
+    look({ breaks: b }, label); renderAll(); changed();
+    whenBuilt(() => { renderAll(); changed(); const s2 = phraseStarts();
+      if (need.length && s2 && inner.some((j) => s2.has(j))) toast(`too long for one caption · ${P.maxLines || 3} lines on screen (format)`);
+      if (after) after(); });
+  }
   function lineAt(j) {
     if (j >= 0 && !capWord(j)) j = nextCap(j); if (j < 0 || prevCap(j) < 0) return;
     if (jState(j) === "line") { toast("a new line already starts here"); return; }
@@ -820,7 +838,7 @@
     const r = $("#txtv"); if (!r) return; const n = SUG ? Object.keys(SUG).length : 0, fl = prefs.flow === "para" ? "para" : "lines";
     const tb = (attrs, label, tip) => `<button type="button" ${attrs} data-tip="${esc(tip)}">${label}</button>`;
     r.innerHTML = (`<span class="opts" role="group" aria-label="Layout">`
-      + tb(`data-flow="para" aria-pressed="${fl === "para"}"`, "paragraph", "paragraph\n\nThe words as running prose, a new paragraph at a long pause. The words sharing a screen in the captions light together under the pointer.")
+      + tb(`data-flow="para" aria-pressed="${fl === "para"}"`, "paragraph", "paragraph\n\nThe words as running prose, a new paragraph at a long pause between captions. The words sharing a screen in the captions light together under the pointer.")
       + tb(`data-flow="lines" aria-pressed="${fl === "lines"}"`, "lines", "lines\n\nOne caption per line, as it shows on screen. Enter starts a new one at the cursor; backspace at the start of a line joins it to the one before.") + `</span>`
       + tb(`class="xtg" data-tv="markup" aria-pressed="${MK()}"`, "markup", "markup\n\nWhat lies behind the words: corrections and their history, struck and cut words, themes, glossary terms, stretches, pauses, times, and every caption's extent. Off: the words of the video, as plain text.")
       + tb(`class="xtg" data-tv="follow" aria-pressed="${!!prefs.follow}"`, "follow", "follow\n\nThe transcript keeps the playing word in sight. Scrolling away holds it until the arrow brings the word back.")
@@ -1125,6 +1143,7 @@
     cut: RI(`<circle cx="4.2" cy="12" r="2.1"/><circle cx="11.8" cy="12" r="2.1"/><path d="M5.6 10.4 12 2.2M10.4 10.4 4 2.2"/>`),
     keep: RI(`<path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M2.8 2.2v2.6h2.6"/>`),
     timing: RI(`<circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.6v2.9l2 1.3M6.5 1.5h3"/>`),
+    join: RI(`<path d="M5.2 2.8H2.8v10.4h2.4M10.8 2.8h2.4v10.4h-2.4"/><path d="M5.8 8h4.4"/>`),
     more: RI(`<circle cx="3.4" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.6" cy="8" r="1.15" fill="currentColor" stroke="none"/>`),
   };
   function slimRow(ids, redraw) {
@@ -1139,6 +1158,8 @@
     if (!EDIT && one) b("correct", "correct", "correct\n\nType the word as it should read.", SIC.edit, () => editOpen(ids[0], null, "end"));
     const { pal, font } = lookPal(sp1 ? sp1.look : P);
     b("look", "look", sp1 ? `look · ${sp1.name}\n\nThese words play in another look. A tap shows the looks.` : "look\n\nThese words in another look, then back to the default.", `<span class="ic-aa" style="background:${pal.bg};color:${pal.ink};font-family:'${font}'" aria-hidden="true">Aa</span>`, () => redraw("look"), !!sp1);
+    if (!one) { const jn = !joinNeed(ids).length;
+      b("join", "join", jn ? "join · on\n\nThese words run as one caption, turning over only where the screen is full. A tap gives the breaks back to the pauses." : "join\n\nThese words as one caption on screen, and one paragraph in the text.", SIC.join, () => joinRange(ids, () => { if (!$("#txsel").hidden && TX.held.join() === ids.join()) redraw(TX.selMode); }), jn); }
     sep();
     b(anyOn ? "strike" : "unstrike", anyOn ? "strike" : "back", anyOn ? "strike\n\nOut of the captions; the sound stays in the video. Delete does the same." : "back\n\nStruck: a tap puts the words back in the captions.", SIC.strike, () => { strike(ids); closeSel(true); }, !anyOn);
     const hv = every((i) => E[i] === "emph");

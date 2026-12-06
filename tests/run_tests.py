@@ -1319,6 +1319,25 @@ async def t_lines(p, base):
             C(pr[0] == "para" and pr[1] < ln[1] and pr[2] > 3 and pr[3] > 20, f"paragraph: running prose, each caption's words grouped ({name})", pr)
             await pg.evaluate("document.getElementById('txlog').scrollTop = 0"); await pg.wait_for_timeout(150)
             await pg.screenshot(path=f"{H.OUT}/ln_paragraph_{name}.png")
+            # join: words across a paragraph break, joined from the selection's row, share one caption and one paragraph; again, the join goes
+            pb = await pg.evaluate(f"{T}.blocks().map(B => B.ids[0])")
+            C(len(pb) > 1, f"paragraph: a long recording breaks into paragraphs ({name})", pb)
+            if len(pb) > 1:
+                j = pb[1]
+                ids = await pg.evaluate(f"[...document.querySelectorAll('#txc .xw')].map(e => +e.dataset.i).filter(i => i >= {j} - 3 && i <= {j} + 2)")
+                await pg.evaluate(f"{T}.openSel({ids})"); await pg.wait_for_timeout(350)
+                j0 = await pg.evaluate("(() => { const b = document.querySelector('#txsel [data-k=join]'); return b && [b.getAttribute('aria-pressed'), b.dataset.tip]; })()")
+                C(j0 and j0[0] is None and j0[1].startswith("join"), f"join: the selection's row offers join for words across two captions ({name})", j0)
+                await pg.click("#txsel [data-k=join]"); await pg.wait_for_timeout(900)
+                jn = await pg.evaluate(f"[({S}.P.breaks || {{}})[{j}], {T}.phraseStarts().has({j}), {T}.blocks().some(B => B.ids.includes({j}) && B.ids.includes({ids[0]})), {T}.state.past.slice(-1)[0].label, document.getElementById('txtoast').textContent]")
+                C(jn[0] == 0 and (not jn[1] or jn[4].startswith("too long for one caption")) and jn[2] and jn[3].startswith("one caption"),
+                  f"join: the words share one caption (or a full caption says so), and one paragraph in the text ({name})", jn)
+                C(await pg.evaluate("(() => { const b = document.querySelector('#txsel:not([hidden]) [data-k=join]'); return !!b && b.getAttribute('aria-pressed') === 'true'; })()"), f"join: the button shows as on once they share one ({name})")
+                await pg.screenshot(path=f"{H.OUT}/ln_join_{name}.png")
+                await pg.click("#txsel [data-k=join]"); await pg.wait_for_timeout(900)
+                C(await pg.evaluate(f"({S}.P.breaks || {{}})[{j}] === undefined && {T}.phraseStarts().has({j})"), f"join: a tap again gives the break back to the pause ({name})")
+                await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
+                if await pg.evaluate("!document.getElementById('txsel').hidden"): await pg.evaluate("(window.__tx.closeSel || window.__txi.closeSel)()")
             await pg.click("#txtv [data-flow=lines]"); await pg.wait_for_timeout(400)
             # smooth pauses: the 6 s pause plays as about 1.2 s
             await pg.click("#txtv [data-tv=squeeze]"); await pg.wait_for_timeout(800)
