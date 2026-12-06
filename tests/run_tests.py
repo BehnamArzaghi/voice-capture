@@ -1387,7 +1387,104 @@ async def t_lines(p, base):
     C(not errs, "sign-in: no page errors", errs); await b.close()
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines}
+async def t_panels(p, base):
+    """The top line, the side panels' edges (width, fold, rail) and the looks panel (LOG 2.0), on a computer and a phone."""
+    T = "window.__tx"
+    for name, w, hh, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, hh, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+        await pg.wait_for_timeout(900)
+        # the top line: back, the mark, the name, a status dot (its words in the tip), undo, the views, render; no panel buttons, no title=
+        top = await pg.evaluate("""() => { const t = document.querySelector('#tx .xtop'), k = document.getElementById('txkept');
+          return { h: t.getBoundingClientRect().height, lib: !!t.querySelector('#txlib svg'), panels: !!t.querySelector('#txtagsb, #txtoolsb'),
+            dot: k.getBoundingClientRect().width, kt: k.dataset.tip || '', kc: k.className, text: k.textContent,
+            titles: [...document.querySelectorAll('#tx [title]')].map((e) => e.id || e.className).slice(0, 5),
+            name: document.getElementById('txdate').dataset.tip }; }""")
+        C(top["lib"] and not top["panels"] and (top["h"] <= 52 if not mob else top["h"] <= 110), f"top line: back, the recording, undo, views and render; the panels' buttons sit at their edges ({name})", top)
+        C(top["dot"] <= 8 and not top["text"] and top["kt"] and ("ok" in top["kc"] or "busy" in top["kc"]), f"top line: saving shows as a dot, its words in the tip ({name})", top)
+        C(not top["titles"] and top["name"], f"top line: one tip component, no title attributes ({name})", top)
+        if not mob:
+            # the right edge drags the picture panel's width, kept on the device; a double-click gives the usual width back
+            g = await pg.evaluate("(() => { const r = document.getElementById('txgr').getBoundingClientRect(); return [r.left, r.top + 400, document.getElementById('txtools').getBoundingClientRect().width]; })()")
+            await pg.mouse.move(g[0], g[1]); await pg.mouse.down(); await pg.mouse.move(g[0] - 50, g[1], steps=5); await pg.mouse.move(g[0] - 100, g[1], steps=5); await pg.mouse.up(); await pg.wait_for_timeout(300)
+            wd = await pg.evaluate(f"[document.getElementById('txtools').getBoundingClientRect().width, ({T}.prefs.w || {{}}).tools, JSON.parse(localStorage.getItem('vc-tx') || '{{}}').w]")
+            C(abs(wd[0] - (g[2] + 100)) < 3 and wd[1] == round(wd[0]), f"panels: dragging the edge widens the panel, and the width is kept ({name})", [g, wd])
+            await pg.mouse.dblclick(g[0] - 100, g[1]); await pg.wait_for_timeout(300)
+            C(abs(await pg.evaluate("document.getElementById('txtools').getBoundingClientRect().width") - 280) < 2, f"panels: a double-click on the edge gives the usual width back ({name})")
+            # the tab on the left edge folds the looks to a rail with its name; a tap on the rail opens them again
+            mid0 = await pg.evaluate("document.querySelector('.xstage').getBoundingClientRect().width")
+            await pg.click("#txtagsb"); await pg.wait_for_timeout(400)
+            f = await pg.evaluate("""() => { const g = document.getElementById('txgl'), t = document.getElementById('txtagsb');
+              return [document.getElementById('tx').dataset.tags, g.classList.contains('shut'), Math.round(g.getBoundingClientRect().width), getComputedStyle(t.querySelector('span')).display, t.getAttribute('aria-expanded'), document.querySelector('.xstage').getBoundingClientRect().width]; }""")
+            C(f[0] == "closed" and f[1] and 28 <= f[2] <= 36 and f[3] != "none" and f[4] == "false" and f[5] > mid0 + 200, f"panels: the tab folds the looks into a named rail; the middle takes the room ({name})", f)
+            await pg.screenshot(path=f"{H.OUT}/pn_folded_{name}.png")
+            await pg.mouse.click(f[2] / 2, 500); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("document.getElementById('tx').dataset.tags === 'open' && !document.getElementById('txgl').classList.contains('shut')"), f"panels: a tap anywhere on the rail opens the looks ({name})")
+            # the looks panel: compact faces, chips in their own colours, the i behind each section
+            await pg.evaluate("['type', 'format', 'motion'].forEach((s) => document.querySelector(`#txctl [data-sec=${s}]`).open = true)")
+            fz = await pg.evaluate("""() => { const f = document.querySelector('#txctl .fonts'), c = document.querySelector('#txlooks .lk[data-look=Poster]');
+              return { h: f.getBoundingClientRect().height, n: f.children.length, aa: [...f.children].every((b) => b.textContent === 'Aa' && b.style.fontFamily),
+                bg: getComputedStyle(c).backgroundColor, tiles: document.querySelectorAll('#txctl .xtl svg').length, i: document.querySelectorAll('#txctl summary .xsi').length,
+                en: getComputedStyle(document.querySelector('#txctl .en-blur span')).filter }; }""")
+            C(fz["aa"] and fz["h"] < 200 and fz["n"] > 8, f"looks: every face as Aa in itself, in a compact grid ({name})", fz)
+            C(fz["bg"] not in ("rgba(0, 0, 0, 0)", "") and fz["tiles"] >= 8 and fz["i"] >= 6 and "blur" in fz["en"], f"looks: chips in their own colours, layouts as pictures, entrances in their motion, an i per section ({name})", fz)
+            # a choice under a resting pointer shows on the picture, saves nothing and leaves no step; leaving puts the look back; a click keeps it
+            f0, n0 = await pg.evaluate(f"[window.__studio.P.font, {T}.state.past.length]")
+            other = await pg.evaluate(f"[...document.querySelectorAll('#txctl .fo')].map((b) => b.dataset.v).find((v) => v !== '{f0}')")
+            await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400); H.SAVES.clear()
+            await pg.hover(f"#txctl .fo[data-v='{other}']"); await pg.wait_for_timeout(1700)
+            pv = await pg.evaluate(f"[window.__studio.P.font, window.__vcPreview, {T}.state.past.length, document.querySelector('#txctl .fnm').textContent]")
+            C(pv[0] == other and pv[1] and pv[2] == n0 and other in pv[3] and not H.SAVES, f"looks: a face under the pointer shows on the picture, with its name; nothing saved, no step ({name})", [pv, len(H.SAVES)])
+            await pg.mouse.move(700, 600); await pg.wait_for_timeout(700)
+            C(await pg.evaluate("window.__studio.P.font") == f0 and not H.SAVES, f"looks: leaving puts the face back ({name})", len(H.SAVES))
+            await pg.click(f"#txctl .fo[data-v='{other}']"); await pg.wait_for_timeout(1800)
+            k = await pg.evaluate(f"[window.__studio.P.font, {T}.state.past.length, {T}.state.past.slice(-1)[0].label, document.querySelector(`#txctl .fo[data-v='{other}']`).getAttribute('aria-pressed')]")
+            C(k[0] == other and k[1] == n0 + 1 and k[2].startswith("type") and k[3] == "true" and any(other in x for x in H.SAVES), f"looks: a click keeps the face, one step, saved ({name})", [k, len(H.SAVES)])
+            await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            # video view: the transcript beside the picture folds into a rail, and the picture grows
+            await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(800)
+            cw0 = await pg.evaluate("document.getElementById('cv').getBoundingClientRect().width")
+            C(await pg.evaluate("getComputedStyle(document.getElementById('txgr')).display === 'none' && getComputedStyle(document.getElementById('txgc')).display !== 'none'"), f"panels: in the video view the transcript column has the edge, the picture panel has none ({name})")
+            await pg.click("#txcolb"); await pg.wait_for_timeout(800)
+            cv = await pg.evaluate("[document.getElementById('tx').dataset.colp, getComputedStyle(document.getElementById('txcol')).display, document.getElementById('cv').getBoundingClientRect().width, document.querySelector('#txcolb span').textContent]")
+            C(cv[0] == "closed" and cv[1] == "none" and cv[2] > cw0 + 40 and cv[3] == "transcript", f"panels: the transcript folds to a tab, and the picture takes the room ({name})", [cw0, cv])
+            await pg.screenshot(path=f"{H.OUT}/pn_video_folded_{name}.png")
+            await pg.click("#txcolb"); await pg.wait_for_timeout(500)
+            C(await pg.evaluate("getComputedStyle(document.getElementById('txcol')).display !== 'none'"), f"panels: the tab brings the transcript back ({name})")
+            # the thumbnail's controls in the same idiom: look chips, colours as inks, Aa faces, pictured layouts, meters (one drag, one step)
+            await pg.click("#txthumbb"); await pg.wait_for_timeout(900)
+            th = await pg.evaluate("""() => ({ lk: document.querySelectorAll('#tPresets .lk').length, first: (document.querySelector('#tPresets .lk') || {}).dataset.tl,
+              pal: document.querySelectorAll('#tPalettes .pal').length, aa: [...document.querySelectorAll('#tFonts .fo')].every((b) => b.textContent === 'Aa'),
+              tiles: document.querySelectorAll('#p-thumb .xtl svg').length, meters: document.querySelectorAll('#p-thumb .ds-meter').length,
+              ranges: [...document.querySelectorAll('#p-thumb input[type=range]')].filter((x) => x.offsetParent).length, pressed: document.querySelector('#tPresets [data-tl=video]').getAttribute('aria-pressed') })""")
+            C(th["lk"] >= 9 and th["first"] == "video" and th["pal"] >= 8 and th["aa"] and th["tiles"] == 8 and th["meters"] >= 10 and not th["ranges"] and th["pressed"] == "true",
+              f"thumbnail: its controls are chips, inks, Aa, pictures and meters, like the looks panel ({name})", th)
+            await pg.click("#tPresets [data-tl='p:Poster']"); await pg.wait_for_timeout(500)
+            C(await pg.evaluate("window.__studio.tscene.P.font === 'Bricolage Grotesque' && document.querySelector(\"#tPresets [data-tl='p:Poster']\").getAttribute('aria-pressed') === 'true'"), f"thumbnail: a look chip applies to the thumbnail ({name})")
+            m = pg.locator("#p-thumb [data-tk=tSize] .cells"); await m.scroll_into_view_if_needed(); bb = await m.bounding_box(); n0 = await pg.evaluate(f"{T}.state.past.length"); s0 = await pg.evaluate("window.__studio.TH.tSize")
+            await pg.mouse.move(bb["x"] + bb["width"] * 0.2, bb["y"] + 4); await pg.mouse.down(); await pg.mouse.move(bb["x"] + bb["width"] * 0.5, bb["y"] + 4, steps=3); await pg.mouse.move(bb["x"] + bb["width"] * 0.7, bb["y"] + 4, steps=3); await pg.mouse.up(); await pg.wait_for_timeout(400)
+            ms = await pg.evaluate(f"[window.__studio.TH.tSize, {T}.state.past.length]")
+            C(ms[0] != s0 and ms[1] == n0 + 1, f"thumbnail: a meter drag sets the size as one step ({name})", [s0, n0, ms])
+            await pg.click("#txundo"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate(f"window.__studio.TH.tSize === {s0} && +document.querySelector('#p-thumb [data-tk=tSize]').getAttribute('aria-valuenow') === {s0}"), f"thumbnail: undo takes it back, and the meter follows ({name})")
+            await pg.screenshot(path=f"{H.OUT}/pn_thumb_{name}.png")
+        else:
+            # a phone: the handles sit at the screen's edges, named; a panel opens over the lower part, so the picture stays in sight
+            hd = await pg.evaluate("[...['txtagsb', 'txtoolsb']].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width), getComputedStyle(document.querySelector('#' + id + ' span')).display]; })")
+            C(hd[0][0] == 0 and hd[1][1] == w and hd[0][2] <= 26 and hd[0][3] != "none", f"panels: named handles at the screen's edges ({name})", hd)
+            await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(800)
+            await pg.tap("#txtagsb"); await pg.wait_for_timeout(600)
+            ov = await pg.evaluate("[document.getElementById('tx').dataset.tags, document.getElementById('txtags').getBoundingClientRect().top, document.getElementById('cv').getBoundingClientRect().bottom, document.getElementById('txtagsb').getAttribute('aria-expanded')]")
+            C(ov[0] == "open" and ov[1] >= ov[2] - 2 and ov[3] == "true", f"panels: the looks open under the picture, which stays in sight ({name})", ov)
+            await pg.screenshot(path=f"{H.OUT}/pn_looks_{name}.png")
+            await pg.tap("#txtagsb"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("document.getElementById('tx').dataset.tags === 'closed'"), f"panels: the handle closes them again ({name})")
+        C(not errs, f"panels: no page errors ({name})", errs)
+        await b.close()
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels}
 
 
 async def main(names):

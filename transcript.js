@@ -37,21 +37,22 @@
     frame: sv(16, 16, `<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="m2.5 11.5 3.5-3.5 2.5 2.5 2-2 3 3"/><circle cx="10.5" cy="5.8" r="1"/>`),
     back5: sv(20, 16, `<path d="M4 4.5A6 6 0 1 1 3 9"/><path d="M4 1.5v3h3"/><text x="10" y="11" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="inherit">5</text>`),
     fwd5: sv(20, 16, `<path d="M16 4.5A6 6 0 1 0 17 9"/><path d="M16 1.5v3h-3"/><text x="10" y="11" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="inherit">5</text>`),
+    back: sv(16, 16, `<path d="M9.8 3.5 5.3 8l4.5 4.5"/>`),
+    fold: sv(10, 16, `<path d="M3.5 4 7 8l-3.5 4"/>`),
   };
   // ---------- the view
   const tx = h("div", { id: "tx", role: "dialog", "aria-label": "Transcript" });
   tx.innerHTML = `
   <div class="xtop">
-    <a class="tile" id="txlib" href="./#library" aria-label="Back to the library" data-tip="library\n\nBack to every recording.">‹ library</a>
+    <a class="ib xi" id="txlib" href="./#library" aria-label="Back to the library" data-tip="library\n\nBack to every recording.">${ICON.back}</a>
     <h1 class="xmark">Via Voce</h1>
-    <span class="date" id="txdate"></span><span class="kept" id="txkept" aria-live="polite"></span>
+    <span class="xname"><span class="date" id="txdate"></span><i class="kept" id="txkept" role="status" aria-live="polite"></i></span>
     <div class="tbtns">
       <span class="xur"><button class="ib xi" id="txundo" type="button" disabled aria-label="undo" data-tip="undo · ⌘Z\n\nEvery change here is one step: words, looks, timing, cuts, slides.">${ICON.undo}</button><button class="ib xi" id="txredo" type="button" disabled aria-label="redo" data-tip="redo · ⇧⌘Z">${ICON.redo}</button></span>
       <i class="sep" aria-hidden="true"></i>
-      <button class="tile" id="txtagsb" type="button" aria-pressed="true" data-tip="looks\n\nThe default look and its stretches, on the left.">looks</button><button class="tile" id="txtoolsb" type="button" aria-pressed="true" data-tip="picture\n\nThe captions as they will look, on the right.">picture</button>
-      <i class="sep" aria-hidden="true"></i>
       <span class="xviews" id="txviews" role="group" aria-label="View"><button class="xswap" id="txswap" type="button" data-main="transcript" aria-label="transcript or video: switch" data-tip="transcript / video · 1 2\n\nThe larger one is open; a tap swaps them.">
         <span class="ic" data-v="transcript" aria-hidden="true">${ICON.audio}</span><i class="sl" aria-hidden="true">/</i><span class="ic" data-v="video" aria-hidden="true">${ICON.video}</span></button><button class="ib xi" id="txthumbb" type="button" data-v="thumbnail" aria-label="thumbnail" aria-pressed="false" data-tip="thumbnail · 3\n\nThe still image for the video.">${ICON.frame}</button></span>
+      <i class="sep" aria-hidden="true"></i>
       <button class="tile acc" id="txrender" type="button" data-tip="render video\n\nClaude renders the video in this look, with these words, timing and cuts, on its next run.">render<span class="r2"> video</span></button>
     </div>
   </div>
@@ -60,6 +61,7 @@
       <details open id="txspansd" hidden><summary>stretches</summary><div id="txspans"></div></details>
       <div id="txctl"></div>
     </aside>
+    <div class="xgrip" id="txgl" data-p="tags"><button class="xtab" id="txtagsb" type="button" aria-controls="txtags">${ICON.fold}<span>looks</span></button></div>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txtl" aria-label="Timeline"></div><div id="txtinfo"></div></div>
       <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><button class="xall" id="txall" type="button" hidden></button><div class="xed" id="txed" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
@@ -69,7 +71,9 @@
         <div class="xdial" id="txrate" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="0.5" aria-valuemax="2.5" data-tip="speed\n\nDrag up or down; a double-click goes back to 1×. ↑ ↓ when it is focused."><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="trk" cx="16" cy="16" r="13"/><circle class="arc" cx="16" cy="16" r="13"/></svg><b id="txratev">1×</b></div>
       </div>
     </main>
+    <div class="xgrip" id="txgc" data-p="col"><button class="xtab" id="txcolb" type="button" aria-controls="txcol">${ICON.fold}<span>transcript</span></button></div>
     <aside class="side" id="txcol" aria-label="Side column"></aside>
+    <div class="xgrip" id="txgr" data-p="tools"><button class="xtab" id="txtoolsb" type="button" aria-controls="txtools">${ICON.fold}<span>picture</span></button></div>
     <aside class="side" id="txtools" aria-label="Tools">
       <details open id="txpicd"><summary>picture</summary><div id="txpic" data-tip="picture\n\nThe captions as they will look. Tap: play or pause · hold: compare with Plain · tap a word: its card."></div></details>
       <details><summary>keys</summary><div class="keys">
@@ -307,7 +311,7 @@
   });
 
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
-  const snap = () => JSON.stringify({ fixes, GL, P, TH });
+  const snap = () => { pvEnd(); return JSON.stringify({ fixes, GL, P, TH }); };
   function put(s) {
     const o = JSON.parse(s), f0 = Object.assign({}, fixes); fixes = o.fixes; logFixes(f0); GL = o.GL; if (o.TH) { TH = o.TH; if (typeof syncThumb === "function") syncThumb(); }
     applyFixes(); setP(o.P, false); saveEdits();
@@ -344,9 +348,9 @@
     TX.past.push({ label, before, after }); if (TX.past.length > 300) TX.past.shift(); TX.fut = []; undoUI(); if (!TX.quiet) toast(label);
     renderAll(); changed(); whenBuilt(() => { themeCols(); renderAll(); if (typeof renderWords === "function") renderWords(); });
   }
-  function undo() { tsEnd(); const x = TX.past.pop(); if (!x) { toast("nothing to undo"); return; } put(x.before); TX.fut.push(x); undoUI(); toast("undone · " + x.label); }
-  function redo() { tsEnd(); const x = TX.fut.pop(); if (!x) return; put(x.after); TX.past.push(x); undoUI(); toast("redone · " + x.label); }
-  function undoUI() { const u = $("#txundo"), r = $("#txredo"); u.disabled = !TX.past.length; r.disabled = !TX.fut.length; u.title = TX.past.length ? "undo " + TX.past[TX.past.length - 1].label : ""; r.title = TX.fut.length ? "redo " + TX.fut[TX.fut.length - 1].label : ""; }
+  function undo() { tsEnd(); pvEnd(); const x = TX.past.pop(); if (!x) { toast("nothing to undo"); return; } put(x.before); TX.fut.push(x); undoUI(); toast("undone · " + x.label); }
+  function redo() { tsEnd(); pvEnd(); const x = TX.fut.pop(); if (!x) return; put(x.after); TX.past.push(x); undoUI(); toast("redone · " + x.label); }
+  function undoUI() { const u = $("#txundo"), r = $("#txredo"); u.disabled = !TX.past.length; r.disabled = !TX.fut.length; u.dataset.tip = TX.past.length ? `undo · ⌘Z\n\n${TX.past[TX.past.length - 1].label}` : "undo · ⌘Z\n\nNothing to undo yet."; r.dataset.tip = TX.fut.length ? `redo · ⇧⌘Z\n\n${TX.fut[TX.fut.length - 1].label}` : "redo · ⇧⌘Z"; }
   $("#txundo").onclick = undo; $("#txredo").onclick = redo;
 
   const words = (ids) => ids.filter((i) => !info(i).fl || i in fixes);
@@ -1108,7 +1112,7 @@
     copy: `<svg width="18" height="16" viewBox="0 0 18 16" shape-rendering="crispEdges" aria-hidden="true"><rect x="2" y="2" width="9" height="1.5" fill="currentColor"/><rect x="2" y="2" width="1.5" height="9" fill="currentColor"/><rect x="2" y="9.5" width="3" height="1.5" fill="currentColor"/><rect x="9.5" y="2" width="1.5" height="3" fill="currentColor"/><rect x="6" y="6" width="10" height="1.5" fill="currentColor"/><rect x="6" y="6" width="1.5" height="9" fill="currentColor"/><rect x="6" y="13.5" width="10" height="1.5" fill="currentColor"/><rect x="14.5" y="6" width="1.5" height="9" fill="currentColor"/></svg>` };
   function scopeRow(redraw) {
     const row = h("div", { class: "sc", role: "group", "aria-label": "Where the theme goes" });
-    [["here", "here"], ["all", "everywhere"], ["gloss", "+ glossary"]].forEach(([v, l]) => { const b = h("button", { type: "button", "aria-pressed": String(TX.scope === v), title: v === "here" ? "only these words, here" : v === "all" ? "every place these words are said in this recording" : "everywhere here, and in the Notion glossary on Claude's next run" }, l);
+    [["here", "here"], ["all", "everywhere"], ["gloss", "+ glossary"]].forEach(([v, l]) => { const b = h("button", { type: "button", "aria-pressed": String(TX.scope === v), "data-tip": v === "here" ? "here\n\nOnly these words, here." : v === "all" ? "everywhere\n\nEvery place these words are said in this recording." : "+ glossary\n\nEverywhere here, and in the Notion glossary on Claude's next run." }, l);
       b.addEventListener("pointerdown", (e) => e.preventDefault()); b.onclick = () => { TX.scope = v; redraw(); }; row.append(b); });
     return row;
   }
@@ -1288,8 +1292,8 @@
   }
   function lookChip(L, on, onPick) {
     const { pal, font, acc } = lookPal(L.rec);
-    const b = h("button", { type: "button", class: "lkc", "data-look": L.key, "aria-pressed": String(!!on), title: L.name },
-      h("span", { class: "pv", style: `background:${pal.bg};color:${pal.ink};font-family:'${font}'` }, "Aa", h("i", { style: `background:${acc}` })), h("span", { class: "nm" }, L.name));
+    const b = h("button", { type: "button", class: "lkc", "data-look": L.key, "aria-pressed": String(!!on), style: `--lbg:${pal.bg};--lin:${pal.ink};--c:${acc};font-family:'${font}'` },
+      h("i", { "aria-hidden": "true" }), h("span", { class: "nm" }, L.name));
     b.addEventListener("pointerdown", (e) => e.preventDefault()); b.onclick = () => onPick(L); return b;
   }
   /* the stretch's chip in the transcript: its look, in that look's own colours */
@@ -1573,91 +1577,182 @@
   // ---------- the picture: the captions as they will look, playing along (a copy of the studio's stage)
   function picDraw() {}  // the stage canvas itself sits in the picture section now; nothing to copy
   function picSoon() {}
-  // ---------- the look, in the left panel: every studio control, drawn as LOG draws its tools.
-  // Looks, colours and typefaces are cards; choices are underlined options; sliders are LOG's ranges. All of it is undoable here.
+  // ---------- the look, in the left panel: preferences only (LOG 2.0, P1). Each choice is drawn as what it does (V3): looks and
+  // typefaces in their own faces and colours, layouts and shapes as small pictures, entrances in their own motion. A choice the
+  // pointer rests on shows on the picture (D7) and goes back when it leaves; a click keeps it. Quantities are meters with one-word
+  // names (V4); a switch carries a dot, a choice among several a tint (V5). A section's note shows until something in it is used,
+  // then waits behind its i (P5). Controls with no effect in the current look are hidden (P3). All of it is undoable here.
   const CTL = { open: Object.assign({ looks: true }, prefs.ctl || {}) };
   const NOTES = typeof PRESET_NOTES !== "undefined" ? PRESET_NOTES : {};
   const fmtV = (v, st) => (st >= 1 ? String(Math.round(v)) : (+v).toFixed(2));
-  function sec(id, title, ...kids) {
-    const d = h("details", { "data-sec": id }, h("summary", {}, title), ...kids); if (CTL.open[id]) d.open = true;
+  /* a meter's one-word name and its one sentence */
+  const METER = { size: ["size", "How large the captions are."], weight: ["weight", "Thin to heavy, before the voice acts on it."], width: ["width", "How far a line may run across the picture."],
+    maxLines: ["lines", "How many lines a caption holds on screen."], lineHeight: ["leading", "The space between lines."], position: ["height", "Where a phrase sits, from the top of the picture to the bottom."],
+    weightAmt: ["heft", "Louder sounds land heavier."], sizeAmt: ["swell", "Louder sounds grow."], lift: ["lift", "Higher notes lift the letters."], tilt: ["lean", "Rising tones tilt words up."],
+    stretch: ["open", "Drawn-out words breathe wider."], attack: ["snap", "Hard consonants pop as they land."], emphasis: ["stress", "How readily stressed words turn bold."], trace: ["melody", "A thin line drawing each phrase's tune."],
+    semantic: ["themes", "Key ideas take their theme's colour."], recede: ["recede", "Articles and connectors fade toward the ground."],
+    linger: ["linger", "How long letters keep moving with the voice after they are spoken."], ripple: ["ripple", "Each sound travels back through the words already on screen."],
+    sway: ["sway", "Letters keep riding the melody while the voice goes on."], shimmer: ["shimmer", "Letters tremble with the energy of the voice."], glow: ["glow", "Loud moments flush the letters toward the accent."],
+    enterMs: ["entrance", "How long an entrance takes."], ghost: ["upcoming", "How much of a word shows before it is spoken."], pauseBreak: ["break", "The silence, in seconds, that starts a new phrase."],
+    hold: ["hold", "Seconds a phrase stays after its last word."], grain: ["grain", "Fresco grain over the stage; 0.16 at most, so the video stays clean."] };
+
+  // ---- a choice previewed on the picture while the pointer rests on it: the look as it would be, with no step in the history and
+  // nothing saved; leaving puts it back, a click keeps it (D1: a short rest first, so sweeping across choices changes nothing)
+  const LPV = { t: 0, keep: null, el: null, hold: null };
+  function pvEnd() { clearTimeout(LPV.t); if (!LPV.keep) return; P = LPV.keep; LPV.keep = null; LPV.el = null; rebuild(); setTimeout(() => { if (!LPV.keep) window.__vcPreview = false; }, 400); }
+  function hoverLook(el, patch, on, off) {
+    if (touch) return;
+    // armed by the pointer's own movement, so content that shifts under a still pointer (a note folding away) previews nothing
+    el.addEventListener("pointerenter", (e) => { if (e.pointerType && e.pointerType !== "mouse") return; if (on) on(); });
+    el.addEventListener("pointermove", (e) => { if ((e.pointerType && e.pointerType !== "mouse") || el._pv) return; el._pv = true;
+      if (LPV.hold === el) return; clearTimeout(LPV.t);
+      LPV.t = setTimeout(() => { if (!el.isConnected || LPV.hold === el) return; if (!LPV.keep) LPV.keep = P; LPV.el = el; window.__vcPreview = true; P = Object.assign({}, LPV.keep, patch()); rebuild(); }, LPV.keep ? 40 : 130); });
+    el.addEventListener("pointerleave", () => { el._pv = false; if (off) off(); if (LPV.hold === el) LPV.hold = null; clearTimeout(LPV.t); if (LPV.keep) LPV.t = setTimeout(pvEnd, 90); });
+  }
+  /* a click keeps the choice: the preview ends first, so the step's "before" is the look as it was */
+  const pick = (el, fn) => { el.addEventListener("click", () => { pvEnd(); window.__vcPreview = false; LPV.hold = el; fn(); }); return el; };
+  window.__vcKept = () => LPV.keep;
+
+  // ---- sections: a name, its i (the note, one hover or tap away), and the note itself under the name until the section is used
+  function sec(id, title, note, ...kids) {
+    const i = h("button", { type: "button", class: "ib-i xsi", "aria-label": `about ${title}`, "data-tip": `${title}\n\n${note}` }, "i"), ni = h("p", { class: "note-i" }, note);
+    i.addEventListener("click", (e) => { e.preventDefault(); if (!d.open) d.open = true; }); if (window.UI) UI.info(i, ni);
+    const first = h("p", { class: "xfirst" }, note), body = h("div", { class: "sb" }, first, ...kids.filter(Boolean));
+    const d = h("details", { "data-sec": id }, h("summary", {}, h("span", { class: "nm" }, title), i), ni, body); if (CTL.open[id]) d.open = true;
+    if (window.Arzaghi) Arzaghi.firstTime("studio-" + id, first, body); else first.remove();
     d.addEventListener("toggle", () => { CTL.open[id] = d.open; prefs.ctl = CTL.open; savePrefs(); }); return d;
   }
-  function ctlOpts(label, key, list, onPick) {
+  const row = (label, ...kids) => h("div", { class: "xrow" }, h("span", { class: "k" }, label), ...kids);
+  /* a choice among several, as chips (the chosen one on a tint); draw(el, v) may draw a chip in its own style */
+  function ctlOpts(label, key, list, onPick, draw) {
     const o = h("div", { class: "opts" });
-    list.forEach(([v, l]) => { const b = h("button", { type: "button", "data-k": key, "data-v": String(v), "aria-pressed": "false" }, l); b.onclick = () => (onPick ? onPick(v) : look({ [key]: v }, `${label.toLowerCase()} · ${l.toLowerCase()}`)); o.append(b); });
-    return h("div", { class: "xrow" }, h("span", { class: "k" }, label.toLowerCase()), o);
+    list.forEach(([v, l, tip]) => { const b = h("button", { type: "button", "data-k": key, "data-v": String(v), "aria-pressed": "false" }, h("span", {}, l)); if (tip) b.dataset.tip = `${l}\n\n${tip}`;
+      if (draw) draw(b, v); pick(b, () => (onPick ? onPick(v) : look({ [key]: v }, `${label} · ${l}`))); if (!onPick) hoverLook(b, () => ({ [key]: v })); o.append(b); });
+    return row(label, o);
   }
-  /* a slider is a meter (Arzaghi.meter): drag across its cells, or arrows, Home, End. A drag is one undo step. Its help is the tip on a
+  /* a choice drawn as a small picture of its effect; its name in the tip */
+  function ctlTiles(label, key, list) {
+    const o = h("div", { class: "opts xtiles" });
+    list.forEach(([v, l, svg, tip]) => { const b = h("button", { type: "button", class: "xtl", "data-k": key, "data-v": String(v), "aria-pressed": "false", "aria-label": l, "data-tip": tip ? `${l}\n\n${tip}` : l });
+      b.innerHTML = svg; pick(b, () => look({ [key]: v }, `${label} · ${l}`)); hoverLook(b, () => ({ [key]: v })); o.append(b); });
+    return row(label, o);
+  }
+  /* a switch: on or off, its dot lit when on (a tap on the lit one turns it off) */
+  function ctlTog(key, label, tip, onV, offV, apply) {
+    const b = h("button", { type: "button", class: "xtg", "data-k": key, "data-v": String(onV), "aria-pressed": "false", "data-tip": `${label}\n\n${tip}` }, label);
+    pick(b, () => { const on = String(key === "stage" || key === "history" || key === "cards" ? +P[key] || 0 : P[key]) === String(onV), v = on ? offV : onV;
+      if (apply) apply(v); else look({ [key]: v }, `${label} · ${on ? "off" : "on"}`); });
+    return b;
+  }
+  /* a quantity is a meter: drag across its cells, or arrows, Home, End; a drag is one undo step. Its sentence is the tip on a
      computer and a line under it on a phone. */
-  function ctlRange([key, label, help, a, b, stp]) {
-    const el = h("div", { "data-k": key }), v0 = P[key] == null ? a : +P[key];
-    el._m = meter(el, { label: label.toLowerCase(), min: a, max: b, step: stp, value: v0, format: (x) => fmtV(x, stp), tip: help || "",
-      onInput: (x) => look({ [key]: x }, `${label.toLowerCase()} · ${fmtV(x, stp)}`, "rng:" + key),
-      onChange: (x) => toast(`${label.toLowerCase()} · ${fmtV(x, stp)}`) });
+  function ctlRange([key, label0, help0, a, b, stp]) {
+    const [label, help] = METER[key] || [label0.toLowerCase(), help0], el = h("div", { "data-k": key }), v0 = P[key] == null ? a : +P[key];
+    el._m = meter(el, { label, min: a, max: b, step: stp, value: v0, format: (x) => fmtV(x, stp), tip: help || "",
+      onInput: (x) => look({ [key]: x }, `${label} · ${fmtV(x, stp)}`, "rng:" + key),
+      onChange: (x) => toast(`${label} · ${fmtV(x, stp)}`) });
     return h("div", { class: "sl" }, el, help ? h("div", { class: "slx" }, help) : null);
   }
+  const onlyIf = (el, f) => { el._when = f; return el; };
+  /* a look: its name in its own face, on its own ground, with its accent's dot */
   function lookCard(name, pp, saved) {
-    const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, acc = VC.themeColors(pal, 1)[0];
-    const el = h("button", { type: "button", class: "xtc lk", "data-look": saved ? saved.id : name, style: `--c:${acc}`, title: saved ? "a saved look" : NOTES[name] || "" },
-      h("span", { class: "pv", style: `background:${pal.bg};color:${pal.ink};font-family:'${pp.font}'` }, "Aa", h("i", { style: `background:${acc}` })), h("span", { class: "bn" }, saved ? saved.name : name));
-    el.onclick = () => look(Object.assign(VC.params(saved ? saved.params : { preset: name }), kept()), `look · ${saved ? saved.name : name}`);
+    const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, acc = VC.themeColors(pal, 1)[0], nm = saved ? saved.name : name;
+    const el = h("button", { type: "button", class: "lk", "data-look": saved ? saved.id : name, style: `--lbg:${pal.bg};--lin:${pal.ink};--c:${acc};font-family:'${pp.font}'`,
+      "data-tip": `${nm}\n\n${saved ? "A look saved in the studio." : NOTES[name] || "A look."}` }, h("i", { "aria-hidden": "true" }), nm);
+    const full = () => Object.assign(VC.params(saved ? saved.params : { preset: name }), kept());
+    pick(el, () => look(full(), `look · ${nm}`)); hoverLook(el, full);
     return el;
+  }
+  /* + saves the current look under a name: the chip grows in place into the name's field (Enter keeps it, Esc lets it go) */
+  function saveChip() {
+    const b = h("button", { type: "button", class: "lk xadd", "aria-label": "save this look", "data-tip": "save this look\n\nUnder a name, for any recording; it joins these looks." }, "+");
+    b.onclick = () => {
+      const have = activeLook(); if (have) { toast(`already saved as ${have.name}`); return; }
+      const nm = h("input", { placeholder: "name", "aria-label": "Name for the current look", maxlength: "40", autocomplete: "off", spellcheck: "false" }), f = h("span", { class: "lk xnew" }, nm);
+      let done = false; const fin = (ok) => { if (done) return; done = true;
+        if (ok) { const n = nm.value.replace(/\s+/g, " ").trim() || `${P.preset} · ${P.palette}`, L = { id: "L" + Date.now().toString(36), name: uniqueName(n), params: diff(), at: Date.now() };
+          looks.push(L); if (typeof drawLooks === "function") drawLooks(); persistLooks(); toast(`saved · ${L.name}`); }
+        buildCtl(); };
+      nm.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fin(true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fin(false); } });
+      nm.addEventListener("blur", () => fin(!!nm.value.trim()));
+      if (window.UI && UI.flip) UI.flip(b.parentNode, () => b.replaceWith(f)); else b.replaceWith(f); nm.focus();
+    };
+    return b;
   }
   /* theme colours in the captions, on or off (words are themed in the transcript, from their cards) */
   function themeToggles() {
-    const box = h("div", { class: "thtg" }, h("span", { class: "k" }, "theme colours"));
-    thList().forEach((n) => { const off = thHidden(n), b = h("button", { type: "button", class: "xchip", "data-th": n, "aria-pressed": String(!off), style: `--c:${colOf(n)}`, title: off ? "hidden in the captions · tap to show" : "shown in the captions · tap to hide" }, h("i", { class: "xsw", style: `--c:${colOf(n)}` }), n);
-      b.onclick = () => { const st = new Set(P.thOff || []); st.has(n) ? st.delete(n) : st.add(n); look({ thOff: [...st] }, `${n} · colour ${st.has(n) ? "hidden" : "shown"}`); renderAll(); buildCtl(); }; box.append(b); });
-    return thList().length ? box : null;
+    if (!thList().length) return null;
+    const box = h("div", { class: "opts thtg" });
+    thList().forEach((n) => { const off = thHidden(n), b = h("button", { type: "button", class: "xchip", "data-th": n, "aria-pressed": String(!off), style: `--c:${colOf(n)}`, "data-tip": `${n}\n\n${off ? "Hidden in the captions: a tap shows its colour." : "Shown in the captions: a tap hides its colour."}` }, h("i", { class: "xsw", style: `--c:${colOf(n)}` }), n);
+      pick(b, () => { const st = new Set(P.thOff || []); st.has(n) ? st.delete(n) : st.add(n); look({ thOff: [...st] }, `${n} · colour ${st.has(n) ? "hidden" : "shown"}`); renderAll(); buildCtl(); }); box.append(b); });
+    return row("colours", box);
   }
+  // small pictures for the layouts and the picture's shapes (1.5 px lines, currentColor)
+  const pic = (d, w = 24, hh = 16) => `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
+  const PLACE = [["block", "phrase", pic(`<path d="M6 7h12M8 10.5h8"/>`), "One phrase at a time, in the middle of the picture."],
+    ["page", "page", pic(`<path d="M4 3.5h16M4 6.5h16M4 9.5h16M4 12.5h10"/>`), "The words fill a page as they are spoken."],
+    ["ticker", "line", pic(`<path d="M2 12h20"/><path d="M17 9.5l2.5 2.5-2.5 2.5" stroke-width="1.2"/>`), "One line along the foot of the picture."],
+    ["editorial", "poster", pic(`<path d="M4 5h13M4 10h9" stroke-width="3.2"/>`), "Large words, set to the left."]];
+  const SHAPE = [["16:9", "16:9", pic(`<rect x="2" y="3" width="20" height="11" rx="1"/>`), "Wide, as on YouTube."], ["9:16", "9:16", pic(`<rect x="8" y="1" width="8" height="14" rx="1"/>`), "Tall, for Shorts and Reels."],
+    ["1:1", "1:1", pic(`<rect x="5" y="1.5" width="13" height="13" rx="1"/>`), "Square."], ["4:5", "4:5", pic(`<rect x="6" y="1" width="11.5" height="14" rx="1"/>`), "Portrait, for a feed."]];
   function buildCtl() {
-    const host = $("#txctl"); host.replaceChildren();
-    const looksBox = h("div", { class: "tl", id: "txlooks" });
+    pvEnd(); const host = $("#txctl"); host.replaceChildren();
+    // look
+    const looksBox = h("div", { class: "xlks", id: "txlooks" });
     Object.keys(VC.PRESETS).forEach((n) => looksBox.append(lookCard(n, VC.params({ preset: n }))));
     (looks || []).forEach((L) => looksBox.append(lookCard(L.name, VC.params(L.params), L)));
-    const nm = h("input", { placeholder: "save this look as…", "aria-label": "Name for the current look", maxlength: "40", autocomplete: "off", spellcheck: "false" });
-    nm.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return; e.preventDefault(); const have = activeLook(); if (have) { toast(`already saved as ${have.name}`); return; }
-      const n = nm.value.replace(/\s+/g, " ").trim() || `${P.preset} · ${P.palette}`, L = { id: "L" + Date.now().toString(36), name: uniqueName(n), params: diff(), at: Date.now() };
-      looks.push(L); if (typeof drawLooks === "function") drawLooks(); persistLooks(); nm.value = ""; toast(`saved · ${L.name}`); buildCtl();
-    });
-    host.append(sec("looks", "default look", looksBox, h("div", { class: "field", style: "margin-top:6px" }, nm),
-      h("p", { class: "xlegend" }, "the default look: the whole recording outside the stretches. for a stretch, hold words in the transcript, then pick a look.")));
+    looksBox.append(saveChip());
+    host.append(sec("looks", "look", "The look of the whole recording outside its stretches. For a stretch, select words in the transcript and pick a look there.", looksBox));
+    // colour
     const pals = h("div", { class: "pals" });
-    Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, title: n, "aria-label": n, "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` }); b.onclick = () => look({ palette: n }, `colour · ${n.toLowerCase()}`); pals.append(b); });
-    const fonts = h("div", { class: "fonts" });
-    Object.entries(VC.FONTS).forEach(([n, f]) => { const b = h("button", { type: "button", class: "fo", "data-k": "font", "data-v": n, "aria-pressed": "false", title: f.label, style: `font-family:'${n}'` }, n); b.onclick = () => look({ font: n }, `type · ${n}`); fonts.append(b); });
-    host.append(sec("colour", "colour", pals), sec("type", "typeface", fonts));
-    host.append(sec("format", "format",
-      ctlOpts("Placement", "placement", [["block", "phrase"], ["page", "page"], ["ticker", "line"], ["editorial", "poster"]]),
-      ctlOpts("Format", "aspect", [["16:9", "16:9"], ["9:16", "9:16"], ["1:1", "1:1"], ["4:5", "4:5"]]),
-      ...SL["look-sliders"].map(ctlRange)));
-    host.append(sec("voice", "voice", ...SL["voice-sliders"].map(ctlRange)));
-    host.append(sec("meaning", "meaning", ...SL["meaning-sliders"].map(ctlRange),
-      ctlOpts("Cards", "cards", [[0, "off"], [1, "checked terms"]], (v) => look({ cards: v }, `definition cards · ${v ? "on" : "off"}`)),
-      ctlOpts("Fillers", "fillers", [["hide", "hidden"], ["show", "shown"]]), themeToggles()));
+    Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, "aria-label": n, "data-tip": n.toLowerCase(), "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` });
+      pick(b, () => look({ palette: n }, `colour · ${n.toLowerCase()}`)); hoverLook(b, () => ({ palette: n })); pals.append(b); });
+    host.append(sec("colour", "colour", "The ground, the ink and the accent of the captions.", pals));
+    // type: every face as Aa in itself; the name of the one under the pointer (or the chosen one) on the line under them
+    const fonts = h("div", { class: "fonts" }), fname = h("p", { class: "fnm", "aria-live": "polite" });
+    const showF = (n) => { const f = VC.FONTS[n] || {}; fname.replaceChildren(h("b", { style: `font-family:'${n}'` }, n), f.label ? ` · ${f.label.toLowerCase()}` : ""); };
+    Object.entries(VC.FONTS).forEach(([n]) => { const b = h("button", { type: "button", class: "fo", "data-k": "font", "data-v": n, "aria-pressed": "false", "aria-label": n, style: `font-family:'${n}'` }, "Aa");
+      pick(b, () => look({ font: n }, `type · ${n}`)); hoverLook(b, () => ({ font: n }), () => showF(n), () => showF(P.font)); b.addEventListener("focus", () => showF(n)); b.addEventListener("blur", () => showF(P.font)); fonts.append(b); });
+    showF(P.font); fname._sync = () => showF(P.font);
+    const W = SL["look-sliders"].find((x) => x[0] === "weight");
+    host.append(sec("type", "type", "The typeface of the captions. The voice moves its weight from here.", fonts, fname, W ? ctlRange(W) : null));
+    // format
+    host.append(sec("format", "format", "Where the captions sit, how much shows at once, and the picture's shape.",
+      ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE),
+      ...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => (x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block") : ctlRange(x)))));
+    host.append(sec("voice", "voice", "How loudness, pitch and stress shape the letters.", ...SL["voice-sliders"].map(ctlRange)));
+    host.append(sec("meaning", "meaning", "Theme colours, the little words, definition cards and fillers.", ...SL["meaning-sliders"].map(ctlRange),
+      h("div", { class: "xrow" }, h("span", { class: "k" }, "show"), h("div", { class: "opts" },
+        ctlTog("cards", "cards", "A checked glossary term's definition shows as a card beside the captions.", 1, 0, (v) => look({ cards: v }, `definition cards · ${v ? "on" : "off"}`)),
+        ctlTog("fillers", "fillers", "Um, uh and the like stay in the captions.", "show", "hide", (v) => look({ fillers: v }, `fillers · ${v === "show" ? "shown" : "hidden"}`)))),
+      themeToggles()));
+    // motion: entrances drawn in their own motion; energy as named starting points
     const dirs = h("div", { class: "opts" });
-    DIRECTIONS.forEach((d) => { const b = h("button", { type: "button", "data-dir": d.name, "aria-pressed": "false", title: d.note }, d.name.toLowerCase()); b.onclick = () => look(Object.assign({ after: "live" }, d.v), `live energy · ${d.name.toLowerCase()}`); dirs.append(b); });
-    host.append(sec("motion", "motion",
-      ctlOpts("Types by", "unit", [["letter", "letter"], ["syllable", "syllable"], ["word", "word"]]),
-      ctlOpts("Entrance", "entrance", [["instant", "instant"], ["fade", "fade"], ["rise", "rise"], ["scale", "grow"], ["blur", "focus"]]),
-      ctlOpts("Once typed", "after", [["live", "live"], ["settle", "settle"], ["breathe", "breathe"]]),
-      h("div", { class: "xrow" }, h("span", { class: "k" }, "energy"), dirs),
-      ...SL["live-sliders"].map(ctlRange),
-      ctlOpts("Phrases", "phrasing", [["pause", "pauses"], ["syntax", "syntax"]]),
-      ...SL["motion-sliders"].map(ctlRange)));
-    host.append(sec("sound", "sound", ctlOpts("Voice", "denoise", [["off", "original"], ["light", "light"], ["full", "full"]]),
-      h("p", { class: "xhint" }, "noise reduction for the video; the studio plays the matching copy")));
+    DIRECTIONS.forEach((d) => { const b = h("button", { type: "button", "data-dir": d.name, "aria-pressed": "false", "data-tip": `${d.name.toLowerCase()}\n\n${d.note}` }, d.name.toLowerCase());
+      pick(b, () => look(Object.assign({ after: "live" }, d.v), `live energy · ${d.name.toLowerCase()}`)); hoverLook(b, () => Object.assign({ after: "live" }, d.v)); dirs.append(b); });
+    const MS = SL["motion-sliders"];
+    host.append(sec("motion", "motion", "How words arrive, move with the voice, and stay.",
+      ctlOpts("types by", "unit", [["letter", "letter", "Letter by letter, as each is spoken."], ["syllable", "syllable", "A syllable at a time."], ["word", "word", "A whole word at a time."]]),
+      ctlOpts("entrance", "entrance", [["instant", "instant"], ["fade", "fade"], ["rise", "rise"], ["scale", "grow"], ["blur", "focus"]], null, (b, v) => b.classList.add("en-" + v)),
+      onlyIf(ctlRange(MS.find((x) => x[0] === "enterMs")), () => P.entrance !== "instant" && P.entrance !== "none"),
+      ctlOpts("once typed", "after", [["live", "live", "Letters keep answering the voice."], ["settle", "settle", "Letters come to rest."], ["breathe", "breathe", "Letters breathe with the loudness."]]),
+      row("energy", dirs), ...SL["live-sliders"].map(ctlRange),
+      ctlOpts("phrases", "phrasing", [["pause", "pauses", "A new phrase at each pause."], ["syntax", "syntax", "A new phrase at each sentence."]]),
+      ...MS.filter((x) => x[0] !== "enterMs").map(ctlRange)));
+    host.append(sec("sound", "sound", "Noise reduction for the video; the studio plays the matching copy.",
+      ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."]])));
     const VT = window.VVTokens;
-    if (VT) host.append(sec("stage", "stage",
-      ctlOpts("Stage", "stage", [[0, "off"], [1, "on"]], (v) => look(v && !(P.preset || "").startsWith("Via Voce") ? Object.assign(VC.params({ preset: "Via Voce" }), kept()) : { stage: v }, `stage · ${v ? "on" : "off"}`)),
-      ctlOpts("Ground", "vvTheme", Object.entries(VT.themes).map(([k, t]) => [k, t.name.toLowerCase()]), (v) => look({ vvTheme: v, palette: VT.themes[v].name }, `ground · ${VT.themes[v].name.toLowerCase()}`)),
-      ctlOpts("Idiom", "vvIdiom", Object.entries(VT.idioms).map(([k, t]) => [k, t.name.toLowerCase()])),
-      ctlOpts("Voice", "vvVoice", [["body", "mono"], ["display", "broadside"]]),
-      ctlOpts("Upcoming", "upcoming", [["hidden", "hidden"], ["muted", "muted"]]),
-      ctlOpts("History", "history", [[0, "off"], [1, "fades"]], (v) => look({ history: v }, `history · ${v ? "fades" : "off"}`)),
-      ctlRange(["grain", "Fresco grain", "0.16 at most, so video stays clean", 0, 0.16, 0.01]),
-      h("p", { class: "xhint", id: "txslides" })));
+    if (VT) { const on = () => +P.stage === 1;
+      host.append(sec("stage", "stage", "Via Voce's stage around the captions: slides, ground, idiom and grain.",
+        h("div", { class: "xrow" }, h("span", { class: "k" }, "stage"), h("div", { class: "opts" },
+          ctlTog("stage", "stage", "Slides, cards and tetris around the captions.", 1, 0, (v) => look(v && !(P.preset || "").startsWith("Via Voce") ? Object.assign(VC.params({ preset: "Via Voce" }), kept()) : { stage: v }, `stage · ${v ? "on" : "off"}`)),
+          onlyIf(ctlTog("history", "history", "Spoken phrases fade back rather than leave.", 1, 0, (v) => look({ history: v }, `history · ${v ? "fades" : "off"}`)), on))),
+        onlyIf(ctlOpts("ground", "vvTheme", Object.entries(VT.themes).map(([k, t]) => [k, t.name.toLowerCase()]), (v) => look({ vvTheme: v, palette: VT.themes[v].name }, `ground · ${VT.themes[v].name.toLowerCase()}`)), on),
+        onlyIf(ctlOpts("idiom", "vvIdiom", Object.entries(VT.idioms).map(([k, t]) => [k, t.name.toLowerCase()])), on),
+        onlyIf(ctlOpts("voice", "vvVoice", [["body", "mono"], ["display", "broadside"]]), on),
+        onlyIf(ctlOpts("upcoming", "upcoming", [["hidden", "hidden"], ["muted", "muted"]]), on),
+        onlyIf(ctlRange(["grain", "Fresco grain", "", 0, 0.16, 0.01]), on),
+        h("p", { class: "xhint", id: "txslides" }))); }
     ctlSync();
   }
   function ctlSync() {
@@ -1667,12 +1762,76 @@
       if (el._m) { if (v != null && !isNaN(+v)) el._m.set(+v); }
       else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" ? +v || 0 : v) === el.dataset.v));
     });
+    $$("*", host).forEach((el) => { if (el._when) { const sh = !!el._when(); if (el.hidden === sh) el.hidden = !sh; } });
     const dir = DIRECTIONS.find((d) => P.after === "live" && Object.entries(d.v).every(([k, v]) => Math.abs((+P[k] || 0) - v) < 0.001));
     $$("[data-dir]", host).forEach((b) => b.setAttribute("aria-pressed", String(!!dir && b.dataset.dir === dir.name)));
     const al = activeLook(), cur = al ? al.id : null, plain = Object.keys(diff()).length <= 1;
-    $$("#txlooks .lk", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); });
-    const sl = $("#txslides"); if (sl) { const d = Array.isArray(P.deck) ? P.deck : (data && data.deck) || []; sl.textContent = d.length ? `${plural(d.length, "slide")} · on the video view's timeline` : "no slides · the video view's timeline adds them, or asks Claude for a draft"; }
+    $$("#txlooks .lk[data-look]", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); c.setAttribute("aria-pressed", String(on)); });
+    const fn = $(".fnm", host); if (fn && fn._sync && !host.querySelector(".fo:hover")) fn._sync();
+    const sl = $("#txslides"); if (sl) { const d = Array.isArray(P.deck) ? P.deck : (data && data.deck) || []; sl.textContent = d.length ? `${plural(d.length, "slide")} · on the video view's timeline` : "no slides yet · the video view's timeline adds them, or asks Claude for a draft"; }
     renderUI();
+  }
+  /* the thumbnail's controls (studio.html's panel, beside or under the picture in the thumbnail view) in the looks panel's idiom:
+     looks as chips in their own colours, colours as their three inks, faces as Aa, layouts and shapes as pictures, quantities as
+     meters. The panel's own controls stay underneath (hidden), so its code and the classic page keep working. */
+  const TMETER = { tSize: ["title", "The title's size; long text shrinks to fit."], subRatio: ["subtitle", "The subtitle's size, relative to the title."],
+    lineHeight: ["leading", "The space between lines."], position: ["height", "Where the text sits on the image, for the phrase and page layouts."], trace: ["melody", "The divider draws the title's tune as it was spoken."] };
+  function thumbDress() {
+    const pt = document.getElementById("p-thumb"); if (!pt || pt._dressed || typeof drawThumbLooks !== "function") return; pt._dressed = true; pt.classList.add("xdress");
+    const byId = (id) => document.getElementById(id), seg = (id) => byId(id);
+    // colours: their ground, accent and ink
+    $$("#tPalettes .swatch", document).forEach((b) => { const n = b.dataset.v, pal = VC.PALETTES[n]; if (!pal) return; b.className = "pal"; b.replaceChildren(); b.removeAttribute("style");
+      b.style.setProperty("--g", `conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)`); b.setAttribute("aria-label", n); b.dataset.tip = n.toLowerCase(); });
+    byId("tPalettes").className = "pals";
+    // faces: Aa in each, the name under them
+    const fnm = h("p", { class: "fnm", id: "tFnm", "aria-live": "polite" }), showF = (n) => { const f = VC.FONTS[n] || {}; fnm.replaceChildren(h("b", { style: `font-family:'${n}'` }, n), f.label ? ` · ${f.label.toLowerCase()}` : ""); };
+    $$("#tFonts .font", document).forEach((b) => { const n = b.dataset.v; b.className = "fo"; b.replaceChildren("Aa"); b.style.fontFamily = `'${n}'`; b.setAttribute("aria-label", n);
+      ["pointerenter", "focus"].forEach((ev) => b.addEventListener(ev, () => showF(n))); ["pointerleave", "blur"].forEach((ev) => b.addEventListener(ev, () => showF(tP().font))); });
+    byId("tFonts").after(fnm); pt._fnm = () => { if (!pt.querySelector(".fo:hover")) showF(tP().font); };
+    // headings as signage, the choices as rows under "format"
+    $$("h2", pt).forEach((x) => { const t = x.textContent.trim(), m = { Color: "colour", Typeface: "type", "How your voice shapes the words": "voice" }; if (m[t]) x.textContent = m[t]; });
+    const swap = (el, f) => { const ph = document.createComment(""); el.replaceWith(ph); ph.replaceWith(f(el)); };
+    const fmtH = h("h2", {}, "format");
+    [["tPlacement", "layout", PLACE], ["tAspect", "shape", SHAPE], ["tCase", "case"]].forEach(([id, label, pics], k) => {
+      const el = seg(id); if (!el) return; const hd = el.previousElementSibling; if (hd && hd.tagName === "H2") { if (!k) hd.replaceWith(fmtH); else hd.remove(); }
+      el.className = "opts" + (pics ? " xtiles" : "");
+      $$("[data-v]", el).forEach((b) => { const l = b.textContent; b.type = "button";
+        const d = pics && pics.find((x) => x[0] === b.dataset.v); if (d) { b.innerHTML = d[2]; b.classList.add("xtl"); b.setAttribute("aria-label", l); b.dataset.tip = `${l.toLowerCase()}\n\n${d[3]}`; }
+        else b.replaceChildren(h("span", {}, l === "As typed" ? "as typed" : l)); });
+      swap(el, (x) => row(label, x)); });
+    const rule = seg("tRule"); if (rule) { const box = rule.closest(".slider"); rule.className = "opts"; $$("[data-v]", rule).forEach((b) => b.replaceChildren(h("span", {}, b.textContent.toLowerCase())));
+      const r = row("divider", rule); r.dataset.tip = "divider\n\nA short rule between the title and the subtitle."; if (box) box.replaceWith(r); }
+    // quantities as meters, bound to the panel's own sliders (one drag or one key is one step)
+    $$(".slider", pt).forEach((d) => {
+      const inp = d.querySelector("input[type=range]"); if (!inp || d._m) return; const key = inp.id.replace(/^ts-/, ""), help = (d.querySelector(".help") || {}).textContent || "";
+      const [label, tip] = TMETER[key] || METER[key] || [((d.querySelector("label") || {}).textContent || key).toLowerCase(), help], st = +inp.step || 0.01;
+      const el = h("div", { "data-tk": key }), start = () => inp.dispatchEvent(new Event("pointerdown"));
+      d._m = meter(el, { label, min: +inp.min, max: +inp.max, step: st, value: +inp.value, format: (x) => fmtV(x, st), tip: tip || help,
+        onInput: (x) => { inp.value = x; inp.dispatchEvent(new Event("input")); } });
+      el.addEventListener("pointerdown", start, true); el.addEventListener("keydown", start, true);
+      d.classList.add("xm"); d.append(el); });
+    // looks: the video's look first, then the built-in and saved ones, each a chip in its own colours
+    drawThumbLooks = function () {
+      const host = byId("tPresets"); if (!host) return; host.className = "xlks"; host.replaceChildren();
+      const add = (key, pp, name, note, pickIt) => { const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, b = h("button", { type: "button", class: "preset lk", "data-tl": key, "aria-pressed": "false",
+          style: `--lbg:${pal.bg};--lin:${pal.ink};--c:${VC.themeColors(pal, 1)[0]};font-family:'${pp.font}'`, "data-tip": `${name}\n\n${note}` }, h("i", { "aria-hidden": "true" }), h("b", {}, name), h("span", { class: "sw", hidden: "" }));
+        b.onclick = pickIt; host.append(b); };
+      add("video", VC.params(P), "the video's", "The captions' look; it follows changes made there.", () => setT({ follow: true }));
+      Object.keys(VC.PRESETS).forEach((n) => add("p:" + n, VC.params({ preset: n }), n, NOTES[n] || "A look.", () => setT({ follow: false, look: { preset: n } })));
+      (looks || []).forEach((L) => add("L:" + L.id, VC.params(L.params), L.name, "A look saved in the studio.", () => setT({ follow: false, look: JSON.parse(JSON.stringify(L.params)) })));
+      syncThumb();
+    };
+    const sync0 = syncThumb;
+    syncThumb = function () {
+      sync0();
+      const v = byId("tPresets") && byId("tPresets").querySelector('[data-tl="video"]');
+      if (v) { const pp = VC.params(P), pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush; v.style.setProperty("--lbg", pal.bg); v.style.setProperty("--lin", pal.ink); v.style.setProperty("--c", VC.themeColors(pal, 1)[0]); v.style.fontFamily = `'${pp.font}'`;
+        const sw = v.querySelector(".sw"); if (sw) sw.hidden = true; }
+      $$("#tPresets .preset, #tPalettes [data-v], #tFonts [data-v], #p-thumb .opts [data-v]", document).forEach((b) => b.setAttribute("aria-pressed", String(b.classList.contains("on"))));
+      $$("#p-thumb .slider.xm", document).forEach((d) => { const inp = d.querySelector("input[type=range]"); if (d._m && inp) d._m.set(+inp.value); });
+      if (pt._fnm) pt._fnm();
+    };
+    drawThumbLooks();
   }
   /* render video, in the header: asked (and when), rendered, or not yet */
   const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).toLowerCase();
@@ -1724,26 +1883,78 @@
 
   // ---------- open, close, panels
   function keptUI() {
-    const n = Object.keys(fixes).length, s = (document.getElementById("saveState") || {}).textContent || "";
-    const k = $("#txkept"); k.textContent = s ? s.toLowerCase() : ""; k.classList.toggle("warn", /not saved/i.test(s));
-    k.title = n ? `${plural(n, "correction")} · in the captions and the video as shown here` : "";
+    const n = Object.keys(fixes).length, s = ((document.getElementById("saveState") || {}).textContent || "").toLowerCase().trim(), k = $("#txkept");
+    k.className = "kept" + (!s ? "" : /not saved|offline|fail/.test(s) ? " warn" : /saving|…/.test(s) ? " busy" : " ok");
+    k.setAttribute("aria-label", s); k.tabIndex = s ? 0 : -1;
+    k.dataset.tip = s ? `${s}\n\n${n ? `${plural(n, "correction")}, in the captions and the video as shown here. ` : ""}Every change goes to Drive as it is made.` : "";
   }
   { const ss = document.getElementById("saveState"); if (ss) new MutationObserver(keptUI).observe(ss, { childList: true, characterData: true, subtree: true }); }
+  /* the side panels: the looks (left), the picture (right, in the transcript view) and the side column (the transcript or the
+     thumbnail's controls, beside the picture in the video and thumbnail views). Each has an edge between it and the middle: the tab
+     on it folds the panel to the edge (a rail with its name, which opens it again), and the edge drags its width, kept per device.
+     On a phone the panels open over the page from a handle at the screen's edge. */
+  const PANES = { tags: { el: "#txtags", grip: "#txgl", side: -1, def: 300, min: 220, name: () => "looks", what: "The default look and its stretches." },
+    col: { el: "#txcol", grip: "#txgc", side: 1, def: 420, min: 260, name: () => (TX.view === "thumbnail" ? "thumbnail" : "transcript"), what: () => (TX.view === "thumbnail" ? "The thumbnail's title, look and words." : "The words, beside the picture.") },
+    tools: { el: "#txtools", grip: "#txgr", side: 1, def: 280, min: 220, name: () => "picture", what: "The captions as they will look, and the keys." } };
+  const paneMax = () => Math.max(260, Math.min(640, (innerWidth - 440) / 2));
+  const paneW = (k) => clamp(Math.round(+(prefs.w || {})[k] || PANES[k].def), PANES[k].min, paneMax());
+  const paneOn = (k) => (k === "col" ? prefs.colOn !== false : prefs[k] == null ? innerWidth >= 900 : !!prefs[k]);
   function panels() {
     const narrow = innerWidth < 900;
-    const tg = prefs.tags == null ? !narrow : prefs.tags, tl = prefs.tools == null ? !narrow : prefs.tools;
-    tx.dataset.tags = tg ? "open" : "closed"; tx.dataset.tools = tl ? "open" : "closed";
-    $("#txtagsb").setAttribute("aria-pressed", String(tg)); $("#txtoolsb").setAttribute("aria-pressed", String(tl));
+    tx.dataset.tags = paneOn("tags") ? "open" : "closed"; tx.dataset.tools = paneOn("tools") ? "open" : "closed"; tx.dataset.colp = paneOn("col") ? "open" : "closed";
+    Object.entries(PANES).forEach(([k, Q]) => {
+      const on = paneOn(k), g = $(Q.grip), t = g.querySelector(".xtab"), nm = Q.name(), what = typeof Q.what === "function" ? Q.what() : Q.what;
+      tx.style.setProperty(`--w-${k}`, paneW(k) + "px"); g.classList.toggle("shut", !on);
+      t.setAttribute("aria-expanded", String(on)); t.setAttribute("aria-label", `${nm}: ${on ? "fold" : "open"}`); t.querySelector("span").textContent = nm;
+      t.dataset.tip = on ? `${nm} · fold\n\n${what} A tap folds it to this edge${narrow ? "" : "; drag the edge to make it wider or narrower"}.` : `${nm}\n\n${what} A tap opens it.`;
+    });
   }
-  $("#txtagsb").onclick = () => { const narrow = innerWidth < 900; prefs.tags = tx.dataset.tags !== "open"; if (narrow && prefs.tags) prefs.tools = false; savePrefs(); panels(); requestAnimationFrame(() => { mmDraw(); selDraw(); }); };
-  $("#txtoolsb").onclick = () => { const narrow = innerWidth < 900; prefs.tools = tx.dataset.tools !== "open"; if (narrow && prefs.tools) prefs.tags = false; savePrefs(); panels(); requestAnimationFrame(() => { mmDraw(); selDraw(); }); };
-  addEventListener("resize", () => { if (!TX.open) return; panels(); layout(); mmDraw(); drawScrub(); selDraw(); });
+  /* open or fold a panel (on a phone, opening one closes the other) */
+  function paneSet(k, on) {
+    if (k === "col") prefs.colOn = on; else { prefs[k] = on; if (innerWidth < 900 && on) prefs[k === "tags" ? "tools" : "tags"] = false; }
+    savePrefs(); panels(); reflow();
+  }
+  let rfl = 0;
+  function reflow() { if (rfl) return; rfl = requestAnimationFrame(() => { rfl = 0; try { resize(); } catch (e) {} dirty = true; mmDraw(); drawScrub(); selDraw(); if (TXI.timeline) TXI.timeline.draw();
+    const pop = $("#txsel"); if (!pop.hidden && TX.held.length && !pop.classList.contains("dock")) place(pop, anchorOf(TX.held), "scroll"); }); }
+  /* the edge: a press and drag sets the width (past the narrowest by a margin, it folds); a tap on the tab folds or opens; a
+     double-click on the edge gives back the usual width. Arrows on the tab widen or narrow it. Every drag ends on release, cancel,
+     lost capture, or a move with no button held. */
+  Object.entries(PANES).forEach(([k, Q]) => {
+    const g = $(Q.grip), tab = g.querySelector(".xtab"); let D = null;
+    // the click lands on the edge when the press was captured there (a folded rail), else on the tab; both come here
+    g.addEventListener("click", (e) => { if (g._moved) { g._moved = false; return; } if (paneOn(k) && !e.target.closest(".xtab")) return; paneSet(k, !paneOn(k)); });
+    tab.addEventListener("keydown", (e) => { const m = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!m || !paneOn(k) || innerWidth < 900) return; e.preventDefault(); e.stopPropagation();
+      prefs.w = Object.assign({}, prefs.w, { [k]: clamp(paneW(k) + m * Q.side * -24, Q.min, paneMax()) }); savePrefs(); panels(); reflow(); });
+    g.addEventListener("dblclick", (e) => { if (e.target.closest(".xtab") || !paneOn(k)) return; prefs.w = Object.assign({}, prefs.w, { [k]: Q.def }); savePrefs(); panels(); reflow(); });
+    g.addEventListener("pointerdown", (e) => {
+      if (innerWidth < 900 || e.button) return; const open0 = paneOn(k); if (open0 && e.target.closest(".xtab")) { g._moved = false; return; }
+      D = { x: e.clientX, w0: open0 ? paneW(k) : 0, open0, moved: false, fold: false }; g._moved = false;
+      try { g.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault();
+    });
+    const move = (e) => {
+      if (!D) return; if (!(e.buttons & 1)) { end(); return; }
+      const dx = (e.clientX - D.x) * -Q.side, raw = D.w0 + dx; if (!D.moved && Math.abs(dx) < 4) return;
+      D.moved = true; g._moved = true; g.classList.add("drag"); document.documentElement.classList.add("xresize");
+      if (!D.open0 && !paneOn(k)) { if (raw < 40) return; paneSet(k, true); }
+      D.fold = D.open0 && raw < Q.min - 70; g.classList.toggle("folding", D.fold);
+      tx.style.setProperty(`--w-${k}`, clamp(raw, Q.min, paneMax()) + "px"); reflow();
+    };
+    const end = () => {
+      if (!D) return; const d = D; D = null; g.classList.remove("drag", "folding"); document.documentElement.classList.remove("xresize");
+      if (!d.moved) { if (!d.open0) { g._moved = false; } return; }
+      if (d.fold) { paneSet(k, false); return; }
+      prefs.w = Object.assign({}, prefs.w, { [k]: Math.round(parseFloat(tx.style.getPropertyValue(`--w-${k}`)) || Q.def) }); savePrefs(); panels(); reflow();
+    };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end); g.addEventListener("lostpointercapture", end);
+  });
+  addEventListener("resize", () => { panels(); if (!TX.open) return; layout(); mmDraw(); drawScrub(); selDraw(); });
   function renderAll() { if (!TX.open) return; makeBlocks(); renderLog(); renderTags(); }
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
     makeAssets(); themeCols(); LOUD = null; panels(); rateSet(+prefs.rate || 1); buildCtl();
-    $("#txdate").textContent = (CAP && CAP.title) || ""; $("#txdate").title = $("#txdate").textContent;
+    { const t = (CAP && CAP.title) || "", el = $("#txdate"); el.textContent = t; el.dataset.tip = t; }
     setView(TX.view);
     $("#txplay").textContent = au.paused ? "play" : "pause";
     renderAll(); undoUI(); renderUI(); picDraw(true); nowMark(true);
@@ -1788,11 +1999,12 @@
     else if (pb.parentElement !== stage) stage.append(pb);
     tx.dataset.pb = v === "video" && !narrow ? "float" : v === "video" ? "under" : "foot";
     // the thumbnail's own controls: the side column on desktop, under the picture on a phone
+    if (pt && v === "thumbnail") thumbDress();
     if (pt) { if (v === "thumbnail") { const host = narrow ? $("#txvid") : col; if (pt.parentElement !== host) host.append(pt); pt.classList.add("on"); } else if (pt.parentElement !== document.getElementById("right")) document.getElementById("right").append(pt); }
     if (ti && v === "thumbnail" && ti.parentElement !== $("#txtinfo")) $("#txtinfo").append(ti);
     $("#txtinfo").hidden = v !== "thumbnail";
     const host = v === "transcript" ? $("#txpic") : $("#txvbox"); if (STG && STG.parentElement !== host) host.append(STG);
-    tx.dataset.col = !narrow && v !== "transcript" ? "on" : "off";
+    tx.dataset.col = !narrow && v !== "transcript" ? "on" : "off"; panels();
     requestAnimationFrame(() => { try { resize(); } catch (e) {} dirty = true; mmDraw(); drawScrub(); selDraw(); if (TXI.timeline) TXI.timeline.draw(); });
   }
   /* transcript / video: one button; the open one is larger, lit and on the left. A tap on the small one opens it, a tap on the

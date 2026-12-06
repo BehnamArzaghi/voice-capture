@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=40"></script>
-<link rel="stylesheet" href="arzaghi.css?v=40">
-<link rel="stylesheet" href="app.css?v=40">
-<link rel="stylesheet" href="transcript.css?v=40">
+<script src="arzaghi.js?v=41"></script>
+<link rel="stylesheet" href="arzaghi.css?v=41">
+<link rel="stylesheet" href="app.css?v=41">
+<link rel="stylesheet" href="transcript.css?v=41">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,11 +319,11 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=40"></script>
-<script src="shared.js?v=40"></script>
-<script src="engine.js?v=40"></script>
-<script src="viavoce.tokens.js?v=40"></script>
-<script src="viavoce.js?v=40"></script>
+<script src="config.js?v=41"></script>
+<script src="shared.js?v=41"></script>
+<script src="engine.js?v=41"></script>
+<script src="viavoce.tokens.js?v=41"></script>
+<script src="viavoce.js?v=41"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -364,6 +364,9 @@ function diff() {
   return out;
 }
 function recipe() {
+  // while a look is previewed under the pointer, what is kept is the look from before it
+  const k = window.__vcKept && window.__vcKept();
+  if (k && k !== P) { const t = P; P = k; try { return recipe(); } finally { P = t; } }
   const d = diff();
   if (Object.keys(P.edits || {}).length) d.edits = P.edits;
   if (Object.keys(P.thEdits || {}).length) d.thEdits = P.thEdits;
@@ -503,6 +506,7 @@ function rebuild() {
     if (thumbOn) { renderThumbWords(); prepThumb(); }
     thumbNote();
     const cbs = onBuilt; onBuilt = []; cbs.forEach((f) => f());
+    if (window.__vcPreview) return;  // a look shown while the pointer rests on a choice: drawn, never kept
     try { localStorage.setItem("vc2-params", JSON.stringify(recipe())); } catch (e) {}
     if (ready) saveEdits();
   }, 70);
@@ -1430,11 +1434,11 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=40"></script>
-<script src="studio-stage.js?v=40"></script>
-<script src="transcript.js?v=40"></script>
-<script src="deck.js?v=40"></script>
-<script src="timeline.js?v=40"></script>
-<script src="timing.js?v=40"></script>
+<script src="ui.js?v=41"></script>
+<script src="studio-stage.js?v=41"></script>
+<script src="transcript.js?v=41"></script>
+<script src="deck.js?v=41"></script>
+<script src="timeline.js?v=41"></script>
+<script src="timing.js?v=41"></script>
 </body>
 </html>
