@@ -607,7 +607,7 @@ html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!im
 #tx .xjr button.ico:hover{color:var(--ink)}
 #tx .xjr button.ico[data-jr="play"]{color:var(--accent-text)}
 #tx .xjr button.ico svg{display:block}
-#tx .xjr[data-mode="hover"]{box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) color-mix(in srgb,var(--neutral) 70%,transparent)}
+#tx .xjr[data-mode="hover"],#tx .xjr[data-mode="edit"]{box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) color-mix(in srgb,var(--neutral) 70%,transparent)}
 @media (pointer:coarse){ #tx .xjr button.ico{width:36px} }
 /* the word being corrected: a field in its place, the same size as the text */
 #tx .xed{position:absolute;z-index:10;display:flex;align-items:center;padding:2px 4px;background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) var(--neutral)}

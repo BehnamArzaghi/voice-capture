@@ -283,16 +283,18 @@
     if (!getSelection().isCollapsed) return;
     const pg = e.target.closest(".pg"); if (pg) { const q = +pg.dataset.pg; caretClear(); punctSet(q, pg.textContent, `${markName(pg.textContent)} after “${info(q).text}”`); return; }  // added; a tap on it now puts the cursor after it
     const cr = e.target.closest(".crd"); if (cr) { openHist(+cr.dataset.cr); return; }
-    const pa = e.target.closest(".pa"); if (pa) { const q = +pa.dataset.pa; caretAt(nextCap(q), "after", q); return; }
-    const jn = e.target.closest(".sp[data-j]"); if (jn) { closeInsp(); caretAt(+jn.dataset.j, "before"); return; }
+    // the cursor between words: put where the pointer is, so its row shows (on a phone, the tap)
+    const put = (j, at, p) => { closeInsp(); caretAt(j, at, p); if (!TX.caret) return; clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.want = -2; ROW.cv = true; rowDraw(); };
+    const pa = e.target.closest(".pa"); if (pa) { const q = +pa.dataset.pa; put(nextCap(q), "after", q); return; }
+    const jn = e.target.closest(".sp[data-j]"); if (jn) { put(+jn.dataset.j, "before"); return; }
     const sp = e.target.closest(".xw");
-    if (sp) {  // the edge of a word puts the cursor there; the rest of it puts the cursor after the word, as in plain text
+    if (sp) {  // the edge of a word puts the cursor there; the rest of it opens the word for correcting, its cursor where the click was
       const r = sp.getBoundingClientRect(), z = e.pointerType === "touch" || touch ? Math.min(12, r.width * 0.22) : Math.min(5, r.width * 0.2), i = +sp.dataset.i;
-      if (e.clientX - r.left < z && prevCap(i) >= 0) { closeInsp(); caretAt(i, "before"); return; }
-      if (r.right - e.clientX < z && nextCap(i) >= 0) { closeInsp(); caretAt(nextCap(i), "after", i); return; }
-      wordCaret(i); return;
+      if (e.clientX - r.left < z && prevCap(i) >= 0) { put(i, "before"); return; }
+      if (r.right - e.clientX < z && nextCap(i) >= 0) { put(nextCap(i), "after", i); return; }
+      editOpen(i, null, clickAt(sp, e.clientX, e.clientY)); return;
     }
-    const blk = e.target.closest(".blk"); if (blk) { const hit = lineEnd(blk, e.clientX, e.clientY); if (hit) { closeInsp(); caretAt(hit.j, hit.at, hit.p); return; } }
+    const blk = e.target.closest(".blk"); if (blk) { const hit = lineEnd(blk, e.clientX, e.clientY); if (hit) { put(hit.j, hit.at, hit.p); return; } }
     caretClear();
   });
 
@@ -433,15 +435,23 @@
   function caretAt(j, at, p, lit) {
     if (at === "after" ? !(p >= 0 && exists(p)) : j == null || j < 0 || !exists(j)) { caretClear(); return; }
     TX.caret = { j: j == null ? -1 : j, at: at || "before", p: p != null ? p : prevCap(j), used: false }; getSelection().removeAllRanges(); hover(-1);
-    if ($("#txinsp").hidden) pinSet(lit != null ? lit : -1); ROW.hov = -1; caretDraw();
+    if ($("#txinsp").hidden) pinSet(lit != null ? lit : -1); ROW.hov = -1; ROW.cv = false; caretDraw();
   }
   function caretClear() { if (!TX.caret) return; TX.caret = null; if ($("#txinsp").hidden) pinSet(-1); caretDraw(); }
   function pinSet(i) { TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = i >= 0 && $(`#txc [data-i="${i}"]`); if (el) el.classList.add("ins"); }
-  /* a click on a word works as in plain text: the cursor goes after its last letter (after its mark), the word is lit, and no card
-     opens. Space plays from it; typing corrects it; enter, backspace and the marks work on the space after it */
+  /* the cursor after a word (after its mark), as after a correction or with ← →: nothing else opens. Space plays from the word;
+     typing corrects it; enter, backspace and the marks work on the space after it; its row shows while the pointer is on it */
   function wordCaret(i) {
     if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); closeHist(); if (!$("#txsel").hidden) closeSel(true);
-    caretAt(nextCap(i), "after", i, i); jumpTo(i);
+    caretAt(nextCap(i), "after", i); jumpTo(i);
+  }
+  /* where in a word a click landed, in characters, so the correction's cursor goes there */
+  function clickAt(el, x, y) {
+    let node = null, off = 0;
+    if (document.caretPositionFromPoint) { const q = document.caretPositionFromPoint(x, y); if (q) { node = q.offsetNode; off = q.offset; } }
+    else if (document.caretRangeFromPoint) { const q = document.caretRangeFromPoint(x, y); if (q) { node = q.startContainer; off = q.startOffset; } }
+    if (!node || !el.contains(node)) return "end";
+    const rg = document.createRange(); rg.setStart(el, 0); try { rg.setEnd(node, off); } catch (err) { return "end"; } return rg.toString().length;
   }
   /* where a click in a line's empty space lands: before the first word of the line it is level with, or after its last word */
   function lineEnd(blk, x, y) {
@@ -469,7 +479,7 @@
   }
   // ---------- one small row of icons over a word: shown while the pointer rests on a word (mouse, pen), and over the cursor (with
   // the joins and the marks for the space after the word); on a phone a tap on a word shows it
-  const ROW = { hov: -1, want: -1, t: 0, out: 0, at: null, key: "" };
+  const ROW = { hov: -1, want: -1, t: 0, out: 0, at: null, key: "", cv: false, press: 0 };
   const RI = (d) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const RICON = {
     play: RI(`<path d="M5 3.2v9.6L12.6 8z" fill="currentColor" stroke="none"/>`),
@@ -482,12 +492,14 @@
   const rowFree = () => TX.open && !TX.editing && $("#txsel").hidden && $("#txinsp").hidden && $("#txhist").hidden && !(TXI.timing && TXI.timing.isOpen()) && getSelection().isCollapsed;
   function rowDraw() {
     const row = $("#txjr"), C = TX.caret, hv = ROW.hov >= 0 && rowFree() && $(`#txc [data-i="${ROW.hov}"]`) ? ROW.hov : -1;
-    const mode = hv >= 0 && !(C && TX.pin === hv) ? "hover" : C && ROW.at && !TX.editing ? "caret" : "";
-    if (!mode) { row.hidden = true; ROW.key = ""; return; }
-    const w = mode === "hover" ? hv : TX.pin >= 0 && C && C.at === "after" && C.p === TX.pin ? TX.pin : -1;
+    const ed = touch && TX.editing && !$("#txed").hidden ? TX.editing.i : -1;
+    const mode = ed >= 0 ? "edit" : hv >= 0 ? "hover" : C && ROW.at && ROW.cv && !TX.editing ? "caret" : "";
+    if (!mode) { if (ROW.press && performance.now() - ROW.press < 700) return; row.hidden = true; ROW.key = ""; return; }
+    const w = mode === "edit" ? ed : mode === "hover" ? hv : -1;
     jrUI(mode, w); row.hidden = false; row.dataset.mode = mode;
     const L = $("#txlogi").getBoundingClientRect(); let x, top, hh;
     if (mode === "hover") { const el = $(`#txc [data-i="${w}"]`), r = el.getClientRects()[0]; x = r.left + r.width / 2; top = r.top; hh = r.height; }
+    else if (mode === "edit") { const r = $("#txed").getBoundingClientRect(); x = r.left + Math.min(r.width, 160) / 2; top = r.top; hh = r.height; }
     else ({ x, top, hh } = ROW.at);
     const rw = row.offsetWidth || 200, rh = row.offsetHeight || 30, lx = clamp(x - L.left - rw / 2, 0, Math.max(0, L.width - rw));
     // over the line, or under it when the top of the transcript would hide it
@@ -502,8 +514,8 @@
     const parts = [];
     if (w >= 0) {
       const I = info(w);
-      parts.push(b("play", "play from here", "play from here\n\nFrom this word. With the cursor after it, the space bar does the same.", false, false, RICON.play),
-        b("edit", "correct", "correct\n\nType the word as it should read. With the cursor after it, typing does the same.", false, false, RICON.edit),
+      parts.push(b("play", "play from here", "play from here\n\nFrom this word. In its correction, before anything is typed, the space bar does the same.", false, false, RICON.play),
+        mode === "edit" ? "" : b("edit", "correct", "correct\n\nType the word as it should read. A click on the word does the same.", false, false, RICON.edit),
         b("strike", I.rm ? "back" : "strike", I.rm ? "back\n\nThe word returns to the captions." : "strike\n\nOut of the captions; the sound stays in the video.", I.rm, false, RICON.strike),
         b("timing", "timing", "timing\n\nThe word over its sound: move it, or stretch its edges. With a mouse, hold the word and drag.", I.moved, false, RICON.timing),
         I.fx && !I.rm ? b("hist", "history", "history\n\nWhat the word was before, and a tap to go back to it. The orange dot does the same.", false, false, RICON.hist) : "",
@@ -518,28 +530,35 @@
         st === "glue" ? b("space", "␣ space", "space\n\nThe space between the two words comes back. Shift and the space bar do the same.") : "",
         `<i class="sep br2" aria-hidden="true"></i>`,
         ...MARKS.map(([k, n, d]) => b("m" + k, k, `${n}\n\n${d ? d[0].toUpperCase() + d.slice(1) + "." : "After the word before the cursor."} Typing ${k} does the same; again takes it off.`, m === k, C.p < 0)));
-      if (w < 0) parts.push(`<i class="sep" aria-hidden="true"></i>`, b("play", "play from here", "play from here\n\nFrom the word after the cursor.", false, false, RICON.play));
+      if (w < 0) parts.push(`<i class="sep" aria-hidden="true"></i>`, b("play", "play from here", C.at === "after" ? "play from here\n\nFrom the word before the cursor. The space bar does the same." : "play from here\n\nFrom the word after the cursor. The space bar does the same.", false, false, RICON.play));
     }
     const html = parts.join(""); row.dataset.w = String(w);
     if (html === ROW.key) return; ROW.key = html; row.innerHTML = html;
   }
   function rowHover(i) { ROW.hov = i; rowDraw(); }
-  function rowHide() { clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.want = -1; if (ROW.hov >= 0) rowHover(-1); }
-  /* the pointer resting on a word (about a third of a second; a moment when the row is already up) brings the row to it; leaving the
-     words and the row lets it go after a moment, back to the cursor if there is one */
-  $("#txc").addEventListener("pointermove", (e) => {
+  function rowHide() { clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.want = -1; ROW.cv = false; if (ROW.hov >= 0) rowHover(-1); else rowDraw(); }
+  /* nothing stays open: the row shows while the pointer rests on a word (about a third of a second; a moment when a row is already
+     up) or on the cursor between words, and goes a moment after the pointer leaves both it and the row */
+  const nearCaret = (x, y) => { const A = ROW.at; return !!(A && TX.caret && Math.abs(x - A.x) <= 8 && y >= A.top - 3 && y <= A.top + A.hh + 3); };
+  function rowLeave() { if (ROW.want !== -1 || $("#txjr").matches(":hover")) return; ROW.cv = false; rowHover(-1); }
+  function rowWant(i) {  // i: a word, -2 the cursor, -1 neither
+    if (i === ROW.want) return; ROW.want = i; clearTimeout(ROW.t); clearTimeout(ROW.out);
+    const up = ROW.cv ? -2 : ROW.hov; if (i === up) return;
+    if (i === -1) { ROW.out = setTimeout(rowLeave, 320); return; }
+    ROW.t = setTimeout(() => { if (ROW.want !== i || !rowFree()) return; if (i === -2) { ROW.hov = -1; ROW.cv = true; rowDraw(); } else { ROW.cv = false; rowHover(i); } }, i === -2 ? 90 : up !== -1 ? 150 : 340);
+  }
+  $("#txlogi").addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch" || touch || (e.buttons & 1) || TX.ptr) return;
-    const w = e.target.closest && e.target.closest(".xw"), i = w ? +w.dataset.i : -1;
-    if (i === ROW.want) return; ROW.want = i; clearTimeout(ROW.t);
-    if (i < 0) { clearTimeout(ROW.out); ROW.out = setTimeout(() => { if (ROW.want < 0 && !$("#txjr").matches(":hover")) rowHover(-1); }, 320); return; }
-    clearTimeout(ROW.out); ROW.t = setTimeout(() => { if (ROW.want === i && rowFree()) rowHover(i); }, ROW.hov >= 0 ? 150 : 340);
+    if (e.target.closest && e.target.closest("#txjr")) { clearTimeout(ROW.out); clearTimeout(ROW.t); ROW.want = ROW.cv ? -2 : ROW.hov; return; }
+    const w = e.target.closest && e.target.closest("#txc .xw"); rowWant(nearCaret(e.clientX, e.clientY) ? -2 : w ? +w.dataset.i : -1);
   });
-  $("#txlogi").addEventListener("pointerleave", () => { ROW.want = -1; clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.out = setTimeout(() => { if (!$("#txjr").matches(":hover")) rowHover(-1); }, 320); });
+  $("#txlogi").addEventListener("pointerleave", () => { ROW.want = -1; clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.out = setTimeout(rowLeave, 320); });
   $("#txjr").addEventListener("pointerenter", () => { clearTimeout(ROW.out); clearTimeout(ROW.t); });
-  $("#txjr").addEventListener("pointerdown", (e) => e.preventDefault());
-  $("#txjr").addEventListener("click", (e) => { const b = e.target.closest("[data-jr]"); if (!b || b.disabled) return; const k = b.dataset.jr, w = +($("#txjr").dataset.w || -1);
-    if (k === "play") { const i = w >= 0 ? w : TX.caret ? TX.caret.j : -1; if (i >= 0) { playFrom(i); if (TX.caret) TX.caret.used = true; } }
-    else if (k === "edit") editOpen(w);
+  for (const ev of ["pointerdown", "mousedown"]) $("#txjr").addEventListener(ev, (e) => { e.preventDefault(); ROW.press = performance.now(); });
+  $("#txjr").addEventListener("click", (e) => { const b = e.target.closest("[data-jr]"); if (!b || b.disabled) return; const k = b.dataset.jr, w = +($("#txjr").dataset.w || -1); ROW.press = 0;
+    const E = TX.editing; if (E && k !== "play") { commitEdit(); edEnd(E.i, "quiet"); }
+    if (k === "play") { const C = TX.caret, i = w >= 0 ? w : C ? (C.at === "after" ? C.p : C.j) : -1; if (i >= 0) { playFrom(i); if (C) C.used = true; if (E) { E.played = true; E.inp.focus({ preventScroll: true }); } } }
+    else if (k === "edit") editOpen(w, null, "end");
     else if (k === "strike") strike([w]);
     else if (k === "timing") { if (TXI.timing) { rowHide(); caretClear(); TXI.timing.open(w, true); } }
     else if (k === "hist") openHist(w);
@@ -1073,14 +1092,24 @@
      keeps what was typed. "all N" sends the correction to every word written the same way */
   function editField(i, end) {
     const I = info(i), v0 = I.rm ? "" : I.text, inp = h("input", { value: v0, "data-edit": "", "aria-label": "Corrected word", maxlength: "80", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
-    const same = I.rm ? [] : sameAs(i); TX.editing = { i, inp, v0, same, all: false };
+    const same = I.rm ? [] : sameAs(i), E = (TX.editing = { i, inp, v0, same, all: false, typed: false, played: false, t0: performance.now() });
+    inp.addEventListener("input", () => { E.typed = true; });
     inp.addEventListener("keydown", (e) => {
       e.stopPropagation();
+      if (e.key === " " && !e.shiftKey && !E.typed) {  // nothing typed yet: the space bar plays from the word, and pauses; shift and space type one
+        e.preventDefault(); if (!au.paused) au.pause(); else if (!E.played) { playFrom(i); E.played = true; } else au.play().catch(() => {}); return;
+      }
       if (e.key === "Enter") { e.preventDefault(); commitEdit(); end("enter"); }
       else if (e.key === "Tab") { e.preventDefault(); commitEdit(); end(e.shiftKey ? "prev" : "next"); }
       else if (e.key === "Escape") { e.preventDefault(); TX.editing = null; end("esc"); }
     });
-    inp.addEventListener("blur", () => { if (TX.editing && TX.editing.inp === inp) { commitEdit(); end("blur"); } });
+    const gone = () => { if (TX.editing && TX.editing.inp === inp) { commitEdit(); end("blur"); } };
+    inp.addEventListener("blur", () => {  // a press on the row's icons decides for itself what happens to the field
+      if (ROW.press && performance.now() - ROW.press < 700) { setTimeout(() => { if (document.activeElement !== inp) gone(); }, 800); return; } gone(); });
+    inp.addEventListener("mousedown", (e) => {  // the second click of a double-click on the word: its timing, as before
+      if (e.detail < 2 || E.typed || performance.now() - E.t0 > 700 || !TXI.timing) return;
+      e.preventDefault(); TX.editing = null; end("quiet"); TXI.noClick = performance.now(); TXI.timing.open(i, true);
+    });
     if (!same.length) return h("div", { class: "field" }, inp);
     const ab = h("button", { class: "xall", type: "button", "aria-pressed": "false", "data-tip": `every “${v0}”\n\nThe correction goes to all ${same.length + 1} places with exactly these characters, as one step.` }, h("i", { "aria-hidden": "true" }), `all ${same.length + 1}`);
     ab.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -1101,11 +1130,12 @@
       const v = inp.value, m = /^(.*?)([.,;:!?…—–"'”’)\]]*)$/su.exec(v), head = m ? m[1] : v, tail = m ? m[2] : "";
       inp.value = where === "start" ? seed + v : head + seed + tail; const at = where === "start" ? seed.length : head.length + seed.length;
       fit(); inp.focus({ preventScroll: true }); inp.setSelectionRange(at, at);
-    } else { fit(); inp.focus({ preventScroll: true }); inp.select(); }
-    inp.addEventListener("input", fit); el.classList.add("xeding"); jumpTo(i);
+    } else if (where === "end" || typeof where === "number") { fit(); inp.focus({ preventScroll: true }); const at = where === "end" ? inp.value.length : clamp(where, 0, inp.value.length); inp.setSelectionRange(at, at); }
+    else { fit(); inp.focus({ preventScroll: true }); inp.select(); }
+    inp.addEventListener("input", fit); el.classList.add("xeding"); jumpTo(i); rowDraw();
   }
   function edEnd(i, how) {
-    const box = $("#txed"); box.hidden = true; box.replaceChildren(); $$("#txc .xeding").forEach((x) => x.classList.remove("xeding"));
+    const box = $("#txed"); box.hidden = true; box.replaceChildren(); $$("#txc .xeding").forEach((x) => x.classList.remove("xeding")); rowDraw();
     if (how === "next" || how === "prev") { const j = step(i, how === "prev" ? -1 : 1); requestAnimationFrame(() => (j >= 0 ? editOpen(j) : wordCaret(i))); return; }
     if (how === "enter" || how === "esc") requestAnimationFrame(() => { wordCaret(i); });
   }
@@ -1472,7 +1502,7 @@
     return [Math.max(40, cw), Math.max(24, ch), ch];
   };
   /* a word tapped on the picture opens its card in the transcript (the thumbnail keeps its own word sheet) */
-  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); toView(i); requestAnimationFrame(() => wordCaret(i)); };
+  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); editOpen(i, null, "end"); };
   /* a message the studio would have shown on its old page (no recording, sign-in needed, not processed yet) */
   if (typeof block === "function") { const block0 = block; block = function (html) { block0(html); blocked(html); }; }
   function blocked(html) { tx.classList.add("xon"); $("#txc").innerHTML = `<p class="empty">${html}</p>`; }

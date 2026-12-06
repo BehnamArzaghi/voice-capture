@@ -629,35 +629,41 @@ async def t_transcript(p, base):
             hp = await pg.evaluate(f"[document.getElementById('au').paused, document.getElementById('au').currentTime, window.__tx.info({k}).s]")
             C(not hp[0] and hp[2] - 0.35 <= hp[1] <= hp[2] + 0.8, f"transcript: the row's play plays from that word ({name})", hp)
             await pg.evaluate("document.getElementById('au').pause()"); await pg.mouse.move(5, h - 5); await pg.wait_for_timeout(300)
-        # a click on a word works as in plain text: the cursor after it, the word lit, its row of icons; no card, nothing to type into
+        # a click on a word opens it for correcting, its cursor where the click was; no card opens, and on a computer no row stays up
         i = await pg.evaluate("[...document.querySelectorAll('#txc .xw')].find(e => e.textContent.trim() === 'Whitehead').dataset.i")
-        await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(300)
-        cw = await pg.evaluate("""() => { const r = document.getElementById('txjr'); return { caret: window.__tx.state.caret, pin: window.__tx.state.pin, card: document.getElementById('txinsp').hidden,
-          mode: !r.hidden && r.dataset.mode, row: [...r.querySelectorAll('[data-jr]')].map((b) => b.dataset.jr), focus: document.activeElement.tagName }; }""")
-        C(cw["caret"] and cw["caret"]["at"] == "after" and cw["caret"]["p"] == int(i) and cw["pin"] == int(i) and cw["card"] and cw["mode"] == "caret" and {"play", "edit", "strike", "timing", "more", "join", "line"} <= set(cw["row"]) and cw["focus"] != "INPUT",
-          f"transcript: a click puts the cursor after the word and lights it, with its row of icons; no card opens ({name})", cw)
+        wb = await pg.locator(f"#txc [data-i='{i}']").bounding_box()
+        if mob: await pg.touchscreen.tap(wb["x"] + wb["width"] * 0.4, wb["y"] + wb["height"] / 2)
+        else: await pg.mouse.click(wb["x"] + wb["width"] * 0.4, wb["y"] + wb["height"] / 2)
+        await pg.wait_for_timeout(300)
+        cw = await pg.evaluate("""() => { const r = document.getElementById('txjr'), x = document.querySelector('#txed input'); return { ed: !document.getElementById('txed').hidden, v: x && x.value, a: x && x.selectionStart, b: x && x.selectionEnd,
+          focus: document.activeElement.getAttribute('aria-label'), card: document.getElementById('txinsp').hidden, row: r.hidden ? '' : r.dataset.mode, icons: [...r.querySelectorAll('[data-jr]')].map((b) => b.dataset.jr), pin: window.__tx.state.pin }; }""")
+        C(cw["ed"] and cw["v"] == "Whitehead" and 1 <= cw["a"] == cw["b"] <= 7 and cw["focus"] == "Corrected word" and cw["card"] and cw["pin"] == -1
+          and (cw["row"] == "edit" and {"play", "strike", "timing", "more"} <= set(cw["icons"]) and "edit" not in cw["icons"] if mob else cw["row"] == ""),
+          f"transcript: a click on a word opens it for correcting, the cursor where the click was{'; its icons over it' if mob else ''} ({name})", cw)
         await pg.screenshot(path=f"{H.OUT}/tx_word_{name}.png")
-        if not mob:
-            # the space bar plays from the word, never types into it; a second press pauses
-            await pg.keyboard.press(" "); await pg.wait_for_timeout(450)
-            sp = await pg.evaluate(f"[document.getElementById('au').paused, document.getElementById('au').currentTime, window.__tx.info({i}).s, JSON.stringify(window.__studio.fixes)]")
-            C(not sp[0] and sp[2] - 0.35 <= sp[1] <= sp[2] + 0.8 and sp[3] == "{}", f"transcript: space plays from the word at the cursor, and changes nothing ({name})", sp)
-            await pg.keyboard.press(" "); await pg.wait_for_timeout(150)
-            C(await pg.evaluate("document.getElementById('au').paused"), f"transcript: space again pauses ({name})")
-            # typing corrects the word in place: the letter goes where the cursor is, after the word
-            await pg.keyboard.press("s"); await pg.wait_for_timeout(250)
-            ed = await pg.evaluate("[!document.getElementById('txed').hidden, (document.querySelector('#txed input') || {}).value, document.activeElement.getAttribute('aria-label')]")
-            C(ed == [True, "Whiteheads", "Corrected word"], f"transcript: typing at the cursor corrects the word in place ({name})", ed)
-        else:
-            # on a phone the pencil opens the word ready to type
-            await pg.tap("#txjr [data-jr=edit]"); await pg.wait_for_timeout(250)
-            C(await pg.evaluate("document.activeElement && document.activeElement.getAttribute('aria-label') === 'Corrected word' && document.activeElement.selectionEnd > 0"), f"transcript: the pencil opens the word ready to type ({name})")
-            await pg.keyboard.type("Whiteheads")
+        # before anything is typed, the space bar plays from the word and pauses; it never types a blank
+        await pg.keyboard.press(" "); await pg.wait_for_timeout(450)
+        sp = await pg.evaluate(f"[document.getElementById('au').paused, document.getElementById('au').currentTime, window.__tx.info({i}).s, document.querySelector('#txed input').value]")
+        C(not sp[0] and sp[2] - 0.35 <= sp[1] <= sp[2] + 0.8 and sp[3] == "Whitehead", f"transcript: space plays from the word, and types nothing ({name})", sp)
+        await pg.keyboard.press(" "); await pg.wait_for_timeout(150)
+        C(await pg.evaluate("document.getElementById('au').paused"), f"transcript: space again pauses ({name})")
+        # typing corrects it where the cursor is
+        await pg.keyboard.press("End"); await pg.keyboard.type("s"); await pg.wait_for_timeout(150)
+        C(await pg.evaluate("document.querySelector('#txed input').value") == "Whiteheads", f"transcript: typing corrects the word in place ({name})")
         await pg.screenshot(path=f"{H.OUT}/tx_edit_{name}.png")
         await pg.keyboard.press("Enter"); await pg.wait_for_timeout(450)
-        fx = await pg.evaluate(f"[window.__studio.fixes, document.getElementById('txed').hidden, window.__tx.state.caret, document.getElementById('txinsp').hidden]")
-        C(fx[0].get(i) == "Whiteheads" and fx[1] and fx[2] and fx[2]["p"] == int(i) and fx[3], f"transcript: enter keeps the correction; the cursor is back after the word ({name})", fx)
+        fx = await pg.evaluate(f"[window.__studio.fixes, document.getElementById('txed').hidden, window.__tx.state.caret, document.getElementById('txinsp').hidden, document.getElementById('txjr').hidden]")
+        C(fx[0].get(i) == "Whiteheads" and fx[1] and fx[2] and fx[2]["p"] == int(i) and fx[3] and fx[4], f"transcript: enter keeps the correction; only the cursor stays, after the word ({name})", fx)
         C(await pg.evaluate(f"!!document.querySelector('#txc [data-i=\"{i}\"] .crd')"), f"transcript: a corrected word carries its orange dot ({name})")
+        if not mob:
+            # the joins and the marks show while the pointer is on the cursor, and go when it leaves
+            ca = await pg.locator("#txcaret").bounding_box()
+            await pg.mouse.move(ca["x"] + 1, ca["y"] + ca["height"] / 2, steps=3); await pg.wait_for_timeout(400)
+            cr = await pg.evaluate("(() => { const r = document.getElementById('txjr'); return [r.hidden ? '' : r.dataset.mode, [...r.querySelectorAll('[data-jr]')].map((b) => b.dataset.jr)]; })()")
+            C(cr[0] == "caret" and {"join", "line", "m,", "play"} <= set(cr[1]), f"transcript: on the cursor, its row of joins and marks shows ({name})", cr)
+            await pg.screenshot(path=f"{H.OUT}/tx_caretrow_{name}.png")
+            await pg.mouse.move(5, h - 5, steps=3); await pg.wait_for_timeout(700)
+            C(await pg.evaluate("document.getElementById('txjr').hidden"), f"transcript: away from the cursor, the row goes ({name})")
         # the dot shows the word's history; a tap on an earlier version brings it back
         db = await pg.locator(f"#txc [data-cr='{i}']").bounding_box()
         if mob: await pg.touchscreen.tap(db["x"] + 2, db["y"] + 2)
@@ -670,9 +676,9 @@ async def t_transcript(p, base):
         await pg.click("#txhist .xhist button"); await pg.wait_for_timeout(450)
         rv = await pg.evaluate(f"[window.__studio.fixes, document.getElementById('txhist').hidden, !!document.querySelector('#txc [data-cr=\"{i}\"]'), window.__tx.state.past.slice(-1)[0].label]")
         C(i not in rv[0] and rv[1] and not rv[2], f"history: a tap on the heard version takes the correction back, as one step ({name})", rv)
-        # the pencil, then tab: keeps it and goes on to the next word
-        await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(200); await pg.click("#txjr [data-jr=edit]"); await pg.wait_for_timeout(200)
-        await pg.keyboard.type("Whiteheads"); await pg.keyboard.press("Tab"); await pg.wait_for_timeout(400)
+        # tab keeps it and goes on to the next word
+        await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(200)
+        await pg.fill("#txed input", "Whiteheads"); await pg.keyboard.press("Tab"); await pg.wait_for_timeout(400)
         st = await pg.evaluate("[window.__tx.state.editing && window.__tx.state.editing.i, document.activeElement && document.activeElement.getAttribute('aria-label'), window.__studio.fixes]")
         C(st[0] and st[0] > int(i) and st[1] == "Corrected word" and st[2].get(i) == "Whiteheads", f"transcript: tab keeps the word and opens the next for correcting ({name})", st)
         hs2 = await pg.evaluate(f"window.__tx.histOf({i}).map((v) => v.t)")
@@ -683,9 +689,8 @@ async def t_transcript(p, base):
         j = await pg.evaluate("[...document.querySelectorAll('#txc .xw')][4].dataset.i")
         jt = await pg.evaluate(f"window.__tx.info({j}).text")
         await pg.click(f"#txc [data-i='{j}']"); await pg.wait_for_timeout(200)
-        if mob: await pg.tap("#txjr [data-jr=edit]"); await pg.wait_for_timeout(200)
-        await pg.keyboard.type("zz"); await pg.mouse.click(5, h - 5); await pg.wait_for_timeout(350)
-        C((await pg.evaluate("window.__studio.fixes")).get(j) == ("zz" if mob else jt + "zz") and await pg.evaluate("document.getElementById('txed').hidden"), f"transcript: tapping away keeps the typed word ({name})")
+        await pg.keyboard.press("End"); await pg.keyboard.type("zz"); await pg.mouse.click(5, h - 5); await pg.wait_for_timeout(350)
+        C((await pg.evaluate("window.__studio.fixes")).get(j) == jt + "zz" and await pg.evaluate("document.getElementById('txed').hidden"), f"transcript: tapping away keeps the typed word ({name})")
         await pg.click("#txundo"); await pg.wait_for_timeout(300)
         # scrolled away from the playing word: a prompt to go back to it
         await pg.evaluate("au.currentTime = 2; window.__tx.state.userScroll = performance.now(); document.getElementById('txlog').scrollTop = 99999; document.getElementById('txlog').dispatchEvent(new Event('scroll'))"); await pg.wait_for_timeout(300)
@@ -756,11 +761,14 @@ async def t_transcript(p, base):
         sp2 = await pg.evaluate("window.__studio.P.spans")
         C(len(sp2) == 1 and sp2[0]["a"] == a0 + 3, f"stretch: words given back to the default look leave the stretch ({name})", sp2)
         await pg.keyboard.press("Escape")
-        # keys: arrows step word by word with the cursor after each; the row's strike strikes it; the map and scrub exist
+        # keys: arrows step the cursor word by word; a word's row strikes it (resting on it with a mouse, a tap on a phone); the map and scrub exist
         await pg.evaluate(f"window.__tx.wordCaret({int(i) + 3})"); await pg.keyboard.press("ArrowRight"); await pg.wait_for_timeout(200)
-        pin = await pg.evaluate("[window.__tx.state.pin, window.__tx.state.caret.p]")
-        await pg.click("#txjr [data-jr=strike]"); await pg.wait_for_timeout(300)
-        C(pin[0] > int(i) + 3 and pin[0] == pin[1] and (await pg.evaluate("window.__studio.fixes")).get(str(pin[0])) == "", f"transcript: → steps to the next word; the row's strike strikes it ({name})", pin)
+        q = await pg.evaluate("window.__tx.state.caret.p")
+        qb = await pg.locator(f"#txc [data-i='{q}']").bounding_box()
+        if mob: await pg.touchscreen.tap(qb["x"] + qb["width"] / 2, qb["y"] + qb["height"] / 2)
+        else: await pg.mouse.move(qb["x"] + qb["width"] / 2, qb["y"] + qb["height"] / 2, steps=3)
+        await pg.wait_for_timeout(500); await pg.click("#txjr [data-jr=strike]"); await pg.wait_for_timeout(300)
+        C(q > int(i) + 3 and (await pg.evaluate("window.__studio.fixes")).get(str(q)) == "", f"transcript: → steps the cursor to the next word; the word's row strikes it ({name})", q)
         await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
         C(any('"fixes":{' in x and '""' in x for x in H.SAVES), f"transcript: edits save to Drive like the word sheet's ({name})")
         sc = await pg.evaluate("""() => { const s = document.getElementById('txscrub'), r = s.querySelector('.trk').getBoundingClientRect(), pb = document.getElementById('txpb');
@@ -973,7 +981,7 @@ async def t_timeline(p, base):
             tm = await pg.evaluate(f"[{S}.P.times['{i}'], window.__tx.state.past.length]")
             C(tm[0] and abs(tm[0][0] - (s0 + 0.02)) < 0.002, f"timing: the arrows nudge it by 10 ms ({name})", tm)
         else:
-            # on a phone: the word card's "timing"
+            # on a phone: the timing icon over the word being corrected
             await pg.click(f"#txc [data-i='{i}']"); await pg.wait_for_timeout(250)
             await pg.click("#txjr [data-jr=timing]"); await pg.wait_for_timeout(400)
             C(await pg.evaluate("!document.getElementById('txtime').hidden"), f"timing: the word's timing icon opens it ({name})")
@@ -1202,7 +1210,7 @@ async def t_lines(p, base):
             br = await pg.evaluate(f"[({S}.P.breaks || {{}})[{j}], {T}.phraseStarts().has({j}), !![...document.querySelectorAll('#txc .blk')].find(b => +b.querySelector('.xw').dataset.i === {j})]")
             C(br == [1, True, True], f"cursor: enter starts a new phrase at the word, in the captions and the transcript ({name})", br)
             n0 = await pg.evaluate(f"{T}.state.past.length")
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')")
+            await at_edge(j)
             if mob:
                 n1 = await pg.evaluate(f"[document.querySelector('#txjr [data-jr=line]').disabled, document.querySelector('#txjr [data-jr=line]').getAttribute('aria-pressed')]")
                 C(n1 == [True, "true"], f"cursor: where a line already starts, its button shows it and adds nothing ({name})", n1)
@@ -1214,32 +1222,32 @@ async def t_lines(p, base):
             rr = await pg.evaluate("(() => { const r = document.getElementById('txjr').getBoundingClientRect(), L = document.getElementById('txlog').getBoundingClientRect(); return [r.left >= 0 && r.right <= innerWidth + 0.5, r.top >= L.top + 10 && r.bottom <= L.bottom]; })()")
             C(rr == [True, True], f"cursor: its row is inside the screen and the transcript ({name})", rr)
             # backspace: the new line goes (same phrase, a space), then the space goes (joined)
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("Backspace")
+            await at_edge(j); await press("Backspace")
             bk = await pg.evaluate(f"[({S}.P.breaks || {{}})[{j}], {T}.phraseStarts().has({j}), {T}.jState({j})]")
             C(bk == [0, False, "space"], f"cursor: backspace joins the two lines into one phrase ({name})", bk)
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("Backspace")
+            await at_edge(j); await press("Backspace")
             gl = await pg.evaluate(f"(() => {{ const a = {SW}({pv}), c = {SW}({j}); return [({S}.P.breaks || {{}})[{j}], !!document.querySelector('#txc .sp.gl[data-j=\"{j}\"]'), a && c ? Math.abs(c.x - (a.x + a.width)) : -1, c && c.glue]; }})()")
             C(gl[0] == -1 and gl[1] and 0 <= gl[2] < 0.6 and gl[3], f"cursor: backspace again joins the words with no space, on screen too ({name})", gl)
             await pg.screenshot(path=f"{H.OUT}/ln_joined_{name}.png")
             # shift and space (or its button) give the space back
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(" ")
+            await at_edge(j); await press(" ")
             C(await pg.evaluate(f"({S}.P.breaks || {{}})[{j}]") == 0, f"cursor: shift-space gives the space back ({name})")
             for _ in range(4): await pg.click("#txundo"); await pg.wait_for_timeout(250)
             C(await pg.evaluate(f"Object.keys({S}.P.breaks || {{}}).length") == 0, f"cursor: undo takes the joins back ({name})")
             # a mark typed at the cursor follows the word before it; a full stop gives the next word a capital
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(",")
+            await at_edge(j); await press(",")
             pa = await pg.evaluate(f"[({S}.P.punctAdd || {{}})[{pv}], (document.querySelector('#txc .pa[data-pa=\"{pv}\"]') || {{}}).textContent, {SW}({pv}).text, {S}.P.punct]")
             C(pa[0] == "," and pa[1] == "," and (pa[2].endswith(",") or not pa[3]), f"marks: a comma typed at the cursor follows the word, in the captions too ({name})", pa)
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(".")
+            await at_edge(j); await press(".")
             cap = await pg.evaluate(f"[({S}.P.punctAdd || {{}})[{pv}], document.querySelector('#txc .xw[data-i=\"{j}\"]').textContent, {SW}({j}).text]")
             C(cap[0] == "." and cap[1][:1].isupper() and (cap[2][:1].isupper() or cap[2][:1] == cap[2][:1].lower() == cap[2][:1].upper()), f"marks: a full stop gives the next word a capital, in the transcript and the captions ({name})", cap)
             if not mob:
-                await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press(".")
+                await at_edge(j); await press(".")
                 C(await pg.evaluate(f"({S}.P.punctAdd || {{}})[{pv}]") == "…", f"marks: a second full stop trails off (…) ({name})")
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("Backspace")
+            await at_edge(j); await press("Backspace")
             C(await pg.evaluate(f"({S}.P.punctAdd || {{}})[{pv}] == null"), f"marks: backspace takes the mark off first ({name})")
             # a hyphen joins the next word with no space
-            await pg.evaluate(f"{T}.caretAt({j}, 'before')"); await press("-")
+            await at_edge(j); await press("-")
             hy = await pg.evaluate(f"(() => {{ const a = {SW}({pv}), c = {SW}({j}); return [({S}.P.punctAdd || {{}})[{pv}], {T}.glued({j}), a.text.endsWith('-'), Math.abs(c.x - (a.x + a.width)) < 0.6 || c.base !== a.base]; }})()")
             C(hy == ["-", True, True, True], f"hyphen: a hyphen joins the next word with no gap ({name})", hy)
             await pg.screenshot(path=f"{H.OUT}/ln_hyphen_{name}.png")
