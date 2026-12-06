@@ -1031,10 +1031,13 @@
     $("#txratev").textContent = String(+r.toFixed(2)).replace(/^0\./, ".") + "×"; d.querySelector(".arc").style.strokeDasharray = `${(f * 75).toFixed(2)} 100`;
   }
   (() => { const d = $("#txrate"); let D = null;
-    d.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); D = { y: e.clientY, x: e.clientX, r: +prefs.rate || 1, moved: false }; d.setPointerCapture(e.pointerId); d.classList.add("live"); });
-    d.addEventListener("pointermove", (e) => { if (!D) return; const m = (D.y - e.clientY) + (e.clientX - D.x) * 0.5; if (Math.abs(m) > 3) D.moved = true; if (D.moved) rateSet(D.r + m / 100); });
+    d.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); try { d.setPointerCapture(e.pointerId); } catch (er) { return; } D = { id: e.pointerId, y: e.clientY, x: e.clientX, r: +prefs.rate || 1, moved: false }; d.classList.add("live"); });
+    // a press that ended unheard (no button any more) or was cancelled changes nothing more: hovering never turns the dial
+    const drop = () => { if (!D) return; const was = D; D = null; d.classList.remove("live"); if (was.moved) savePrefs(); };
+    d.addEventListener("pointermove", (e) => { if (!D || e.pointerId !== D.id) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drop(); return; }
+      const m = (D.y - e.clientY) + (e.clientX - D.x) * 0.5; if (Math.abs(m) > 3) D.moved = true; if (D.moved) rateSet(D.r + m / 100); });
     const up = () => { if (!D) return; const was = D; D = null; d.classList.remove("live"); if (!was.moved) { const r = +prefs.rate || 1, nx = RSTEPS.find((x) => x > r + 0.001); rateSet(nx || RSTEPS[0]); } savePrefs(); };
-    d.addEventListener("pointerup", up); d.addEventListener("pointercancel", up);
+    d.addEventListener("pointerup", up); d.addEventListener("pointercancel", drop); d.addEventListener("lostpointercapture", drop);
     d.addEventListener("dblclick", () => rateSet(1, true));
     d.addEventListener("wheel", (e) => { e.preventDefault(); rateSet((+prefs.rate || 1) + (e.deltaY < 0 ? 0.05 : -0.05), true); }, { passive: false });
     d.addEventListener("keydown", (e) => { const k = e.key; if (k === "ArrowUp" || k === "ArrowRight") rateSet((+prefs.rate || 1) + 0.05, true); else if (k === "ArrowDown" || k === "ArrowLeft") rateSet((+prefs.rate || 1) - 0.05, true); else if (k === "Home" || k === "Enter" || k === " ") rateSet(1, true); else return; e.preventDefault(); e.stopPropagation(); });
@@ -1071,8 +1074,13 @@
     $("#txph").style.left = (t / dur) * r.width + "px";
     $("#txpbt").textContent = `${fmt(t)} / ${fmt(dur)}`;
   }
-  (() => { const s = $("#txscrub"); let down = false; const go = (e) => { const r = s.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * (data.duration || au.duration || 0)); drawScrub(); };
-    s.addEventListener("pointerdown", (e) => { down = true; s.setPointerCapture(e.pointerId); go(e); }); s.addEventListener("pointermove", (e) => { if (down) go(e); }); s.addEventListener("pointerup", () => (down = false)); })();
+  /* the scrub seeks only while it is pressed: a press it never hears end (a cancelled pointer, lost capture, a button let go
+     elsewhere) is over at the next move without a button, so a pointer passing over the play bar never moves the playback */
+  (() => { const s = $("#txscrub"); let down = -1; const go = (e) => { const r = s.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * (data.duration || au.duration || 0)); drawScrub(); };
+    const end = () => (down = -1);
+    s.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); try { s.setPointerCapture(e.pointerId); } catch (er) { return; } down = e.pointerId; go(e); });
+    s.addEventListener("pointermove", (e) => { if (down !== e.pointerId) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { end(); return; } go(e); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((k) => s.addEventListener(k, end)); })();
   function nowIndex(t) { let lo = 0, hi = N() - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (WT(m)[0] <= t) { k = m; lo = m + 1; } else hi = m - 1; } return k; }
   function nowMark(force) {
     if (!TX.open || !base) return; const k = nowIndex(au.currentTime || 0);

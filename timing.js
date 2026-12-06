@@ -171,6 +171,9 @@
   }
   addEventListener("pointermove", (e) => {
     const H = M.press;
+    // the button was let go unheard: a drag ends as shown; a hold not yet armed, or a press that never moved (on the sound:
+    // a seek), does nothing
+    if ((H || M.drag) && e.pointerType !== "touch" && !(e.buttons & 1)) { const D = M.drag; up((H && H.on) || (D && D.moved) ? e : { type: "pointercancel", pointerId: e.pointerId, clientX: e.clientX }); return; }
     if (H && !H.on && e.pointerId === H.id) { if (Math.hypot(e.clientX - H.x0, e.clientY - H.y0) > 5) { clearTimeout(H.timer); H.w.classList.remove("hold"); M.press = null; } return; }
     const D = M.drag; if (!D || !M.open) return;
     if (Math.abs(e.clientX - D.x0) > 2) D.moved = true;

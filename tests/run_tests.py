@@ -969,6 +969,27 @@ async def t_edit(p, base):
             op = await pg.evaluate("getComputedStyle(document.getElementById('txpb')).opacity")
             C(float(op) > 0.9, f"play bar: shows over the picture when the pointer is there ({name})", op)
             await pg.screenshot(path=f"{H.OUT}/ed_playbar_{name}.png")
+            # a pointer passing over the play bar never moves the playback, even after a press the scrub never heard end
+            # (here: a press whose pointer capture fails, as a cancelled or vanished pointer would leave it)
+            sb = await pg.locator("#txscrub").bounding_box(); y = sb["y"] + sb["height"] / 2
+            await pg.evaluate(f"(() => {{ const s = document.getElementById('txscrub'); s.dispatchEvent(new PointerEvent('pointerdown', {{pointerId: 77, button: 0, buttons: 1, clientX: {sb['x'] + 5}, clientY: {y}, bubbles: true}})); }})()")
+            await pg.evaluate("document.getElementById('au').currentTime = 20"); await pg.wait_for_timeout(100)
+            await pg.mouse.move(sb["x"] + sb["width"] * 0.2, y); await pg.mouse.move(sb["x"] + sb["width"] * 0.8, y, steps=6); await pg.wait_for_timeout(150)
+            t3 = await pg.evaluate("document.getElementById('au').currentTime")
+            C(abs(t3 - 20) < 0.05, f"play bar: hovering over the scrub never moves the playback ({name})", t3)
+            # a press and drag on the scrub still seeks, and stops with the button
+            await pg.mouse.move(sb["x"] + sb["width"] * 0.25, y); await pg.mouse.down(); await pg.mouse.move(sb["x"] + sb["width"] * 0.5, y, steps=4); await pg.mouse.up(); await pg.wait_for_timeout(100)
+            dur = await pg.evaluate("window.__studio.data.duration || document.getElementById('au').duration")
+            t4 = await pg.evaluate("document.getElementById('au').currentTime")
+            await pg.mouse.move(sb["x"] + sb["width"] * 0.9, y, steps=4); await pg.wait_for_timeout(100)
+            t5 = await pg.evaluate("document.getElementById('au').currentTime")
+            C(abs(t4 - dur * 0.5) < dur * 0.03 and abs(t5 - t4) < 0.3, f"play bar: dragging the scrub seeks, and stops when let go ({name})", [t4, t5, dur])
+            # the speed dial ignores a pointer passing over it after a press it never heard end
+            r0 = await pg.evaluate("document.getElementById('au').playbackRate")
+            await pg.evaluate("(() => { const d = document.getElementById('txrate'), r = d.getBoundingClientRect(); d.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 78, button: 0, buttons: 1, clientX: r.x + 10, clientY: r.y + 10, bubbles: true})); })()")
+            db0 = await pg.locator("#txrate").bounding_box()
+            await pg.mouse.move(db0["x"] + 10, db0["y"] + 10); await pg.mouse.move(db0["x"] + 10, db0["y"] - 60, steps=5); await pg.wait_for_timeout(100)
+            C(await pg.evaluate("document.getElementById('au').playbackRate") == r0, f"speed dial: hovering never turns it ({name})")
         # the speed dial: drag up for faster; a double-click goes back to 1×
         db = await pg.locator("#txrate").bounding_box()
         await pg.mouse.move(db["x"] + 16, db["y"] + 16); await pg.mouse.down(); await pg.mouse.move(db["x"] + 16, db["y"] - 34, steps=5); await pg.mouse.up(); await pg.wait_for_timeout(150)

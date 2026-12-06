@@ -266,6 +266,8 @@
   });
   tlin.addEventListener("pointermove", (e) => {
     const D = TL.drag; if (!D || e.pointerId !== D.id) return;
+    // the button was let go where the timeline did not hear it: a drag ends as shown; a press that never moved does nothing
+    if (e.pointerType !== "touch" && !(e.buttons & 1)) { up(D.moved ? e : { type: "pointercancel", pointerId: D.id }); return; }
     const dx = e.clientX - D.x0; if (Math.abs(dx) > (D.touch ? 8 : 3)) D.moved = true;
     if (D.kind === "press") { if (D.moved) { clearTimeout(D.timer); TL.drag = null; } return; }
     if (D.kind === "wtap") { if (D.moved) TL.drag = null; return; }
@@ -287,6 +289,8 @@
     if (D.kind === "edge" || D.kind === "body") { if (D.moved) commit(D); else draw(); }
   };
   tlin.addEventListener("pointerup", up); tlin.addEventListener("pointercancel", up);
+  // capture lost mid-drag (the page hid, the browser took the pointer): the drag ends where it was, nothing is applied
+  tlin.addEventListener("lostpointercapture", (e) => { const D = TL.drag; if (D && e.pointerId === D.id && D.kind !== "press" && D.kind !== "tap" && D.kind !== "wtap") up({ type: "pointercancel", pointerId: D.id }); });
   // dragging near either end of the timeline carries it along
   const PAN = { v: 0, raf: 0, e: null };
   function edgePan(e) {
