@@ -2,7 +2,7 @@
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
   python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
-  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit, lines)
+  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit, lines, panels)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
 """
@@ -831,8 +831,8 @@ async def t_transcript(p, base):
         C(await pg.evaluate("window.__studio.P.preset") == p0, f"transcript: undo takes the look back ({name})")
         await pg.evaluate("document.querySelector('#txctl [data-sec=colour]').open = true; document.querySelector('#txctl [data-sec=voice]').open = true")
         await pg.click("#txctl .pal[data-v=Cobalt]"); await pg.wait_for_timeout(200)
-        # sliders are meters (Arzaghi.meter): a drag across the cells is one change, and one undo step
-        cells = pg.locator("#txctl [data-k=lift] .cells"); await cells.scroll_into_view_if_needed(); bb = await cells.bounding_box()
+        # quantities are effect cards: a drag across one is one change, and one undo step
+        cells = pg.locator("#txctl [data-k=lift]"); await cells.scroll_into_view_if_needed(); bb = await cells.bounding_box()
         await pg.mouse.move(bb["x"] + bb["width"] * 0.7, bb["y"] + bb["height"] / 2); await pg.mouse.down()
         await pg.mouse.move(bb["x"] + bb["width"] * 0.75, bb["y"] + bb["height"] / 2); await pg.mouse.move(bb["x"] + bb["width"] * 0.8, bb["y"] + bb["height"] / 2); await pg.mouse.up(); await pg.wait_for_timeout(300)
         st = await pg.evaluate("[window.__studio.P.palette, window.__studio.P.lift, window.__tx.state.past.length]")
@@ -1426,9 +1426,9 @@ async def t_panels(p, base):
             fz = await pg.evaluate("""() => { const f = document.querySelector('#txctl .fonts'), c = document.querySelector('#txlooks .lk[data-look=Poster]');
               return { h: f.getBoundingClientRect().height, n: f.children.length, aa: [...f.children].every((b) => b.textContent === 'Aa' && b.style.fontFamily),
                 bg: getComputedStyle(c).backgroundColor, tiles: document.querySelectorAll('#txctl .xtl svg').length, i: document.querySelectorAll('#txctl summary .xsi').length,
-                en: getComputedStyle(document.querySelector('#txctl .en-blur span')).filter }; }""")
+                mo: document.querySelectorAll('#txctl .xmo').length }; }""")
             C(fz["aa"] and fz["h"] < 200 and fz["n"] > 8, f"looks: every face as Aa in itself, in a compact grid ({name})", fz)
-            C(fz["bg"] not in ("rgba(0, 0, 0, 0)", "") and fz["tiles"] >= 8 and fz["i"] >= 6 and "blur" in fz["en"], f"looks: chips in their own colours, layouts as pictures, entrances in their motion, an i per section ({name})", fz)
+            C(fz["bg"] not in ("rgba(0, 0, 0, 0)", "") and fz["tiles"] >= 8 and fz["i"] >= 6 and fz["mo"] == 11, f"looks: chips in their own colours, layouts as pictures, chips that play their motion, an i per section ({name})", fz)
             # a choice under a resting pointer shows on the picture, saves nothing and leaves no step; leaving puts the look back; a click keeps it
             f0, n0 = await pg.evaluate(f"[window.__studio.P.font, {T}.state.past.length]")
             other = await pg.evaluate(f"[...document.querySelectorAll('#txctl .fo')].map((b) => b.dataset.v).find((v) => v !== '{f0}')")
@@ -1442,6 +1442,70 @@ async def t_panels(p, base):
             k = await pg.evaluate(f"[window.__studio.P.font, {T}.state.past.length, {T}.state.past.slice(-1)[0].label, document.querySelector(`#txctl .fo[data-v='{other}']`).getAttribute('aria-pressed')]")
             C(k[0] == other and k[1] == n0 + 1 and k[2].startswith("type") and k[3] == "true" and any(other in x for x in H.SAVES), f"looks: a click keeps the face, one step, saved ({name})", [k, len(H.SAVES)])
             await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            # the quantities are effect cards: compact, the amount as a band, no meters, the section's note only behind its i
+            await pg.evaluate("document.querySelectorAll('#txctl details').forEach((d) => d.open = ['voice', 'meaning', 'motion', 'format'].includes(d.dataset.sec))"); await pg.wait_for_timeout(300)
+            fc = await pg.evaluate("""() => { const v = document.querySelector('#txctl [data-sec=voice]'), g = v.querySelector('.fxg'), c = v.querySelector('[data-k=lift]');
+              return { n: v.querySelectorAll('.fxc').length, gh: g.getBoundingClientRect().height, meters: document.querySelectorAll('#txctl .ds-meter').length, notes: document.querySelectorAll('#txctl .xfirst').length,
+                tip: v.querySelector('summary .xsi').dataset.tip, role: c.getAttribute('role'), a: c.style.getPropertyValue('--a'), name: c.textContent.replace(/[0-9.]/g, ''),
+                face: getComputedStyle(c.querySelector('.fxw')).fontFamily, cols: getComputedStyle(g).gridTemplateColumns.split(' ').length }; }""")
+            C(fc["n"] == 8 and fc["gh"] < 140 and fc["cols"] >= 3 and not fc["meters"] and fc["role"] == "slider" and fc["a"] and fc["name"] == "lift" and fc["face"].strip("'\"") == await pg.evaluate("window.__studio.P.font"),
+              f"cards: the voice's eight quantities as small cards in the captions' face, three to a line, no meters ({name})", fc)
+            C(not fc["notes"] and "shape the letters" in fc["tip"], f"cards: a section's note only behind its i, no note under its name ({name})", fc)
+            # a tap turns an effect full on, a tap at full turns it off, each one step; a measure is set where it is tapped
+            n0 = await pg.evaluate(f"{T}.state.past.length"); tr0 = await pg.evaluate("window.__studio.P.trace")
+            await pg.click("#txctl [data-k=trace]"); await pg.wait_for_timeout(300)
+            t1 = await pg.evaluate(f"[window.__studio.P.trace, {T}.state.past.length, document.querySelector('#txctl [data-k=trace]').getAttribute('aria-valuenow')]")
+            await pg.click("#txctl [data-k=trace]"); await pg.wait_for_timeout(300)
+            t2 = await pg.evaluate(f"[window.__studio.P.trace, {T}.state.past.length, document.querySelector('#txctl [data-k=trace]').classList.contains('z')]")
+            C(tr0 < 1 and t1[0] == 1 and t1[1] == n0 + 1 and t1[2] == "1" and t2[0] == 0 and t2[1] == n0 + 2 and t2[2], f"cards: a tap turns an effect full on, a tap at full turns it off, one step each ({name})", [tr0, t1, t2])
+            sz = await pg.locator("#txctl [data-k=size]").bounding_box()
+            await pg.mouse.click(sz["x"] + sz["width"] * 0.25, sz["y"] + sz["height"] / 2); await pg.wait_for_timeout(300)
+            C(abs(await pg.evaluate("window.__studio.P.size") - 75) <= 2, f"cards: a tap on a measure sets it where it was tapped ({name})", await pg.evaluate("window.__studio.P.size"))
+            await pg.focus("#txctl [data-k=lift]"); l0 = await pg.evaluate("window.__studio.P.lift"); await pg.keyboard.press("ArrowRight"); await pg.wait_for_timeout(200)
+            C(abs(await pg.evaluate("window.__studio.P.lift") - (l0 + 0.1)) < 1e-6, f"cards: the arrow keys step a focused card ({name})", [l0, await pg.evaluate("window.__studio.P.lift")])
+            # the card moves while the pointer rests on it, and holds still at rest
+            await pg.mouse.move(700, 500); await pg.evaluate("document.activeElement.blur()"); await pg.wait_for_timeout(2200)
+            fr = await pg.evaluate("""() => new Promise((ok) => { const i = document.querySelector('#txctl [data-k=lift] .fxw i'); const a = i.style.transform; setTimeout(() => ok([a, i.style.transform]), 300); })""")
+            C(fr[0] == fr[1] and fr[0] != "translateY(0.00px)", f"cards: a card at rest holds a still frame of its effect ({name})", fr)
+            await pg.hover("#txctl [data-k=lift]"); await pg.wait_for_timeout(200)
+            fr = await pg.evaluate("""() => new Promise((ok) => { const i = document.querySelector('#txctl [data-k=lift] .fxw i'); const a = i.style.transform; setTimeout(() => ok([a, i.style.transform]), 300); })""")
+            C(fr[0] != fr[1], f"cards: under the pointer a card plays its effect ({name})", fr)
+            # the chips play their motion on their own label when tapped
+            await pg.click("#txctl [data-k=unit][data-v=syllable]"); await pg.wait_for_timeout(40)
+            an = await pg.evaluate("[...document.querySelectorAll('#txctl [data-k=unit][data-v=syllable] .u')].map((u) => u.textContent + ':' + u.getAnimations().length)")
+            C(len(an) == 3 and an[0].startswith("syl") and all(x.endswith(":1") for x in an), f"chips: types by syllable plays its own label a syllable at a time ({name})", an)
+            await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            # theme colours: small chips, two or more to a line; the full name over the neighbours when the pointer reaches one, nothing moves
+            tg = await pg.evaluate("""() => { const g = document.querySelector('#txctl .thg'), c = g.querySelector('.xthc'); return { cols: getComputedStyle(g).gridTemplateColumns.split(' ').length, h: c.getBoundingClientRect().height, gh: g.getBoundingClientRect().height,
+              cut: [...g.querySelectorAll('.xthc')].some((b) => b.scrollWidth > b.clientWidth + 1) }; }""")
+            longest = await pg.evaluate("(() => { const b = [...document.querySelectorAll('#txctl .xthc')].sort((x, y) => (y.scrollWidth - y.clientWidth) - (x.scrollWidth - x.clientWidth))[0]; b.scrollIntoView({block: 'center'}); return b.dataset.th; })()")
+            w0 = await pg.evaluate(f"document.querySelector(`#txctl .xthc[data-th=\"{longest}\"]`).getBoundingClientRect().width")
+            await pg.hover(f"#txctl .xthc[data-th=\"{longest}\"]"); await pg.wait_for_timeout(500)
+            wide = await pg.evaluate(f"(() => {{ const b = document.querySelector(`#txctl .xthc[data-th=\"{longest}\"]`); return [b.getBoundingClientRect().width, b.scrollWidth <= b.clientWidth + 1, document.querySelector('#txctl .thg').getBoundingClientRect().height]; }})()")
+            C(tg["cols"] >= 2 and tg["h"] <= 24 and tg["cut"], f"themes: the colour chips are small, two or more to a line ({name})", tg)
+            C(wide[0] > w0 + 10 and wide[1] and abs(wide[2] - tg["gh"]) < 1, f"themes: a chip shows its full name over its neighbours, and nothing moves ({name})", [w0, wide, tg["gh"]])
+            # energy: presets of the five cards under them; resting on one shows its amounts on the cards and the picture, a click keeps it,
+            # and a custom setting of the five is kept as a preset of his own (Studio/looks.json), forgotten with a confirm in place
+            await pg.mouse.move(700, 500); await pg.wait_for_timeout(300)
+            en = await pg.evaluate("""() => { const x = document.querySelector('#txctl .xen'); return { chips: [...x.querySelectorAll('.xep[data-dir]')].map((b) => b.querySelectorAll('.xbars i').length), cards: [...x.querySelectorAll('.fxc')].map((c) => c.dataset.k), sub: x.querySelector('.xenh small').textContent }; }""")
+            C(len(en["chips"]) >= 6 and all(n == 5 for n in en["chips"]) and en["cards"] == ["linger", "ripple", "sway", "shimmer", "glow"] and "five" in en["sub"], f"energy: presets framed with the five cards they set, each preset's five amounts as bars ({name})", en)
+            n0 = await pg.evaluate(f"{T}.state.past.length"); await pg.evaluate("document.querySelector('#txctl .xep[data-dir=charge]').scrollIntoView({block: 'center'})")
+            await pg.hover("#txctl .xep[data-dir=charge]"); await pg.wait_for_timeout(700)
+            gh = await pg.evaluate(f"[[...document.querySelectorAll('#txctl .xen .fxc.gh')].map((c) => +c.style.getPropertyValue('--g')), window.__studio.P.shimmer, {T}.state.past.length]")
+            C(len(gh[0]) == 5 and abs(gh[0][3] - 0.8) < 1e-3 and gh[1] == 0.8 and gh[2] == n0, f"energy: resting on a preset shows its amounts on the five cards and on the picture, no step ({name})", gh)
+            await pg.click("#txctl .xep[data-dir=charge]"); await pg.mouse.move(700, 500); await pg.wait_for_timeout(500)
+            ck = await pg.evaluate(f"[window.__studio.P.shimmer, window.__studio.P.after, {T}.state.past.length, document.querySelector('#txctl .xep[data-dir=charge]').getAttribute('aria-pressed'), document.querySelector('#txctl .xep.xadd').hidden, document.querySelectorAll('#txctl .xen .fxc.gh').length]")
+            C(ck[0] == 0.8 and ck[1] == "live" and ck[2] == n0 + 1 and ck[3] == "true" and ck[4] and not ck[5], f"energy: a click keeps the preset, one step; + hides while a built-in one matches ({name})", ck)
+            await pg.click("#txctl [data-k=glow]"); await pg.wait_for_timeout(300)
+            C(await pg.evaluate("!document.querySelector('#txctl .xep.xadd').hidden && document.querySelector('#txctl .xep[aria-pressed=true]') === null"), f"energy: changing one of the five leaves the preset and offers + ({name})")
+            H.SAVES.clear(); await pg.click("#txctl .xep.xadd"); await pg.wait_for_timeout(250); await pg.keyboard.type("bright"); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(800)
+            sv = await pg.evaluate("[energyPresets.map((e) => [e.name, e.v.glow, e.v.shimmer]), document.querySelector('#txctl .xep[data-dir=bright]') && document.querySelector('#txctl .xep[data-dir=bright]').getAttribute('aria-pressed'), document.querySelector('#txctl .xep.xadd').textContent, JSON.parse(localStorage.getItem('vc2-energy') || '[]').length]")
+            C(sv[0] == [["bright", 1, 0.8]] and sv[1] == "true" and sv[2] == "−" and sv[3] == 1 and any('"energy":[{' in x.replace('\\"', '"') or '"energy": [' in x for x in H.SAVES), f"energy: + keeps the five as a preset of his own, saved with the looks ({name})", [sv, [x[-300:] for x in H.SAVES]])
+            await pg.screenshot(path=f"{H.OUT}/pn_energy_{name}.png")
+            await pg.click("#txctl .xep.xadd"); await pg.wait_for_timeout(200)
+            sure = await pg.evaluate("document.querySelector('#txctl .xep.xadd').textContent")
+            await pg.click("#txctl .xep.xadd"); await pg.wait_for_timeout(500)
+            C(sure == "forget?" and await pg.evaluate("energyPresets.length === 0 && !document.querySelector('#txctl .xep[data-dir=bright]')"), f"energy: − forgets his preset after a confirm in place ({name})", sure)
             # video view: the transcript beside the picture folds into a rail, and the picture grows
             await pg.click("#txviews [data-v=video]"); await pg.wait_for_timeout(800)
             cw0 = await pg.evaluate("document.getElementById('cv').getBoundingClientRect().width")
@@ -1456,18 +1520,18 @@ async def t_panels(p, base):
             await pg.click("#txthumbb"); await pg.wait_for_timeout(900)
             th = await pg.evaluate("""() => ({ lk: document.querySelectorAll('#tPresets .lk').length, first: (document.querySelector('#tPresets .lk') || {}).dataset.tl,
               pal: document.querySelectorAll('#tPalettes .pal').length, aa: [...document.querySelectorAll('#tFonts .fo')].every((b) => b.textContent === 'Aa'),
-              tiles: document.querySelectorAll('#p-thumb .xtl svg').length, meters: document.querySelectorAll('#p-thumb .ds-meter').length,
+              tiles: document.querySelectorAll('#p-thumb .xtl svg').length, meters: document.querySelectorAll('#p-thumb .fxc').length,
               ranges: [...document.querySelectorAll('#p-thumb input[type=range]')].filter((x) => x.offsetParent).length, pressed: document.querySelector('#tPresets [data-tl=video]').getAttribute('aria-pressed') })""")
             C(th["lk"] >= 9 and th["first"] == "video" and th["pal"] >= 8 and th["aa"] and th["tiles"] == 8 and th["meters"] >= 10 and not th["ranges"] and th["pressed"] == "true",
-              f"thumbnail: its controls are chips, inks, Aa, pictures and meters, like the looks panel ({name})", th)
+              f"thumbnail: its controls are chips, inks, Aa, pictures and effect cards, like the looks panel ({name})", th)
             await pg.click("#tPresets [data-tl='p:Poster']"); await pg.wait_for_timeout(500)
             C(await pg.evaluate("window.__studio.tscene.P.font === 'Bricolage Grotesque' && document.querySelector(\"#tPresets [data-tl='p:Poster']\").getAttribute('aria-pressed') === 'true'"), f"thumbnail: a look chip applies to the thumbnail ({name})")
-            m = pg.locator("#p-thumb [data-tk=tSize] .cells"); await m.scroll_into_view_if_needed(); bb = await m.bounding_box(); n0 = await pg.evaluate(f"{T}.state.past.length"); s0 = await pg.evaluate("window.__studio.TH.tSize")
+            m = pg.locator("#p-thumb [data-tk=tSize]"); await m.scroll_into_view_if_needed(); bb = await m.bounding_box(); n0 = await pg.evaluate(f"{T}.state.past.length"); s0 = await pg.evaluate("window.__studio.TH.tSize")
             await pg.mouse.move(bb["x"] + bb["width"] * 0.2, bb["y"] + 4); await pg.mouse.down(); await pg.mouse.move(bb["x"] + bb["width"] * 0.5, bb["y"] + 4, steps=3); await pg.mouse.move(bb["x"] + bb["width"] * 0.7, bb["y"] + 4, steps=3); await pg.mouse.up(); await pg.wait_for_timeout(400)
             ms = await pg.evaluate(f"[window.__studio.TH.tSize, {T}.state.past.length]")
-            C(ms[0] != s0 and ms[1] == n0 + 1, f"thumbnail: a meter drag sets the size as one step ({name})", [s0, n0, ms])
+            C(ms[0] != s0 and ms[1] == n0 + 1, f"thumbnail: a drag across a card sets the size as one step ({name})", [s0, n0, ms])
             await pg.click("#txundo"); await pg.wait_for_timeout(400)
-            C(await pg.evaluate(f"window.__studio.TH.tSize === {s0} && +document.querySelector('#p-thumb [data-tk=tSize]').getAttribute('aria-valuenow') === {s0}"), f"thumbnail: undo takes it back, and the meter follows ({name})")
+            C(await pg.evaluate(f"window.__studio.TH.tSize === {s0} && +document.querySelector('#p-thumb [data-tk=tSize]').getAttribute('aria-valuenow') === {s0}"), f"thumbnail: undo takes it back, and the card follows ({name})")
             await pg.screenshot(path=f"{H.OUT}/pn_thumb_{name}.png")
         else:
             # a phone: the handles sit at the screen's edges, named; a panel opens over the lower part, so the picture stays in sight
@@ -1478,6 +1542,11 @@ async def t_panels(p, base):
             ov = await pg.evaluate("[document.getElementById('tx').dataset.tags, document.getElementById('txtags').getBoundingClientRect().top, document.getElementById('cv').getBoundingClientRect().bottom, document.getElementById('txtagsb').getAttribute('aria-expanded')]")
             C(ov[0] == "open" and ov[1] >= ov[2] - 2 and ov[3] == "true", f"panels: the looks open under the picture, which stays in sight ({name})", ov)
             await pg.screenshot(path=f"{H.OUT}/pn_looks_{name}.png")
+            await pg.evaluate("document.querySelector('#txctl [data-sec=voice]').open = true"); await pg.wait_for_timeout(200)
+            await pg.locator("#txctl [data-k=trace]").scroll_into_view_if_needed(); t0 = await pg.evaluate("window.__studio.P.trace")
+            await pg.tap("#txctl [data-k=trace]"); await pg.wait_for_timeout(300)
+            C(await pg.evaluate("window.__studio.P.trace") == (0 if t0 == 1 else 1), f"cards: a tap on a phone turns an effect full on ({name})", [t0, await pg.evaluate("window.__studio.P.trace")])
+            await pg.screenshot(path=f"{H.OUT}/pn_cards_{name}.png")
             await pg.tap("#txtagsb"); await pg.wait_for_timeout(400)
             C(await pg.evaluate("document.getElementById('tx').dataset.tags === 'closed'"), f"panels: the handle closes them again ({name})")
         C(not errs, f"panels: no page errors ({name})", errs)

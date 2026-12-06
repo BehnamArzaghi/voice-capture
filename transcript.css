@@ -180,10 +180,64 @@ html.touch #tx .sl .slx{display:block}
 #tx #txctl .xtg[aria-pressed="true"]::before{background:var(--accent);box-shadow:none}
 [data-idiom="game"] #tx #txctl .xtg,[data-idiom="game"] #tx #txctl .xtg::before{border-radius:0}
 /* entrances, each label drawn in its own motion, caught midway */
-#tx #txctl .en-fade span{-webkit-mask-image:linear-gradient(90deg,#000 35%,rgba(0,0,0,.25));mask-image:linear-gradient(90deg,#000 35%,rgba(0,0,0,.25))}
-#tx #txctl .en-rise span{display:inline-block;transform:translateY(2px);text-shadow:0 -3px 0 color-mix(in srgb,currentColor 22%,transparent)}
-#tx #txctl .en-scale span{display:inline-block;transform:scale(.86)}
-#tx #txctl .en-blur span{filter:blur(.55px)}
+/* chips that play what they do (types by, entrance, once typed): their units move on their own */
+#tx #txctl .xmo .u{display:inline-block;font-style:normal;transform-origin:50% 80%}
+/* effect cards: a quantity drawn as what it does, its name in the captions' face; the amount is the band, left to right */
+#tx .fxg{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:4px;margin:6px 0 10px}
+#tx .fxc{position:relative;height:40px;display:grid;place-items:center;overflow:hidden;isolation:isolate;border:var(--stroke-hair) solid color-mix(in srgb,var(--neutral) 70%,transparent);border-radius:var(--radius);background:var(--surface);color:var(--ink);cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none;transition:border-color var(--duration-tap) var(--i-ease)}
+#tx .fxc.ms,#tx .fxc.drag{cursor:ew-resize}
+#tx .fxc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--a,0) * 100%);background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset -1.5px 0 0 var(--accent);z-index:-1;transition:width var(--duration-tap) var(--i-ease-move)}
+#tx .fxc.drag::before{transition:none}
+#tx .fxc.z::before{box-shadow:none}
+#tx .fxc.z .fxw{opacity:var(--fade-unchosen,.45)}
+#tx .fxc:hover{border-color:var(--neutral)}
+#tx .fxc:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+#tx .fxw{display:inline-block;font:400 14px/1.05 var(--cf,var(--font-label-role));white-space:nowrap;transform-origin:50% 60%;pointer-events:none}
+#tx .fxw .ln{display:block;text-align:center}
+#tx .fxw i{display:inline-block;font-style:normal;transform-origin:50% 85%}
+#tx .fxc.two .fxw{font-size:11.5px}
+#tx .fxv{position:absolute;right:4px;top:3px;font:500 9px/1 var(--font-label-role);font-variant-numeric:tabular-nums;color:var(--muted);opacity:0;transition:opacity var(--duration-tap) var(--i-ease);pointer-events:none}
+#tx .fxc:hover .fxv,#tx .fxc:focus-visible .fxv,#tx .fxc.drag .fxv{opacity:1}
+#tx .fxc.gh::after{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--g,0) * 100%);border-right:1.5px dashed var(--ink);pointer-events:none}
+#tx .fxc .fxr{position:absolute;left:50%;bottom:6px;height:1.5px;background:color-mix(in srgb,var(--ink) 55%,transparent);transform:translateX(-50%);border-radius:1px;pointer-events:none}
+#tx .fxc .fxn{position:absolute;right:6px;top:50%;display:flex;flex-direction:column;gap:1.5px;transform:translateY(-50%);pointer-events:none}
+#tx .fxc .fxn i{display:block;width:9px;height:1.5px;background:color-mix(in srgb,var(--ink) 50%,transparent)}
+#tx .fxc .fxn i[hidden]{display:none}
+#tx .fxc .fxl{position:absolute;left:12%;right:12%;bottom:4px;height:8px;pointer-events:none}
+#tx .fxc .fxl svg{display:block;width:100%;height:100%;overflow:visible}
+#tx .fxc .fxl path{fill:none;stroke:var(--accent);stroke-width:1.4;stroke-linecap:round;stroke-dasharray:100;vector-effect:non-scaling-stroke}
+#tx .fxc .fxgr{position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='45'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.1 -.25'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+[data-idiom="game"] #tx .fxc{border-radius:0;border:var(--stroke-rule) solid var(--ink)}
+[data-idiom="game"] #tx .fxc::before{transition:none}
+/* theme colours: small chips, two or more to a line; the full name shows over the neighbours when attention reaches one */
+#tx .xthm{margin:8px 0 10px}
+#tx .xthm>.k{display:block;font-size:11px;color:var(--muted);margin:0 0 5px}
+#tx .thg{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:3px}
+#tx .thcl{position:relative;height:22px;min-width:0}
+#tx .xthc{position:absolute;left:0;top:0;height:22px;min-width:100%;max-width:100%;padding:0 6px 0 15px;border:var(--stroke-hair) solid color-mix(in srgb,var(--neutral) 70%,transparent);border-radius:var(--radius);background:var(--surface);color:var(--ink);font:500 11px/20px var(--font-label-role);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:max-width var(--duration-word) var(--i-ease-move),box-shadow var(--duration-tap) var(--i-ease)}
+#tx .xthc .xsw{position:absolute;left:5px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--c)}
+#tx .xthc.wide{max-width:min(280px,80vw);z-index:4;border-color:var(--neutral);box-shadow:0 2px 10px color-mix(in srgb,var(--ink) 16%,transparent)}
+#tx .xthc.rt{left:auto;right:0}
+#tx .xthc[aria-pressed="false"]{color:color-mix(in srgb,var(--ink) 45%,var(--surface));text-decoration:line-through}
+#tx .xthc[aria-pressed="false"] .xsw{opacity:var(--fade-unchosen,.45)}
+[data-idiom="game"] #tx .xthc,[data-idiom="game"] #tx .xthc .xsw{border-radius:0}
+/* energy: presets of the five live cards under them, framed together; each preset's bars are its five amounts in the cards' order */
+#tx .xen{margin:8px 0 12px;padding:7px 7px 1px;border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius)}
+#tx .xenh{display:flex;align-items:baseline;gap:6px;margin:0 0 6px}
+#tx .xenh .k{font-size:11px;font-weight:500;color:var(--ink)}
+#tx .xenh small{font-size:10.5px;color:var(--muted)}
+#tx .xenp{display:flex;flex-wrap:wrap;gap:3px;padding-bottom:7px;border-bottom:var(--stroke-hair) dashed var(--neutral)}
+#tx .xep{appearance:none;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px 0 6px;border:var(--stroke-hair) solid var(--neutral);border-radius:12px;background:var(--surface);color:color-mix(in srgb,var(--ink) 45%,var(--surface));font:500 11px/1 var(--font-label-role);cursor:pointer;transition:background-color var(--duration-tap) var(--i-ease-move),color var(--duration-tap) var(--i-ease-move)}
+#tx .xep:hover,#tx .xep:focus-visible{color:var(--ink)}
+#tx .xep[aria-pressed="true"]{color:var(--ink);background:var(--tint)}
+#tx .xep .xbars{display:inline-grid;grid-template-columns:repeat(5,2px);gap:1px;align-items:end;height:11px}
+#tx .xep .xbars i{display:block;height:max(1px,calc(var(--h,0) * 11px));background:currentColor}
+#tx .xep.xadd{padding:0 9px;color:var(--muted);font-size:13px}
+#tx .xep.xadd.sure{font-size:11px;color:var(--accent)}
+#tx .xep.xnew input{width:10ch;padding:0;border:0;background:transparent;box-shadow:none;font:11px var(--font-label-role);color:var(--ink);outline:none}
+#tx .xen .fxg{margin:7px 0 6px}
+[data-idiom="game"] #tx .xep{border-radius:0;border:var(--stroke-rule) solid var(--ink)}
+[data-idiom="game"] #tx .xen{border-radius:0;border:var(--stroke-rule) solid var(--neutral)}
 #tx #txctl [hidden]{display:none!important}
 #tx #txctl input:not([type]){width:100%;border:0;background:transparent;box-shadow:inset 0 -1px 0 var(--neutral);padding:6px 0;font:13px var(--font-label-role);outline:none}
 #tx #txctl input:not([type]):focus{box-shadow:inset 0 -2px 0 var(--ink)}
@@ -450,7 +504,7 @@ html.touch #tx .sl .slx{display:block}
 #tx #p-thumb .pal{padding:0}
 #tx #p-thumb .pal[aria-pressed="true"]{box-shadow:0 0 0 2px var(--ground),0 0 0 3.5px var(--ink)}
 #tx #p-thumb .slider.xm{padding:0}
-#tx #p-thumb .slider.xm>:not(.ds-meter){display:none}
+#tx #p-thumb .slider.xm{display:none}
 #tx #p-thumb .ttext{width:100%;border:0;background:transparent;box-shadow:inset 0 -1px 0 var(--neutral);font:15px/1.4 var(--font-label-role);color:var(--ink);padding:6px 0;resize:vertical;outline:none;border-radius:0}
 #tx #p-thumb .tlabel{display:block;font:500 10.5px/1 var(--font-label-role);color:var(--muted);margin:12px 0 2px}
 #tx #txtinfo{text-align:center;font-size:11px;color:var(--muted);padding:0 16px 10px}
@@ -652,7 +706,7 @@ html:not(.touch) #tx .tw:hover .h{display:block}
   #txtime .tmview{height:170px}
 }
 @media (max-width:640px){ #tx #txrender .r2{display:none} }
-@media (pointer:coarse){ #tx .xswap,#tx #txrender,#tx #txplay{height:36px} #tx .ib.xi{height:36px;min-width:36px} #tx :is(#txctl,#p-thumb) .fo{height:40px} #tx :is(#txctl,#p-thumb) .opts .xtl{height:34px} #tx #txctl .xtg{height:32px} #tx .lk,#tx .lkc{height:34px} #tx .tw .h{width:20px} #tx .tw .h.a{left:-10px} #tx .tw .h.b{right:-10px} #tx .xsnap button{width:34px;height:30px} #tx .opts button{height:32px;padding:0 9px} #tx .ib{height:36px;min-width:40px} #tx .acts.icons .ib{flex-direction:column;gap:3px;height:auto;min-height:44px;min-width:54px;padding:6px 6px 5px} #tx .acts.icons .ib .ibl{display:block;font:500 10.5px/1 var(--font-label-role);white-space:nowrap} #tx .xchip{height:32px} #txtime .tmw .h{width:24px} #txtime .tmw .h.a{left:-12px} #txtime .tmw .h.b{right:-12px} #tx .edge{width:20px} #tx .edge.a{left:-4px} #tx .edge.b{right:-4px} }
+@media (pointer:coarse){ #tx .xswap,#tx #txrender,#tx #txplay{height:36px} #tx .ib.xi{height:36px;min-width:36px} #tx :is(#txctl,#p-thumb) .fo{height:40px} #tx :is(#txctl,#p-thumb) .opts .xtl{height:34px} #tx #txctl .xtg{height:32px} #tx .fxc{height:46px} #tx .fxv{opacity:.75} #tx .thcl,#tx .xthc{height:30px} #tx .xthc{line-height:28px} #tx .xep{height:32px} #tx .lk,#tx .lkc{height:34px} #tx .tw .h{width:20px} #tx .tw .h.a{left:-10px} #tx .tw .h.b{right:-10px} #tx .xsnap button{width:34px;height:30px} #tx .opts button{height:32px;padding:0 9px} #tx .ib{height:36px;min-width:40px} #tx .acts.icons .ib{flex-direction:column;gap:3px;height:auto;min-height:44px;min-width:54px;padding:6px 6px 5px} #tx .acts.icons .ib .ibl{display:block;font:500 10.5px/1 var(--font-label-role);white-space:nowrap} #tx .xchip{height:32px} #txtime .tmw .h{width:24px} #txtime .tmw .h.a{left:-12px} #txtime .tmw .h.b{right:-12px} #tx .edge{width:20px} #tx .edge.a{left:-4px} #tx .edge.b{right:-4px} }
 html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!important;cursor:ew-resize!important}
 @media (prefers-reduced-motion:reduce){#tx *,#txtime *{animation:none!important;transition:none!important}}
 

@@ -57,7 +57,7 @@
     </div>
   </div>
   <div class="body">
-    <aside class="side" id="txtags" aria-label="Looks">
+    <aside class="side" id="txtags" aria-label="Looks" data-tip-side="right">
       <details open id="txspansd" hidden><summary>stretches</summary><div id="txspans"></div></details>
       <div id="txctl"></div>
     </aside>
@@ -324,7 +324,7 @@
   function undoStep(label, before, after, key) {
     if (after === before) return;
     const last = TX.past[TX.past.length - 1];
-    if (key && last && last.key === key && Date.now() - last.at < 2500) { last.after = after; last.at = Date.now(); }
+    if (key && last && last.key === key && Date.now() - last.at < 2500) { last.after = after; last.at = Date.now(); last.label = label; }
     else { TX.past.push({ label, before, after, key, at: Date.now() }); if (TX.past.length > 300) TX.past.shift(); if (!key) toast(label); }
     TX.fut = []; undoUI(); ctlSync(); changed(); whenBuilt(picSoon);
   }
@@ -1580,8 +1580,8 @@
   // ---------- the look, in the left panel: preferences only (LOG 2.0, P1). Each choice is drawn as what it does (V3): looks and
   // typefaces in their own faces and colours, layouts and shapes as small pictures, entrances in their own motion. A choice the
   // pointer rests on shows on the picture (D7) and goes back when it leaves; a click keeps it. Quantities are meters with one-word
-  // names (V4); a switch carries a dot, a choice among several a tint (V5). A section's note shows until something in it is used,
-  // then waits behind its i (P5). Controls with no effect in the current look are hidden (P3). All of it is undoable here.
+  // names, drawn as effect cards (V3, V4); a switch carries a dot, a choice among several a tint (V5). A section's note waits behind
+  // its i (P5). Controls with no effect in the current look are hidden (P3). All of it is undoable here.
   const CTL = { open: Object.assign({ looks: true }, prefs.ctl || {}) };
   const NOTES = typeof PRESET_NOTES !== "undefined" ? PRESET_NOTES : {};
   const fmtV = (v, st) => (st >= 1 ? String(Math.round(v)) : (+v).toFixed(2));
@@ -1613,13 +1613,12 @@
   const pick = (el, fn) => { el.addEventListener("click", () => { pvEnd(); window.__vcPreview = false; LPV.hold = el; fn(); }); return el; };
   window.__vcKept = () => LPV.keep;
 
-  // ---- sections: a name, its i (the note, one hover or tap away), and the note itself under the name until the section is used
+  // ---- sections: a name and its i; the note is one hover away (its tip), or a tap on the i on a phone (UI.info)
   function sec(id, title, note, ...kids) {
     const i = h("button", { type: "button", class: "ib-i xsi", "aria-label": `about ${title}`, "data-tip": `${title}\n\n${note}` }, "i"), ni = h("p", { class: "note-i" }, note);
     i.addEventListener("click", (e) => { e.preventDefault(); if (!d.open) d.open = true; }); if (window.UI) UI.info(i, ni);
-    const first = h("p", { class: "xfirst" }, note), body = h("div", { class: "sb" }, first, ...kids.filter(Boolean));
+    const body = h("div", { class: "sb" }, ...kids.filter(Boolean));
     const d = h("details", { "data-sec": id }, h("summary", {}, h("span", { class: "nm" }, title), i), ni, body); if (CTL.open[id]) d.open = true;
-    if (window.Arzaghi) Arzaghi.firstTime("studio-" + id, first, body); else first.remove();
     d.addEventListener("toggle", () => { CTL.open[id] = d.open; prefs.ctl = CTL.open; savePrefs(); }); return d;
   }
   const row = (label, ...kids) => h("div", { class: "xrow" }, h("span", { class: "k" }, label), ...kids);
@@ -1637,6 +1636,26 @@
       b.innerHTML = svg; pick(b, () => look({ [key]: v }, `${label} · ${l}`)); hoverLook(b, () => ({ [key]: v })); o.append(b); });
     return row(label, o);
   }
+  /* chips that play what they do on their own label: "types by" in its unit, "entrance" in its motion, "once typed" in what the
+     letters do after; each with the look's other two choices. On a tap, and when the pointer or focus reaches it. */
+  const SYL = { letter: "let·ter", syllable: "syl·la·ble", instant: "in·stant", focus: "fo·cus", settle: "set·tle" };
+  const unitsOf = (label, unit) => (unit === "word" ? [label] : unit === "syllable" ? (SYL[label] || label).split("·") : [...label]);
+  const ENK = { fade: [{ opacity: 0 }, { opacity: 1 }], rise: [{ opacity: 0, transform: "translateY(.55em)" }, { opacity: 1, transform: "none" }],
+    scale: [{ opacity: 0, transform: "scale(.35)" }, { opacity: 1, transform: "none" }], blur: [{ opacity: 0, filter: "blur(3px)" }, { opacity: 1, filter: "blur(0px)" }] };
+  const AFTER = { live: [{ transform: "none" }, { transform: "translateY(-2.5px)" }, { transform: "translateY(2px)" }, { transform: "translateY(-1.5px)" }, { transform: "translateY(1px)" }, { transform: "none" }],
+    settle: [{ transform: "translateY(-3px) scale(1.06)" }, { transform: "translateY(1px)" }, { transform: "none" }],
+    breathe: [{ transform: "scale(1)" }, { transform: "scale(1.1)" }, { transform: "scale(1)" }, { transform: "scale(1.1)" }, { transform: "scale(1)" }] };
+  function chipPlay(b) {
+    if (reduced || !b._lab || !b.isConnected) return; const kind = b._kind, v = b.dataset.v;
+    const unit = kind === "unit" ? v : P.unit || "letter", en = kind === "entrance" ? v : P.entrance || "fade", sp = b.firstElementChild;
+    sp.replaceChildren(...unitsOf(b._lab, unit).map((u) => h("i", { class: "u" }, u)));
+    const U = [...sp.children], gap = unit === "letter" ? 70 : unit === "syllable" ? 170 : 0, dur = Math.max(200, Math.min(700, +P.enterMs || 360)), kf = ENK[en];
+    U.forEach((u, k) => u.animate(kf || [{ opacity: 0 }, { opacity: 1 }], { duration: kf ? dur : 1, delay: 60 + k * gap, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" }));
+    if (kind === "after" && AFTER[v]) U.forEach((u, k) => u.animate(AFTER[v], { duration: v === "breathe" ? 1700 : 950, delay: 60 + (U.length - 1) * gap + (kf ? dur : 0) + (v === "live" ? k * 55 : 0), easing: "ease-in-out" }));
+  }
+  const chipMotion = (kind) => (b) => { b._kind = kind; b._lab = b.textContent; b.classList.add("xmo");
+    b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") chipPlay(b); });
+    b.addEventListener("click", () => chipPlay(b)); b.addEventListener("focus", () => { if (b.matches(":focus-visible")) chipPlay(b); }); };
   /* a switch: on or off, its dot lit when on (a tap on the lit one turns it off) */
   function ctlTog(key, label, tip, onV, offV, apply) {
     const b = h("button", { type: "button", class: "xtg", "data-k": key, "data-v": String(onV), "aria-pressed": "false", "data-tip": `${label}\n\n${tip}` }, label);
@@ -1644,14 +1663,145 @@
       if (apply) apply(v); else look({ [key]: v }, `${label} · ${on ? "off" : "on"}`); });
     return b;
   }
-  /* a quantity is a meter: drag across its cells, or arrows, Home, End; a drag is one undo step. Its sentence is the tip on a
-     computer and a line under it on a phone. */
+  // ---- effect cards: a quantity drawn as what it does (V3). A card writes its own name with its effect at the amount it holds, in
+  // the captions' face; the amount is the band across it, left to right. A tap turns an effect full on (from full, off); a measure
+  // (size, lines, a time) is set where the card is tapped. A drag across it sets it, one undo step per gesture; arrows, Home, End and
+  // Enter from the keyboard. At rest a card holds a still frame; it moves while the pointer or focus is on it, while it is dragged,
+  // and for a moment after a tap (never with reduced motion). The voice in the cards is a made-up one: loudness amp(), pitch pit().
+  const FXA = new Set(); let fxRaf = 0, fxGid = 0;
+  const amp = (k, t) => 0.5 + 0.5 * Math.sin(t * 2.3 + k * 1.1), pit = (k, t) => Math.sin(t * 1.7 + k * 0.8);
+  const nz = (k, f) => { const x = Math.sin(k * 12.9898 + f * 78.233) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+  const tf = (e, v) => { if (e.style.transform !== v) e.style.transform = v; };
+  const HARD = /[pbtdkgcqxszf]/i;
+  /* an entrance at progress q (0..1), as the engine draws it */
+  const enStep = (e, en, q) => { q = Math.max(0, Math.min(1, q)); const o = en === "instant" || en === "none" ? (q > 0 ? 1 : 0) : q;
+    e.style.opacity = o.toFixed(3); e.style.filter = en === "blur" && q < 1 ? `blur(${((1 - q) * 3).toFixed(2)}px)` : "";
+    tf(e, en === "rise" ? `translateY(${((1 - q) * 0.5).toFixed(3)}em)` : en === "scale" ? `scale(${(0.4 + 0.6 * q).toFixed(3)})` : ""); };
+  const tSize = (W, a) => { W.style.fontSize = (9 + a * 12).toFixed(1) + "px"; };
+  /* each card's drawing: w(word, a, v, t, card, still) and d(letters, a, v, t, card, still); a = amount 0..1, v = the value itself.
+     m: a measure (a tap sets it where tapped); x(): an extra mark in the card; txt: its lines when not its name; t0: the still frame */
+  const FX = {
+    weightAmt: { d: (L, a, v, t) => L.forEach((e, k) => { e.style.fontWeight = Math.round(Math.max(100, Math.min(900, 430 + v * 600 * (amp(k, t) - 0.5)))); }) },
+    sizeAmt: { d: (L, a, v, t) => L.forEach((e, k) => tf(e, `scale(${(1 + v * 0.8 * (amp(k, t) - 0.5)).toFixed(3)})`)) },
+    lift: { d: (L, a, v, t) => L.forEach((e, k) => tf(e, `translateY(${(-v * 2.6 * pit(k, t)).toFixed(2)}px)`)) },
+    tilt: { w: (W, a, v, t) => tf(W, `rotate(${(-v * 7 * (0.6 + 0.4 * Math.sin(t * 1.4))).toFixed(2)}deg)`) },
+    stretch: { w: (W, a, v, t) => { W.style.letterSpacing = (v * 0.085 * (0.65 + 0.35 * Math.sin(t * 1.9))).toFixed(3) + "em"; } },
+    attack: { t0: 0.49, d: (L, a, v, t) => { const n = L.length, ph = ((t * 1.6) % 1) * n;
+      L.forEach((e, k) => { const q = ph - k, p = q >= 0 && q < 1 ? (1 - q) * (1 - q) : 0; tf(e, `scale(${(1 + v * 0.36 * (HARD.test(e.textContent) ? 1 : 0.3) * p).toFixed(3)})`); }); } },
+    emphasis: { t0: 0.65, w: (W, a, v, t) => { const on = v > 0 && Math.sin(t * 2.4) > 1 - v * 1.1; W.style.fontWeight = on ? Math.round(560 + 300 * Math.min(1, v + 0.2)) : 420;
+      W.style.color = on ? `color-mix(in srgb, var(--accent) ${Math.round(25 + 45 * v)}%, var(--ink))` : ""; } },
+    trace: { x: () => { const e = h("span", { class: "fxl" }); e.innerHTML = '<svg viewBox="0 0 64 10" preserveAspectRatio="none" aria-hidden="true"><path pathLength="100" d="M2 7C10 1 16 2 24 5S38 9 44 5 56 1 62 3"/></svg>'; return e; },
+      d: (L, a, v, t, c, still) => { c._x.style.opacity = v.toFixed(2); c._x.querySelector("path").style.strokeDashoffset = still ? "0" : String(Math.max(0, 100 - ((t * 60) % 150))); } },
+    semantic: { w: (W, a, v) => { W.style.color = `color-mix(in srgb, var(--thc, var(--accent)) ${Math.round(v * 100)}%, var(--ink))`; } },
+    recede: { w: (W, a, v) => { W.style.color = `color-mix(in srgb, var(--ink) ${Math.round(100 - v * 60)}%, var(--surface))`; W.style.fontWeight = Math.round(460 - v * 140); tf(W, `scale(${(1 - v * 0.1).toFixed(3)})`); } },
+    size: { m: 1, w: tSize }, tSize: { m: 1, w: tSize },
+    weight: { m: 1, w: (W, a, v) => { W.style.fontWeight = Math.round(v); } },
+    width: { m: 1, x: () => h("span", { class: "fxr" }), d: (L, a, v, t, c) => { c._x.style.width = (v * 100).toFixed(1) + "%"; } },
+    maxLines: { m: 1, x: () => h("span", { class: "fxn" }, ...Array.from({ length: 9 }, () => h("i"))), d: (L, a, v, t, c) => [...c._x.children].forEach((e, k) => { e.hidden = k >= Math.round(v); }) },
+    lineHeight: { m: 1, txt: ["lead", "ing"], w: (W, a, v) => { W.style.lineHeight = v.toFixed(2); } },
+    position: { m: 1, w: (W, a) => tf(W, `translateY(${((a - 0.5) * 22).toFixed(1)}px)`) },
+    subRatio: { m: 1, txt: ["title", "subtitle"], d: (L, a, v, t, c) => { c._lines[1].style.fontSize = Math.max(6.5, 13 * v).toFixed(1) + "px"; } },
+    enterMs: { m: 1, d: (L, a, v, t, c, still) => { const en = P.entrance || "fade", d = Math.max(0.001, v / 1000), cyc = L.length * 0.11 + d + 0.9, p = still ? 99 : t % cyc;
+      L.forEach((e, k) => enStep(e, en, (p - k * 0.11) / d)); } },
+    ghost: { d: (L, a, v, t, c, still) => { const n = L.length, now = still ? n / 2 : (t * 2.4) % (n + 2); L.forEach((e, k) => { e.style.opacity = k < now ? "1" : Math.max(0.16, v).toFixed(2); }); } },  // a trace of the unspoken half keeps the name legible at 0
+    pauseBreak: { m: 1, d: (L, a) => { const k = Math.ceil(L.length / 2); L.forEach((e, j) => { e.style.marginLeft = j === k ? (1 + a * 15).toFixed(1) + "px" : ""; }); } },
+    hold: { m: 1, x: () => h("span", { class: "fxr" }), d: (L, a, v, t, c, still) => { const cyc = v + 1.1, p = still ? 0 : t % cyc, left = v > 0 ? Math.max(0, 1 - p / v) : 0;
+      c._x.style.width = (a * left * 100).toFixed(1) + "%"; c._w.style.opacity = still || p < v ? "" : Math.max(0, 1 - (p - v) / 0.3).toFixed(2); } },
+    linger: { d: (L, a, v, t, c, still) => { const p = still ? 0.5 : t % 2.8, span = v >= 0.99 ? 1e9 : 0.18 + v * 4;
+      L.forEach((e, k) => { const since = p - k * 0.1, kk = since < 0 || v <= 0 ? 0 : Math.max(0, 1 - since / span); tf(e, `translateY(${(-2.6 * kk * Math.sin(t * 8 + k * 1.3)).toFixed(2)}px)`); }); } },
+    ripple: { d: (L, a, v, t) => L.forEach((e, k) => tf(e, `translateY(${(-v * 3 * Math.sin(t * 5 - k * 1.1)).toFixed(2)}px)`)) },
+    sway: { d: (L, a, v, t) => L.forEach((e, k) => tf(e, `translateY(${(-v * 3.2 * Math.sin(t * 1.5 + k * 0.32)).toFixed(2)}px)`)) },
+    shimmer: { d: (L, a, v, t) => { const f = Math.floor(t * 24); L.forEach((e, k) => tf(e, `translate(${(v * 1.3 * nz(k, f)).toFixed(2)}px,${(v * 1.3 * nz(k + 7, f)).toFixed(2)}px)`)); } },
+    glow: { d: (L, a, v, t) => L.forEach((e, k) => { e.style.color = `color-mix(in srgb, var(--accent) ${Math.round(v * 100 * (0.5 + 0.5 * Math.sin(t * 3 - k * 0.7)))}%, var(--ink))`; }) },
+    grain: { x: () => h("span", { class: "fxgr" }), d: (L, a, v, t, c) => { c._x.style.opacity = (a * 0.9).toFixed(2); } },
+  };
+  function fxLoop(now) { fxRaf = 0; const t = now / 1000;
+    FXA.forEach((c) => { if (!c.isConnected || (!c._live && now > (c._until || 0))) { FXA.delete(c); if (c.isConnected) c._draw(c._t0, true); } else c._draw(t, false); });
+    if (FXA.size) fxRaf = requestAnimationFrame(fxLoop); }
+  function fxWake(c, ms) { if (ms) c._until = Math.max(c._until || 0, performance.now() + ms); if (reduced) { c._draw(c._t0, true); return; } FXA.add(c); if (!fxRaf) fxRaf = requestAnimationFrame(fxLoop); }
+  /* o: label, tip, min, max, step, value, set(v, gesture), format; returns the card, with _m.set(v) for ctlSync and _ghost(v) */
+  function fxCard(key, o) {
+    const F = FX[key] || {}, m = o.m != null ? o.m : !!F.m, span = o.max - o.min || 1, fmt = o.format || ((x) => fmtV(x, o.step)), lines = F.txt || [o.label];
+    const c = h("div", { class: "fxc" + (m ? " ms" : "") + (lines.length > 1 ? " two" : ""), "data-k": key, role: "slider", tabindex: "0", "aria-label": o.label,
+      "aria-valuemin": String(o.min), "aria-valuemax": String(o.max), "data-tip": `${o.label}\n\n${o.tip || ""}` });
+    const W = h("span", { class: "fxw", "aria-hidden": "true" }), val = h("b", { class: "fxv", "aria-hidden": "true" });
+    c._lines = lines.map((ln) => h("span", { class: "ln" }, ...[...ln].map((ch) => h("i", {}, ch)))); W.append(...c._lines);
+    const L = [...W.querySelectorAll("i")]; c._w = W; c._t0 = F.t0 || 0.9; c.append(W, val); if (F.x) { c._x = F.x(); c.append(c._x); }
+    const snap = (x) => Math.min(o.max, Math.max(o.min, +(Math.round((x - o.min) / o.step) * o.step + o.min).toFixed(6)));
+    let cur = snap(o.value == null ? o.min : o.value), ghost = null, st = null;
+    c._draw = (t, still) => { const v = ghost != null ? ghost : cur, a = (v - o.min) / span; if (F.w) F.w(W, a, v, t, c, still); if (F.d) F.d(L, a, v, t, c, still); };
+    function paint() { const a = (cur - o.min) / span; c.style.setProperty("--a", a.toFixed(4)); c.classList.toggle("z", !m && cur <= o.min); val.textContent = fmt(cur);
+      c.setAttribute("aria-valuenow", String(cur)); c.setAttribute("aria-valuetext", fmt(cur)); if (!FXA.has(c)) c._draw(c._t0, true); }
+    function set(x, g) { const v = snap(x); if (v === cur) return; cur = v; paint(); o.set(v, g); }
+    const at = (e) => { const r = c.getBoundingClientRect(); return o.min + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span; };
+    const live = (on) => { c._live = on; if (on) fxWake(c); };
+    const idle = () => { if (!st && (touch || !c.matches(":hover")) && !c.matches(":focus-visible") && ghost == null) c._live = false; };
+    function tap(e, g) { if (m) { if (e) set(at(e), g); } else set(cur >= o.max ? o.min : o.max, g); fxWake(c, 1800); }
+    /* a press that moves sideways drags; one that never moved is a tap on release; any other end (cancel, lost capture, a mouse
+       moving with no button held) ends a drag as shown and does nothing for a press */
+    function end(e, up) { if (!st) return; const s = st; st = null; c.classList.remove("drag");
+      try { if (c.hasPointerCapture(s.id)) c.releasePointerCapture(s.id); } catch (x) { /* gone */ }
+      if (up && !s.moved && !s.off) tap(e, s.g); idle(); fxWake(c, 900); }
+    c.addEventListener("pointerdown", (e) => { if (e.button) return; st = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, g: ++fxGid }; if (e.pointerType !== "mouse") live(true); });
+    c.addEventListener("pointermove", (e) => {
+      if (!st) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { end(e, false); return; }
+      if (!st.moved) { const dx = Math.abs(e.clientX - st.x), dy = Math.abs(e.clientY - st.y); if (dy > 8 && dy > dx) st.off = true; if (st.off || dx < 4 || dx < dy) return;
+        st.moved = true; try { c.setPointerCapture(st.id); } catch (x) { /* gone */ } c.classList.add("drag"); live(true); }
+      e.preventDefault(); set(at(e), st.g); });
+    c.addEventListener("pointerup", (e) => end(e, true));
+    c.addEventListener("pointercancel", (e) => end(e, false));
+    c.addEventListener("lostpointercapture", (e) => end(e, false));
+    c.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") live(true); });
+    c.addEventListener("pointerleave", () => idle());
+    c.addEventListener("focus", () => { c._kg = ++fxGid; if (c.matches(":focus-visible")) live(true); });
+    c.addEventListener("blur", () => idle());
+    const ks = Math.max(o.step, snap(o.min + span / 20) - o.min);
+    c.addEventListener("keydown", (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (d) set(cur + d * ks, c._kg); else if (e.key === "Home") set(o.min, c._kg); else if (e.key === "End") set(o.max, c._kg);
+      else if (e.key === "Enter" && !m) tap(null, ++fxGid); else return; e.preventDefault(); e.stopPropagation(); fxWake(c, 1200); });
+    c._m = { set: (v) => { const x = snap(v); if (x !== cur) { cur = x; paint(); } }, get value() { return cur; } };
+    c._ghost = (v) => { ghost = v == null ? null : snap(v); c.classList.toggle("gh", ghost != null); if (ghost != null) { c.style.setProperty("--g", ((ghost - o.min) / span).toFixed(4)); live(true); } else { idle(); fxWake(c); } };
+    paint(); return c;
+  }
+  /* a quantity of the look: its effect card (one-word name, its sentence in the tip) */
   function ctlRange([key, label0, help0, a, b, stp]) {
-    const [label, help] = METER[key] || [label0.toLowerCase(), help0], el = h("div", { "data-k": key }), v0 = P[key] == null ? a : +P[key];
-    el._m = meter(el, { label, min: a, max: b, step: stp, value: v0, format: (x) => fmtV(x, stp), tip: help || "",
-      onInput: (x) => look({ [key]: x }, `${label} · ${fmtV(x, stp)}`, "rng:" + key),
-      onChange: (x) => toast(`${label} · ${fmtV(x, stp)}`) });
-    return h("div", { class: "sl" }, el, help ? h("div", { class: "slx" }, help) : null);
+    const [label, help] = METER[key] || [label0.toLowerCase(), help0];
+    return fxCard(key, { label, tip: help || "", min: a, max: b, step: stp, value: P[key] == null ? a : +P[key],
+      set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, stp)}`, `fx:${key}:${g}`) });
+  }
+  const fxGrid = (...cards) => h("div", { class: "fxg" }, ...cards.filter(Boolean));
+  /* energy: named presets of the five live amounts (linger, ripple, sway, shimmer, glow), built in (DIRECTIONS) or saved here
+     (energyPresets, kept in Studio/looks.json). Each preset shows its five amounts as bars in the cards' order; resting on one shows
+     its amounts on the cards (a dashed edge) and on the picture. + keeps the five as they are under a name; − forgets a saved one. */
+  const LIVE = ["linger", "ripple", "sway", "shimmer", "glow"];
+  const myEnergy = () => (typeof energyPresets !== "undefined" && Array.isArray(energyPresets) ? energyPresets : []);
+  const ENERGY = () => DIRECTIONS.map((d) => ({ name: d.name.toLowerCase(), v: d.v, note: d.note })).concat(myEnergy().map((e) => ({ id: e.id, name: e.name, v: e.v, note: "A preset saved in the studio." })));
+  const enMatch = () => (P.after === "live" ? ENERGY().find((d) => LIVE.every((k) => Math.abs((+P[k] || 0) - (+d.v[k] || 0)) < 0.001)) : null);
+  function energyBlock() {
+    const cards = LIVE.map((k) => ctlRange(SL["live-sliders"].find((x) => x[0] === k))), chips = h("div", { class: "xenp" });
+    const bars = (v) => h("span", { class: "xbars", "aria-hidden": "true" }, ...LIVE.map((k) => h("i", { style: `--h:${(+v[k] || 0).toFixed(2)}` })));
+    ENERGY().forEach((d) => { const b = h("button", { type: "button", class: "xep", "data-dir": d.name, "aria-pressed": "false", "data-tip": `${d.name}\n\n${d.note}` }, bars(d.v), h("span", {}, d.name));
+      const vals = () => Object.assign({ after: "live" }, d.v);
+      pick(b, () => look(vals(), `energy · ${d.name}`)); hoverLook(b, vals, () => cards.forEach((c) => c._ghost(+d.v[c.dataset.k] || 0)), () => cards.forEach((c) => c._ghost(null)));
+      chips.append(b); });
+    const add = h("button", { type: "button", class: "xep xadd" }, "+");
+    add.onclick = () => {
+      const em = enMatch();
+      if (em && em.id) { if (window.UI) UI.sure(add, () => forget(em), "forget?"); else forget(em); return; }
+      if (em) { toast(`already a preset · ${em.name}`); return; }
+      const nm = h("input", { placeholder: "name", "aria-label": "Name for these five amounts", maxlength: "30", autocomplete: "off", spellcheck: "false" }), f = h("span", { class: "xep xnew" }, nm);
+      let done = false; const fin = (ok) => { if (done) return; done = true;
+        if (ok) { const taken = new Set(ENERGY().map((x) => x.name)); let n = nm.value.replace(/\s+/g, " ").trim().toLowerCase() || "mine", m = n, k = 2; while (taken.has(m)) m = `${n} ${k++}`;
+          const E = { id: "E" + Date.now().toString(36), name: m, v: Object.fromEntries(LIVE.map((x) => [x, +P[x] || 0])), at: Date.now() };
+          energyPresets = myEnergy().concat([E]); if (P.after !== "live") look({ after: "live" }, "once typed · live"); persistLooks(); toast(`energy kept · ${m}`); }
+        buildCtl(); };
+      nm.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fin(true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fin(false); } });
+      nm.addEventListener("blur", () => fin(!!nm.value.trim()));
+      if (window.UI && UI.flip) UI.flip(chips, () => add.replaceWith(f)); else add.replaceWith(f); nm.focus();
+    };
+    const forget = (em) => { energyPresets = myEnergy().filter((x) => x.id !== em.id); persistLooks(); toast(`energy forgotten · ${em.name}`); buildCtl(); };
+    chips.append(add);
+    return h("div", { class: "xen" }, h("div", { class: "xenh" }, h("span", { class: "k" }, "energy"), h("small", {}, "presets of the five below")), chips, fxGrid(...cards));
   }
   const onlyIf = (el, f) => { el._when = f; return el; };
   /* a look: its name in its own face, on its own ground, with its accent's dot */
@@ -1682,10 +1832,17 @@
   /* theme colours in the captions, on or off (words are themed in the transcript, from their cards) */
   function themeToggles() {
     if (!thList().length) return null;
-    const box = h("div", { class: "opts thtg" });
-    thList().forEach((n) => { const off = thHidden(n), b = h("button", { type: "button", class: "xchip", "data-th": n, "aria-pressed": String(!off), style: `--c:${colOf(n)}`, "data-tip": `${n}\n\n${off ? "Hidden in the captions: a tap shows its colour." : "Shown in the captions: a tap hides its colour."}` }, h("i", { class: "xsw", style: `--c:${colOf(n)}` }), n);
-      pick(b, () => { const st = new Set(P.thOff || []); st.has(n) ? st.delete(n) : st.add(n); look({ thOff: [...st] }, `${n} · colour ${st.has(n) ? "hidden" : "shown"}`); renderAll(); buildCtl(); }); box.append(b); });
-    return row("colours", box);
+    const box = h("div", { class: "thg" });
+    thList().forEach((n) => { const off = thHidden(n), b = h("button", { type: "button", class: "xthc", "data-th": n, "aria-pressed": String(!off), "aria-label": n, style: `--c:${colOf(n)}`,
+        "data-tip": `${n}\n\n${off ? "Hidden in the captions: a tap shows its colour." : "Shown in the captions: a tap hides its colour."}` }, h("i", { class: "xsw" }), h("span", {}, n));
+      const cell = h("span", { class: "thcl" }, b);
+      // the full name over its neighbours (nothing below moves), toward the side with room
+      const wide = () => { const r = cell.getBoundingClientRect(), pr = box.getBoundingClientRect(); b.classList.toggle("rt", r.left + b.scrollWidth > pr.right + 1); b.classList.add("wide"); };
+      const narrow = () => b.classList.remove("wide");
+      b.addEventListener("pointerenter", wide); b.addEventListener("focus", wide); b.addEventListener("pointerleave", narrow); b.addEventListener("blur", narrow);
+      b.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") { wide(); setTimeout(narrow, 1400); } });
+      pick(b, () => { const st = new Set(P.thOff || []); st.has(n) ? st.delete(n) : st.add(n); look({ thOff: [...st] }, `${n} · colour ${st.has(n) ? "hidden" : "shown"}`); renderAll(); buildCtl(); }); box.append(cell); });
+    return h("div", { class: "xthm" }, h("span", { class: "k" }, "colours"), box);
   }
   // small pictures for the layouts and the picture's shapes (1.5 px lines, currentColor)
   const pic = (d, w = 24, hh = 16) => `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
@@ -1715,30 +1872,28 @@
       pick(b, () => look({ font: n }, `type · ${n}`)); hoverLook(b, () => ({ font: n }), () => showF(n), () => showF(P.font)); b.addEventListener("focus", () => showF(n)); b.addEventListener("blur", () => showF(P.font)); fonts.append(b); });
     showF(P.font); fname._sync = () => showF(P.font);
     const W = SL["look-sliders"].find((x) => x[0] === "weight");
-    host.append(sec("type", "type", "The typeface of the captions. The voice moves its weight from here.", fonts, fname, W ? ctlRange(W) : null));
+    host.append(sec("type", "type", "The typeface of the captions. The voice moves its weight from here.", fonts, fname, W ? fxGrid(ctlRange(W)) : null));
     // format
     host.append(sec("format", "format", "Where the captions sit, how much shows at once, and the picture's shape.",
       ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE),
-      ...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => (x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block") : ctlRange(x)))));
-    host.append(sec("voice", "voice", "How loudness, pitch and stress shape the letters.", ...SL["voice-sliders"].map(ctlRange)));
-    host.append(sec("meaning", "meaning", "Theme colours, the little words, definition cards and fillers.", ...SL["meaning-sliders"].map(ctlRange),
+      fxGrid(...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => (x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block") : ctlRange(x))))));
+    host.append(sec("voice", "voice", "How loudness, pitch and stress shape the letters. Each card draws its effect on its own name, at its amount (the band); a tap turns it full on or off, a drag sets it.",
+      fxGrid(...SL["voice-sliders"].map(ctlRange))));
+    host.append(sec("meaning", "meaning", "Theme colours, the little words, definition cards and fillers.", fxGrid(...SL["meaning-sliders"].map(ctlRange)),
       h("div", { class: "xrow" }, h("span", { class: "k" }, "show"), h("div", { class: "opts" },
         ctlTog("cards", "cards", "A checked glossary term's definition shows as a card beside the captions.", 1, 0, (v) => look({ cards: v }, `definition cards · ${v ? "on" : "off"}`)),
         ctlTog("fillers", "fillers", "Um, uh and the like stay in the captions.", "show", "hide", (v) => look({ fillers: v }, `fillers · ${v === "show" ? "shown" : "hidden"}`)))),
       themeToggles()));
-    // motion: entrances drawn in their own motion; energy as named starting points
-    const dirs = h("div", { class: "opts" });
-    DIRECTIONS.forEach((d) => { const b = h("button", { type: "button", "data-dir": d.name, "aria-pressed": "false", "data-tip": `${d.name.toLowerCase()}\n\n${d.note}` }, d.name.toLowerCase());
-      pick(b, () => look(Object.assign({ after: "live" }, d.v), `live energy · ${d.name.toLowerCase()}`)); hoverLook(b, () => Object.assign({ after: "live" }, d.v)); dirs.append(b); });
-    const MS = SL["motion-sliders"];
-    host.append(sec("motion", "motion", "How words arrive, move with the voice, and stay.",
-      ctlOpts("types by", "unit", [["letter", "letter", "Letter by letter, as each is spoken."], ["syllable", "syllable", "A syllable at a time."], ["word", "word", "A whole word at a time."]]),
-      ctlOpts("entrance", "entrance", [["instant", "instant"], ["fade", "fade"], ["rise", "rise"], ["scale", "grow"], ["blur", "focus"]], null, (b, v) => b.classList.add("en-" + v)),
-      onlyIf(ctlRange(MS.find((x) => x[0] === "enterMs")), () => P.entrance !== "instant" && P.entrance !== "none"),
-      ctlOpts("once typed", "after", [["live", "live", "Letters keep answering the voice."], ["settle", "settle", "Letters come to rest."], ["breathe", "breathe", "Letters breathe with the loudness."]]),
-      row("energy", dirs), ...SL["live-sliders"].map(ctlRange),
+    // motion: the chips play their own motion; energy as presets of the five live cards
+    const MS = SL["motion-sliders"], ms = (k) => ctlRange(MS.find((x) => x[0] === k));
+    host.append(sec("motion", "motion", "How words arrive, move with the voice, and stay. The chips play what they do; energy's presets set the five cards under them.",
+      ctlOpts("types by", "unit", [["letter", "letter", "Letter by letter, as each is spoken."], ["syllable", "syllable", "A syllable at a time."], ["word", "word", "A whole word at a time."]], null, chipMotion("unit")),
+      ctlOpts("entrance", "entrance", [["instant", "instant"], ["fade", "fade"], ["rise", "rise"], ["scale", "grow"], ["blur", "focus"]], null, chipMotion("entrance")),
+      fxGrid(onlyIf(ms("enterMs"), () => P.entrance !== "instant" && P.entrance !== "none"), ms("ghost")),
+      ctlOpts("once typed", "after", [["live", "live", "Letters keep answering the voice."], ["settle", "settle", "Letters come to rest."], ["breathe", "breathe", "Letters breathe with the loudness."]], null, chipMotion("after")),
+      energyBlock(),
       ctlOpts("phrases", "phrasing", [["pause", "pauses", "A new phrase at each pause."], ["syntax", "syntax", "A new phrase at each sentence."]]),
-      ...MS.filter((x) => x[0] !== "enterMs").map(ctlRange)));
+      fxGrid(ms("pauseBreak"), ms("hold"))));
     host.append(sec("sound", "sound", "Noise reduction for the video; the studio plays the matching copy.",
       ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."]])));
     const VT = window.VVTokens;
@@ -1751,7 +1906,7 @@
         onlyIf(ctlOpts("idiom", "vvIdiom", Object.entries(VT.idioms).map(([k, t]) => [k, t.name.toLowerCase()])), on),
         onlyIf(ctlOpts("voice", "vvVoice", [["body", "mono"], ["display", "broadside"]]), on),
         onlyIf(ctlOpts("upcoming", "upcoming", [["hidden", "hidden"], ["muted", "muted"]]), on),
-        onlyIf(ctlRange(["grain", "Fresco grain", "", 0, 0.16, 0.01]), on),
+        onlyIf(fxGrid(ctlRange(["grain", "Fresco grain", "", 0, 0.16, 0.01])), on),
         h("p", { class: "xhint", id: "txslides" }))); }
     ctlSync();
   }
@@ -1763,8 +1918,11 @@
       else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" ? +v || 0 : v) === el.dataset.v));
     });
     $$("*", host).forEach((el) => { if (el._when) { const sh = !!el._when(); if (el.hidden === sh) el.hidden = !sh; } });
-    const dir = DIRECTIONS.find((d) => P.after === "live" && Object.entries(d.v).every(([k, v]) => Math.abs((+P[k] || 0) - v) < 0.001));
-    $$("[data-dir]", host).forEach((b) => b.setAttribute("aria-pressed", String(!!dir && b.dataset.dir === dir.name)));
+    host.style.setProperty("--cf", `'${P.font}'`); const th0 = thList()[0]; host.style.setProperty("--thc", th0 ? colOf(th0) : "var(--accent)");
+    const em = enMatch(); $$("[data-dir]", host).forEach((b) => b.setAttribute("aria-pressed", String(!!em && b.dataset.dir === em.name)));
+    const ad = $(".xep.xadd", host); if (ad && !ad.classList.contains("sure")) { const mine = !!(em && em.id); ad.hidden = !!em && !mine; ad.textContent = mine ? "−" : "+";
+      ad.setAttribute("aria-label", mine ? `forget the preset ${em.name}` : "keep these five as a preset");
+      ad.dataset.tip = mine ? `forget ${em.name}\n\nThe amounts stay as they are; only the preset goes.` : "keep as a preset\n\nThe five amounts below, under a name, for any recording."; }
     const al = activeLook(), cur = al ? al.id : null, plain = Object.keys(diff()).length <= 1;
     $$("#txlooks .lk[data-look]", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); c.setAttribute("aria-pressed", String(on)); });
     const fn = $(".fnm", host); if (fn && fn._sync && !host.querySelector(".fo:hover")) fn._sync();
@@ -1773,7 +1931,7 @@
   }
   /* the thumbnail's controls (studio.html's panel, beside or under the picture in the thumbnail view) in the looks panel's idiom:
      looks as chips in their own colours, colours as their three inks, faces as Aa, layouts and shapes as pictures, quantities as
-     meters. The panel's own controls stay underneath (hidden), so its code and the classic page keep working. */
+     effect cards. The panel's own controls stay underneath (hidden), so its code and the classic page keep working. */
   const TMETER = { tSize: ["title", "The title's size; long text shrinks to fit."], subRatio: ["subtitle", "The subtitle's size, relative to the title."],
     lineHeight: ["leading", "The space between lines."], position: ["height", "Where the text sits on the image, for the phrase and page layouts."], trace: ["melody", "The divider draws the title's tune as it was spoken."] };
   function thumbDress() {
@@ -1801,15 +1959,15 @@
       swap(el, (x) => row(label, x)); });
     const rule = seg("tRule"); if (rule) { const box = rule.closest(".slider"); rule.className = "opts"; $$("[data-v]", rule).forEach((b) => b.replaceChildren(h("span", {}, b.textContent.toLowerCase())));
       const r = row("divider", rule); r.dataset.tip = "divider\n\nA short rule between the title and the subtitle."; if (box) box.replaceWith(r); }
-    // quantities as meters, bound to the panel's own sliders (one drag or one key is one step)
+    // quantities as effect cards, a grid per group, bound to the panel's own sliders (one gesture is one step)
+    pt.dataset.tipSide = "left"; const grids = new Map();
     $$(".slider", pt).forEach((d) => {
       const inp = d.querySelector("input[type=range]"); if (!inp || d._m) return; const key = inp.id.replace(/^ts-/, ""), help = (d.querySelector(".help") || {}).textContent || "";
       const [label, tip] = TMETER[key] || METER[key] || [((d.querySelector("label") || {}).textContent || key).toLowerCase(), help], st = +inp.step || 0.01;
-      const el = h("div", { "data-tk": key }), start = () => inp.dispatchEvent(new Event("pointerdown"));
-      d._m = meter(el, { label, min: +inp.min, max: +inp.max, step: st, value: +inp.value, format: (x) => fmtV(x, st), tip: tip || help,
-        onInput: (x) => { inp.value = x; inp.dispatchEvent(new Event("input")); } });
-      el.addEventListener("pointerdown", start, true); el.addEventListener("keydown", start, true);
-      d.classList.add("xm"); d.append(el); });
+      let g0 = -1; const c = fxCard(key, { label, tip: tip || help, min: +inp.min, max: +inp.max, step: st, value: +inp.value,
+        set: (x, g) => { if (g !== g0) { g0 = g; inp.dispatchEvent(new Event("pointerdown")); } inp.value = x; inp.dispatchEvent(new Event("input")); } });
+      c.dataset.tk = key; d._m = c._m; d.classList.add("xm");
+      const host = d.parentNode; let gr = grids.get(host); if (!gr) { gr = h("div", { class: "fxg" }); grids.set(host, gr); d.before(gr); } gr.append(c); });
     // looks: the video's look first, then the built-in and saved ones, each a chip in its own colours
     drawThumbLooks = function () {
       const host = byId("tPresets"); if (!host) return; host.className = "xlks"; host.replaceChildren();
@@ -1829,6 +1987,7 @@
         const sw = v.querySelector(".sw"); if (sw) sw.hidden = true; }
       $$("#tPresets .preset, #tPalettes [data-v], #tFonts [data-v], #p-thumb .opts [data-v]", document).forEach((b) => b.setAttribute("aria-pressed", String(b.classList.contains("on"))));
       $$("#p-thumb .slider.xm", document).forEach((d) => { const inp = d.querySelector("input[type=range]"); if (d._m && inp) d._m.set(+inp.value); });
+      pt.style.setProperty("--cf", `'${tP().font}'`);
       if (pt._fnm) pt._fnm();
     };
     drawThumbLooks();
