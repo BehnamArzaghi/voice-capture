@@ -138,7 +138,11 @@ html.touch #tx .sl .slx{display:block}
 #tx .xw:hover,#tx .xw.ins{background-color:var(--accsoft)}
 #tx .xw.ins{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent)}
 #tx .xw.st{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px;text-decoration-color:var(--ink2)}
-#tx .xw.cr::after{content:"";display:inline-block;width:3px;height:3px;background:var(--accent);vertical-align:.7em;margin-left:1px;border-radius:var(--i-dot-radius)}
+/* a corrected word's orange dot: a tap shows its history (the hit area is larger than the dot) */
+#tx .xw .crd{position:relative;display:inline-block;width:4px;height:4px;margin-left:1px;vertical-align:.72em;background:var(--accent);border-radius:var(--i-dot-radius);cursor:pointer;transition:transform var(--duration-tap) var(--i-ease-move)}
+#tx .xw .crd::after{content:"";position:absolute;left:-6px;right:-6px;top:-7px;bottom:-7px}
+#tx .xw .crd:hover{transform:scale(1.8)}
+@media (pointer:coarse){ #tx .xw .crd{width:5px;height:5px} #tx .xw .crd::after{left:-11px;right:-11px;top:-12px;bottom:-12px} }
 #tx .xw.tm::before{content:"";display:inline-block;width:5px;height:1.5px;background:var(--accent);vertical-align:-.1em;margin-right:1px}
 #tx .xw.xfl{color:var(--muted);font-style:italic}
 #tx .xw.un{text-decoration:underline dotted var(--muted) 1px;text-underline-offset:.28em}
@@ -216,6 +220,8 @@ html.touch #tx .sl .slx{display:block}
 #tx .xdial .arc{stroke:var(--muted);stroke-dasharray:18.75 100}
 #tx .xdial.off1 .arc,#tx .xdial.live .arc{stroke:var(--accent)}
 #tx .xdial b{position:relative;font:500 9.5px/1 var(--font-label-role);font-variant-numeric:tabular-nums;color:var(--ink);letter-spacing:-.02em}
+#tx .xdial b small{font-size:.72em;margin-left:.5px;color:var(--muted)}
+#tx .xdial b.long{font-size:8px;letter-spacing:-.05em}
 #tx .xdial:hover{background:var(--tint)}
 /* over the picture (video view, desktop): quiet until the pointer comes to the picture */
 #tx[data-pb="float"] #txpb{position:absolute;left:50%;bottom:14px;transform:translate(-50%,4px);width:min(720px,calc(100% - 40px));z-index:6;border:var(--stroke-hair) solid color-mix(in srgb,var(--neutral) 60%,transparent);border-radius:calc(var(--radius) * 1.4);padding:4px 10px;background:color-mix(in srgb,var(--surface) 84%,transparent);-webkit-backdrop-filter:blur(10px) saturate(1.1);backdrop-filter:blur(10px) saturate(1.1);box-shadow:0 8px 24px color-mix(in srgb,#000 12%,transparent);opacity:0;transition:opacity var(--duration-settle) var(--i-ease-leave),transform var(--duration-settle) var(--i-ease-leave)}
@@ -270,6 +276,7 @@ html.touch #tx .sl .slx{display:block}
 #tx .ib{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:30px;padding:0 8px;border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius);background:var(--surface);color:var(--ink2);cursor:pointer;transition:background-color var(--duration-tap) var(--i-ease-move),color var(--duration-tap) var(--i-ease-move)}
 #tx .ib .ibl{display:none}
 #tx .ib:hover,#tx .ib:focus-visible{color:var(--ink);background:var(--tint)}
+#tx .ib[aria-pressed="true"]{color:var(--ink);background:var(--tint);border-color:var(--ink);box-shadow:inset 0 0 0 var(--stroke-hair) var(--ink)}
 [data-idiom="game"] #tx .ib{border-radius:0;clip-path:var(--pix);border:var(--stroke-rule) solid var(--ink)}
 #tx .ic-t{font:500 13px/1 var(--font-label-role);letter-spacing:.03em}
 #tx .ic-t.st{text-decoration:line-through;text-decoration-thickness:1.5px}
@@ -589,8 +596,46 @@ html.tmhold,html.tmhold *{-webkit-user-select:none!important;user-select:none!im
 @media (max-width:640px){ #tx .xgut{display:none} #tx #txtv{gap:5px 6px;padding:6px 8px 4px} }
 @media (pointer:coarse){ #tx .xjr button{height:34px;min-width:34px;padding:0 8px;font-size:13px} #tx #txtv .xtg{height:32px} }
 /* a narrow screen: the joins on one row, the marks and play on the next, so the row never runs off the screen */
-@media (max-width:640px){ #tx .xjr{flex-wrap:wrap;width:max-content;max-width:min(100%,264px);row-gap:2px} #tx .xjr .sep:first-of-type{flex-basis:100%;height:0;min-height:0;margin:0;align-self:auto;background:none} #tx .xjr .sep:last-of-type{display:none} }
+@media (max-width:640px){ #tx .xjr{flex-wrap:wrap;width:max-content;max-width:min(100%,300px);row-gap:2px;justify-content:center} #tx .xjr .sep.br,#tx .xjr .sep.br2{flex-basis:100%;height:0;min-height:0;margin:0;align-self:auto;background:none} }
 /* smoothed pauses on the timeline: faint, under the cuts */
 #tx .cutb.auto{pointer-events:none;z-index:2;background:color-mix(in srgb,var(--neutral) 22%,transparent);box-shadow:none}
 /* follow, held for a moment because the transcript was scrolled away: a hollow dot until the arrow brings the word back */
 #tx #txtv .xtg.held::before{background:transparent;box-shadow:inset 0 0 0 var(--stroke-rule) var(--accent)}
+
+/* the word's row: small icons (play from here, correct, strike, timing, history, more); with the cursor, the joins and the marks */
+#tx .xjr button.ico{width:26px;padding:0;display:inline-grid;place-items:center;color:var(--muted)}
+#tx .xjr button.ico:hover{color:var(--ink)}
+#tx .xjr button.ico[data-jr="play"]{color:var(--accent-text)}
+#tx .xjr button.ico svg{display:block}
+#tx .xjr[data-mode="hover"]{box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) color-mix(in srgb,var(--neutral) 70%,transparent)}
+@media (pointer:coarse){ #tx .xjr button.ico{width:36px} }
+/* the word being corrected: a field in its place, the same size as the text */
+#tx .xed{position:absolute;z-index:10;display:flex;align-items:center;padding:2px 4px;background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow-lift),0 0 0 var(--stroke-hair) var(--neutral)}
+#tx .xed[hidden]{display:none}
+#tx .xed .field{padding:0;gap:4px}
+#tx .xed .field input{flex:none;padding:1px 2px;line-height:1.3;color:var(--ink)}
+#tx .xw.xeding{color:transparent}
+[data-idiom="game"] #tx .xed{border-radius:0;clip-path:var(--pix);box-shadow:none;border:var(--stroke-rule) solid var(--ink)}
+/* the history card: now at the top, then what it was, then what Claude heard; an earlier version is a tap away */
+#tx .xhistc{min-width:220px;max-width:min(320px,calc(100vw - 24px))}
+#tx .xhistc .t .lab{font:500 10.5px/1 var(--font-label-role);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#tx .xhist{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:1px}
+#tx .xhist li{position:relative;display:flex}
+#tx .xhist li.now,#tx .xhist button{flex:1;display:grid;grid-template-columns:14px 1fr auto;align-items:baseline;column-gap:6px;padding:6px 8px 6px 4px;border-radius:var(--radius);text-align:left}
+#tx .xhist li.now{background:var(--tint)}
+#tx .xhist button{appearance:none;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer}
+#tx .xhist button:hover,#tx .xhist button:focus-visible{background:var(--tint)}
+#tx .xhist b{font:400 16px/1.25 var(--font-body-role);color:var(--ink);overflow-wrap:anywhere}
+#tx .xhist button b{color:var(--muted)}
+#tx .xhist button:hover b{color:var(--ink)}
+#tx .xhist i.gone{font:italic 14px/1.25 var(--font-body-role);color:var(--muted);text-decoration:line-through}
+#tx .xhist small{font:500 10.5px/1 var(--font-label-role);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#tx .xhist .dot{width:7px;height:7px;align-self:center;justify-self:center;border-radius:var(--i-dot-radius);box-shadow:inset 0 0 0 var(--stroke-rule) var(--neutral)}
+#tx .xhist li.now .dot{background:var(--accent);box-shadow:none}
+#tx .xhist li:not(:last-child)::after{content:"";position:absolute;left:10px;top:calc(50% + 6px);height:calc(100% - 10px);width:var(--stroke-hair);background:var(--neutral);opacity:.6;pointer-events:none}
+#tx .xhist button small,#tx .xhist .go{grid-row:1;grid-column:3;transition:opacity var(--duration-tap) var(--i-ease-move)}
+#tx .xhist .go{font:500 10.5px/1 var(--font-label-role);color:var(--accent-text);white-space:nowrap;opacity:0;justify-self:end}
+#tx .xhist button:hover small,#tx .xhist button:focus-visible small{opacity:0}
+#tx .xhist button:hover .go,#tx .xhist button:focus-visible .go{opacity:1}
+[data-idiom="game"] #tx .xhist li.now,[data-idiom="game"] #tx .xhist button,[data-idiom="game"] #tx .xhist .dot{border-radius:0}
+html.touch #tx .xhist button small::before{content:"↺ ";color:var(--accent-text)}

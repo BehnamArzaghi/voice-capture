@@ -61,7 +61,7 @@
     </aside>
     <main class="xstage">
       <div id="txvid"><div id="txvbox"></div><div id="txtl" aria-label="Timeline"></div><div id="txtinfo"></div></div>
-      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><i class="xcaret" id="txcaret" hidden aria-hidden="true"></i><div class="xjr" id="txjr" role="toolbar" aria-label="Between the words" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
+      <div id="txlogw"><button class="xnow" id="txnow" type="button" hidden><b>↓</b><span>back to the playing word</span></button><div class="xtv" id="txtv" role="toolbar" aria-label="Transcript"></div><div id="txlog" aria-label="The transcript"><div class="logi" id="txlogi"><div id="txsv" aria-hidden="true"></div><div id="txc"></div><i class="xcaret" id="txcaret" hidden aria-hidden="true"></i><div class="xjr" id="txjr" role="toolbar" aria-label="The word and the space after it" hidden></div><div class="xed" id="txed" hidden></div><button class="xgut" id="txgut" type="button" hidden></button></div></div></div>
       <div id="txpb" role="group" aria-label="Playback">
         <button class="ib xi" id="txback5" type="button" aria-label="back 5 seconds" data-tip="back 5 s · ←">${ICON.back5}</button><button class="tile acc" id="txplay" type="button">play</button><button class="ib xi" id="txfwd5" type="button" aria-label="on 5 seconds" data-tip="on 5 s · →">${ICON.fwd5}</button>
         <div class="xscrub" id="txscrub" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0" aria-valuenow="0"><i class="trk" aria-hidden="true"></i><i class="hov" id="txshov" aria-hidden="true"></i><i class="fill" id="txfill" aria-hidden="true"></i><i class="knob" id="txph" aria-hidden="true"></i></div>
@@ -72,9 +72,11 @@
     <aside class="side" id="txtools" aria-label="Tools">
       <details open id="txpicd"><summary>picture</summary><div id="txpic" data-tip="picture\n\nThe captions as they will look. Tap: play or pause · hold: compare with Plain · tap a word: its card."></div></details>
       <details><summary>keys</summary><div class="keys">
-        <b>← →</b><span>the word before, after</span><b>shift ← →</b><span>widen the held words</span><b>enter</b><span>correct the word</span>
-        <b>tab</b><span>while correcting: keep it, on to the next</span><b>delete</b><span>strike: out of the captions, or back</span>
-        <b>click between words</b><span>a cursor: backspace joins, enter starts a new line, , . ? … — - add a mark</span><b>space</b><span>play, pause</span><b>p</b><span>play from the held word</span><b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>l</b><span>a look for the held words</span><b>t</b><span>the held word's timing</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span>
+        <b>click a word</b><span>the cursor after it, as in text</span><b>space</b><span>play from the word at the cursor; then play, pause</span><b>type</b><span>correct the word at the cursor</span>
+        <b>enter</b><span>a new line at the cursor (while correcting: keep it)</span><b>backspace</b><span>a mark off, then join</span><b>, . ? … — -</b><span>a mark after the word</span>
+        <b>← →</b><span>the word before, after</span><b>tab</b><span>while correcting: keep it, on to the next</span><b>orange dot</b><span>what a corrected word was before</span>
+        <b>drag across words</b><span>hold them: looks, themes, cut</span><b>shift ← →</b><span>widen the held words</span><b>delete</b><span>strike the held words, or back</span><b>l</b><span>a look for the held words</span><b>t</b><span>the held word's timing</span>
+        <b>⌘Z ⇧⌘Z</b><span>undo, redo</span><b>esc</b><span>close, clear</span><b>1 2 3</b><span>transcript, video, thumbnail</span>
         <b>hold a word</b><span>its sound: drag to move it</span><b>double-click</b><span>timing, kept open</span><b>⌘ wheel</b><span>zoom the timeline</span></div></details>
     </aside>
   </div>
@@ -82,6 +84,7 @@
   <div class="pop" id="txinsp" hidden role="dialog" aria-label="Word"></div>
   <div class="pop" id="txspan" hidden role="dialog" aria-label="Stretch" data-dock="narrow"></div>
   <div class="pop" id="txdeck" hidden role="dialog" aria-label="Slide" data-dock="narrow"></div>
+  <div class="pop xhistc" id="txhist" hidden role="dialog" aria-label="The word's history"></div>
   <div class="xprev" id="txprev" hidden aria-hidden="true"><canvas id="txprevc"></canvas><b id="txprevt"></b></div>
   <div id="txtoast" role="status"></div>`;
   tx.innerHTML = tx.innerHTML.replace(/\\n\\n/g, "&#10;&#10;");
@@ -219,7 +222,8 @@
     const vars = [th && !hid ? `--c:${colOf(th)}` : "", th && !hid || TX.arrive.has(I.i) ? `--i:${k}` : "", sw ? `--sw:${sw}` : ""].filter(Boolean).join(";");
     const st = (th && !hid ? ` data-th="1"` : "") + (vars ? ` style="${vars}"` : "");
     const t = I.text || I.orig;
-    return `<span class="${cls}" data-i="${I.i}"${st}>${esc(cap ? t.replace(/^(\P{L}*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase()) : t)}</span>`;
+    const dot = I.fx && !I.rm ? `<b class="crd" data-cr="${I.i}" aria-hidden="true"></b>` : "";
+    return `<span class="${cls}" data-i="${I.i}"${st}>${esc(cap ? t.replace(/^(\P{L}*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase()) : t)}${dot}</span>`;
   }
   function blockHTML(B, set) {
     const out = [], vis = (i) => (!set || set.has(i)) && !(prefs.fillers === "hide" && info(i).fl), ids = B.ids, mark = prefs.mark;
@@ -278,14 +282,15 @@
     if (TXI.noClick && performance.now() - TXI.noClick < 400) return;
     if (!getSelection().isCollapsed) return;
     const pg = e.target.closest(".pg"); if (pg) { const q = +pg.dataset.pg; caretClear(); punctSet(q, pg.textContent, `${markName(pg.textContent)} after “${info(q).text}”`); return; }  // added; a tap on it now puts the cursor after it
+    const cr = e.target.closest(".crd"); if (cr) { openHist(+cr.dataset.cr); return; }
     const pa = e.target.closest(".pa"); if (pa) { const q = +pa.dataset.pa; caretAt(nextCap(q), "after", q); return; }
     const jn = e.target.closest(".sp[data-j]"); if (jn) { closeInsp(); caretAt(+jn.dataset.j, "before"); return; }
     const sp = e.target.closest(".xw");
-    if (sp) {  // the edge of a word puts the cursor there; the rest of it opens the word's card
+    if (sp) {  // the edge of a word puts the cursor there; the rest of it puts the cursor after the word, as in plain text
       const r = sp.getBoundingClientRect(), z = e.pointerType === "touch" || touch ? Math.min(12, r.width * 0.22) : Math.min(5, r.width * 0.2), i = +sp.dataset.i;
       if (e.clientX - r.left < z && prevCap(i) >= 0) { closeInsp(); caretAt(i, "before"); return; }
       if (r.right - e.clientX < z && nextCap(i) >= 0) { closeInsp(); caretAt(nextCap(i), "after", i); return; }
-      caretClear(); closeSel(); openInsp(i, true); return;
+      wordCaret(i); return;
     }
     const blk = e.target.closest(".blk"); if (blk) { const hit = lineEnd(blk, e.clientX, e.clientY); if (hit) { closeInsp(); caretAt(hit.j, hit.at, hit.p); return; } }
     caretClear();
@@ -294,7 +299,7 @@
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
   const snap = () => JSON.stringify({ fixes, GL, P, TH });
   function put(s) {
-    const o = JSON.parse(s); fixes = o.fixes; GL = o.GL; if (o.TH) { TH = o.TH; if (typeof syncThumb === "function") syncThumb(); }
+    const o = JSON.parse(s), f0 = Object.assign({}, fixes); fixes = o.fixes; logFixes(f0); GL = o.GL; if (o.TH) { TH = o.TH; if (typeof syncThumb === "function") syncThumb(); }
     applyFixes(); setP(o.P, false); saveEdits();
     renderAll(); ctlSync(); changed(); whenBuilt(() => { themeCols(); renderAll(); picSoon(); if (typeof renderWords === "function") renderWords(); });
   }
@@ -311,9 +316,20 @@
   }
   /* the thumbnail's controls (its own panel) step through the same history */
   if (typeof setT === "function") { const setT0 = setT; setT = function (patch, lk) { const before = snap(); setT0(patch, lk, false); undoStep("thumbnail", before, snap(), "thumb:" + Object.keys(Object.assign({}, patch || {}, lk || {})).join(",")); }; }
+  /* every word whose text changed (a correction, a strike, a retype, an undo) adds what it became to its history, kept with the
+     edits (fixLog: {index: [[text, ms], ...]}, "" = struck); what Claude heard is the word's first version, from the captions */
+  function logFixes(f0) {
+    if (typeof fixLog !== "object" || !fixLog) return; const now = Date.now(), seen = new Set([...Object.keys(f0), ...Object.keys(fixes)]);
+    for (const k of seen) {
+      const a = k in f0 ? f0[k] : null, b = k in fixes ? fixes[k] : null; if (a === b) continue;
+      const L = fixLog[k] || (fixLog[k] = []), t = b == null ? base.words[k].w.trim() : b;
+      if (!L.length && a != null) L.push([a, now - 1]);  // a correction from before the history was kept
+      if (!L.length || L[L.length - 1][0] !== t) L.push([t, now]); if (L.length > 12) L.splice(0, L.length - 12);
+    }
+  }
   function act(label, fn) {
-    const before = snap(); const patch = fn() || {};
-    applyFixes(); setP(patch, false); saveEdits();
+    const before = snap(), f0 = Object.assign({}, fixes); const patch = fn() || {};
+    applyFixes(); logFixes(f0); setP(patch, false); saveEdits();
     const after = snap(); if (after === before) return;
     TX.past.push({ label, before, after }); if (TX.past.length > 300) TX.past.shift(); TX.fut = []; undoUI(); toast(label);
     renderAll(); changed(); whenBuilt(() => { themeCols(); renderAll(); if (typeof renderWords === "function") renderWords(); });
@@ -414,11 +430,19 @@
   // word before the cursor. ← → move it; esc lets it go. On a phone its row above the cursor does the same.
   const MARKS = [[",", "comma"], [".", "full stop"], ["?", "question mark"], ["…", "trailing off"], ["—", "dash"], ["-", "hyphen", "joins the next word with no space"]];
   const markName = (m) => (MARKS.find((x) => x[0] === m) || [m, m === ";" ? "semicolon" : m === ":" ? "colon" : m === "!" ? "exclamation" : "mark"])[1];
-  function caretAt(j, at, p) {
-    if (j == null || j < 0 || !exists(j)) { caretClear(); return; }
-    TX.caret = { j, at: at || "before", p: p != null ? p : prevCap(j) }; getSelection().removeAllRanges(); hover(-1); caretDraw();
+  function caretAt(j, at, p, lit) {
+    if (at === "after" ? !(p >= 0 && exists(p)) : j == null || j < 0 || !exists(j)) { caretClear(); return; }
+    TX.caret = { j: j == null ? -1 : j, at: at || "before", p: p != null ? p : prevCap(j), used: false }; getSelection().removeAllRanges(); hover(-1);
+    if ($("#txinsp").hidden) pinSet(lit != null ? lit : -1); ROW.hov = -1; caretDraw();
   }
-  function caretClear() { if (!TX.caret) return; TX.caret = null; caretDraw(); }
+  function caretClear() { if (!TX.caret) return; TX.caret = null; if ($("#txinsp").hidden) pinSet(-1); caretDraw(); }
+  function pinSet(i) { TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = i >= 0 && $(`#txc [data-i="${i}"]`); if (el) el.classList.add("ins"); }
+  /* a click on a word works as in plain text: the cursor goes after its last letter (after its mark), the word is lit, and no card
+     opens. Space plays from it; typing corrects it; enter, backspace and the marks work on the space after it */
+  function wordCaret(i) {
+    if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); closeHist(); if (!$("#txsel").hidden) closeSel(true);
+    caretAt(nextCap(i), "after", i, i); jumpTo(i);
+  }
   /* where a click in a line's empty space lands: before the first word of the line it is level with, or after its last word */
   function lineEnd(blk, x, y) {
     const ws = $$(".xw", blk).filter((el) => { const r = el.getClientRects()[0]; return r && y >= r.top - 4 && y <= r.bottom + 4; }); if (!ws.length) return null;
@@ -429,41 +453,98 @@
   }
   function caretDraw() {
     const ca = $("#txcaret"), row = $("#txjr"), C = TX.caret;
-    if (!C || !TX.open) { ca.hidden = true; row.hidden = true; return; }
+    if (!C || !TX.open) { ca.hidden = true; ROW.at = null; rowDraw(); return; }
     const L = $("#txlogi").getBoundingClientRect(); let x, top, hh;
     if (C.at === "after") {
-      const w = $(`#txc [data-i="${C.p}"]`); if (!w) { ca.hidden = row.hidden = true; return; }
+      const w = $(`#txc [data-i="${C.p}"]`); if (!w) { ca.hidden = true; ROW.at = null; rowDraw(); return; }
       const m = $(`#txc [data-pa="${C.p}"], #txc [data-pg="${C.p}"]`), rs = (m || w).getClientRects(), r = rs[rs.length - 1]; x = r.right + 1.5; top = r.top; hh = r.height;
     } else {
-      const w = $(`#txc [data-i="${C.j}"]`), sp = $(`#txc .sp[data-j="${C.j}"]`); if (!w) { ca.hidden = row.hidden = true; return; }
+      const w = $(`#txc [data-i="${C.j}"]`), sp = $(`#txc .sp[data-j="${C.j}"]`); if (!w) { ca.hidden = true; ROW.at = null; rowDraw(); return; }
       const r = w.getClientRects()[0], rs = sp && sp.getClientRects()[0]; top = r.top; hh = r.height;
       x = rs && Math.abs(rs.top - r.top) < r.height / 2 && rs.width > 1 ? rs.left + rs.width / 2 : r.left - 1.5;
     }
     Object.assign(ca.style, { left: x - L.left - 1 + "px", top: top - L.top + 2 + "px", height: hh - 4 + "px" }); ca.hidden = false;
     ca.classList.remove("blink"); void ca.offsetWidth; ca.classList.add("blink");
-    jrUI(); row.hidden = false;
+    ROW.at = { x, top, hh }; rowDraw();
+  }
+  // ---------- one small row of icons over a word: shown while the pointer rests on a word (mouse, pen), and over the cursor (with
+  // the joins and the marks for the space after the word); on a phone a tap on a word shows it
+  const ROW = { hov: -1, want: -1, t: 0, out: 0, at: null, key: "" };
+  const RI = (d) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const RICON = {
+    play: RI(`<path d="M5 3.2v9.6L12.6 8z" fill="currentColor" stroke="none"/>`),
+    edit: RI(`<path d="M10.6 2.6l2.8 2.8L6 12.8H3.2V10z"/><path d="M9.2 4l2.8 2.8"/>`),
+    strike: RI(`<path d="M2.5 8h11"/><path d="M11 4.6C10.4 3.6 9.3 3 8 3 6.3 3 5 3.9 5 5.2c0 .9.5 1.5 1.3 1.9"/><path d="M5 11.2c.6 1 1.7 1.8 3.1 1.8 1.8 0 3-.9 3-2.3 0-.5-.2-1-.5-1.3"/>`),
+    timing: RI(`<circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.6v2.9l2 1.3M6.5 1.5h3"/>`),
+    hist: RI(`<path d="M2.8 8.5a5.3 5.3 0 1 0 1.6-3.8"/><path d="M2.6 2.4v2.8h2.8"/><path d="M8 5.6v2.9l1.9 1.2"/>`),
+    more: RI(`<circle cx="3.4" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.6" cy="8" r="1.15" fill="currentColor" stroke="none"/>`),
+  };
+  const rowFree = () => TX.open && !TX.editing && $("#txsel").hidden && $("#txinsp").hidden && $("#txhist").hidden && !(TXI.timing && TXI.timing.isOpen()) && getSelection().isCollapsed;
+  function rowDraw() {
+    const row = $("#txjr"), C = TX.caret, hv = ROW.hov >= 0 && rowFree() && $(`#txc [data-i="${ROW.hov}"]`) ? ROW.hov : -1;
+    const mode = hv >= 0 && !(C && TX.pin === hv) ? "hover" : C && ROW.at && !TX.editing ? "caret" : "";
+    if (!mode) { row.hidden = true; ROW.key = ""; return; }
+    const w = mode === "hover" ? hv : TX.pin >= 0 && C && C.at === "after" && C.p === TX.pin ? TX.pin : -1;
+    jrUI(mode, w); row.hidden = false; row.dataset.mode = mode;
+    const L = $("#txlogi").getBoundingClientRect(); let x, top, hh;
+    if (mode === "hover") { const el = $(`#txc [data-i="${w}"]`), r = el.getClientRects()[0]; x = r.left + r.width / 2; top = r.top; hh = r.height; }
+    else ({ x, top, hh } = ROW.at);
     const rw = row.offsetWidth || 200, rh = row.offsetHeight || 30, lx = clamp(x - L.left - rw / 2, 0, Math.max(0, L.width - rw));
     // over the line, or under it when the top of the transcript would hide it
     const above = top - L.top - rh - 6, seen = $("#txlog").getBoundingClientRect().top - L.top + 20;
     row.style.left = lx + "px"; row.style.top = (above >= seen ? above : top - L.top + hh + 6) + "px";
   }
-  /* the row over the cursor: join, new line, a space back, the marks, play from here */
-  function jrUI() {
-    const C = TX.caret, row = $("#txjr"); if (!C) return; const st = jState(C.j), m = C.p >= 0 ? markAfter(C.p) : null, w = info(C.j).text;
-    const b = (k, label, tip, on, dis) => `<button type="button" data-jr="${k}"${on ? ' aria-pressed="true"' : ""}${dis ? " disabled" : ""} data-tip="${esc(tip)}" aria-label="${esc(label)}">${label}</button>`;
-    row.innerHTML = [
-      b("join", "⌫ join", st === "line" ? "join\n\nThe line after the cursor joins the one before it: they share the screen. Backspace does the same." : st === "space" ? "join\n\nThe two words join with no space between them. Backspace does the same." : "joined\n\nThese two words are already joined.", false, st === "glue" && !(m && C.p >= 0)),
-      b("line", "↵ new line", st === "line" ? "new line\n\nA new line already starts here." : `new line\n\nA new phrase starts at “${w}”: the words after the cursor go to the next screen. Enter does the same.`, st === "line", st === "line"),
-      st === "glue" ? b("space", "␣ space", "space\n\nThe space between the two words comes back. The space bar does the same.") : "",
-      `<i class="sep" aria-hidden="true"></i>`,
-      ...MARKS.map(([k, n, d]) => b("m" + k, k, `${n}\n\n${d ? d[0].toUpperCase() + d.slice(1) + "." : "After the word before the cursor."} Typing ${k} does the same; again takes it off.`, m === k, C.p < 0)),
-      `<i class="sep" aria-hidden="true"></i>`, b("play", "▶", "play from here\n\nFrom the word after the cursor."),
-    ].join("");
-    row.innerHTML = row.innerHTML.replace(/\\n\\n/g, "&#10;&#10;");
+  /* the row: the word's own icons (play from here, correct, strike, timing, its history when corrected, more); with the cursor
+     also join, new line, a space back and the marks */
+  function jrUI(mode, w) {
+    const C = TX.caret, row = $("#txjr");
+    const b = (k, label, tip, on, dis, ico) => `<button type="button" data-jr="${k}"${on ? ' aria-pressed="true"' : ""}${dis ? " disabled" : ""} data-tip="${esc(tip)}" aria-label="${esc(label)}"${ico ? ' class="ico"' : ""}>${ico || label}</button>`;
+    const parts = [];
+    if (w >= 0) {
+      const I = info(w);
+      parts.push(b("play", "play from here", "play from here\n\nFrom this word. With the cursor after it, the space bar does the same.", false, false, RICON.play),
+        b("edit", "correct", "correct\n\nType the word as it should read. With the cursor after it, typing does the same.", false, false, RICON.edit),
+        b("strike", I.rm ? "back" : "strike", I.rm ? "back\n\nThe word returns to the captions." : "strike\n\nOut of the captions; the sound stays in the video.", I.rm, false, RICON.strike),
+        b("timing", "timing", "timing\n\nThe word over its sound: move it, or stretch its edges. With a mouse, hold the word and drag.", I.moved, false, RICON.timing),
+        I.fx && !I.rm ? b("hist", "history", "history\n\nWhat the word was before, and a tap to go back to it. The orange dot does the same.", false, false, RICON.hist) : "",
+        b("more", "more", "more\n\nIts time, theme, glossary term and weight.", false, false, RICON.more));
+    }
+    if (mode === "caret" && C) {
+      const st = C.j >= 0 ? jState(C.j) : "end", m = C.p >= 0 ? markAfter(C.p) : null, wj = C.j >= 0 ? info(C.j).text : "";
+      if (parts.length) parts.push(`<i class="sep br" aria-hidden="true"></i>`);
+      parts.push(
+        b("join", "⌫ join", st === "line" ? "join\n\nThe line after the cursor joins the one before it: they share the screen. Backspace does the same." : st === "space" ? "join\n\nThe two words join with no space between them. Backspace does the same." : "join\n\nAlready joined.", false, st === "glue" || st === "end"),
+        b("line", "↵ new line", st === "line" ? "new line\n\nA new line already starts here." : `new line\n\nA new phrase starts at “${wj}”: the words after the cursor go to the next screen. Enter does the same.`, st === "line", st === "line" || st === "end"),
+        st === "glue" ? b("space", "␣ space", "space\n\nThe space between the two words comes back. Shift and the space bar do the same.") : "",
+        `<i class="sep br2" aria-hidden="true"></i>`,
+        ...MARKS.map(([k, n, d]) => b("m" + k, k, `${n}\n\n${d ? d[0].toUpperCase() + d.slice(1) + "." : "After the word before the cursor."} Typing ${k} does the same; again takes it off.`, m === k, C.p < 0)));
+      if (w < 0) parts.push(`<i class="sep" aria-hidden="true"></i>`, b("play", "play from here", "play from here\n\nFrom the word after the cursor.", false, false, RICON.play));
+    }
+    const html = parts.join(""); row.dataset.w = String(w);
+    if (html === ROW.key) return; ROW.key = html; row.innerHTML = html;
   }
+  function rowHover(i) { ROW.hov = i; rowDraw(); }
+  function rowHide() { clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.want = -1; if (ROW.hov >= 0) rowHover(-1); }
+  /* the pointer resting on a word (about a third of a second; a moment when the row is already up) brings the row to it; leaving the
+     words and the row lets it go after a moment, back to the cursor if there is one */
+  $("#txc").addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch" || touch || (e.buttons & 1) || TX.ptr) return;
+    const w = e.target.closest && e.target.closest(".xw"), i = w ? +w.dataset.i : -1;
+    if (i === ROW.want) return; ROW.want = i; clearTimeout(ROW.t);
+    if (i < 0) { clearTimeout(ROW.out); ROW.out = setTimeout(() => { if (ROW.want < 0 && !$("#txjr").matches(":hover")) rowHover(-1); }, 320); return; }
+    clearTimeout(ROW.out); ROW.t = setTimeout(() => { if (ROW.want === i && rowFree()) rowHover(i); }, ROW.hov >= 0 ? 150 : 340);
+  });
+  $("#txlogi").addEventListener("pointerleave", () => { ROW.want = -1; clearTimeout(ROW.t); clearTimeout(ROW.out); ROW.out = setTimeout(() => { if (!$("#txjr").matches(":hover")) rowHover(-1); }, 320); });
+  $("#txjr").addEventListener("pointerenter", () => { clearTimeout(ROW.out); clearTimeout(ROW.t); });
   $("#txjr").addEventListener("pointerdown", (e) => e.preventDefault());
-  $("#txjr").addEventListener("click", (e) => { const b = e.target.closest("[data-jr]"); if (!b || b.disabled) return; const k = b.dataset.jr;
-    if (k === "join") caretBack(); else if (k === "line") caretEnter(); else if (k === "space") caretSpace(); else if (k === "play") { const j = TX.caret && TX.caret.j; if (j >= 0) playFrom(j); }
+  $("#txjr").addEventListener("click", (e) => { const b = e.target.closest("[data-jr]"); if (!b || b.disabled) return; const k = b.dataset.jr, w = +($("#txjr").dataset.w || -1);
+    if (k === "play") { const i = w >= 0 ? w : TX.caret ? TX.caret.j : -1; if (i >= 0) { playFrom(i); if (TX.caret) TX.caret.used = true; } }
+    else if (k === "edit") editOpen(w);
+    else if (k === "strike") strike([w]);
+    else if (k === "timing") { if (TXI.timing) { rowHide(); caretClear(); TXI.timing.open(w, true); } }
+    else if (k === "hist") openHist(w);
+    else if (k === "more") { rowHide(); openInsp(w); }
+    else if (k === "join") caretBack(); else if (k === "line") caretEnter(); else if (k === "space") caretSpace();
     else if (k[0] === "m") caretMark(k.slice(1)); });
   function joinSet(j, v, label, after) {
     const b = Object.assign({}, P.breaks || {}); if (v == null) delete b[j]; else b[j] = v;
@@ -479,17 +560,18 @@
     if (m) { punctSet(p, SUG && SUG[p] ? "" : null, `${markName(m)} taken off · “${info(p).text}”`); return; }
     if (p >= 0 && SUG && SUG[p] && m !== "") { punctSet(p, "", `no ${markName(SUG[p])} after “${info(p).text}”`); return; }
     if (p >= 0 && C.at === "after" && /[,.;:!?…—]$/.test(info(p).text)) { correct(p, info(p).text.slice(0, -1)); return; }
+    if (j < 0) return;
     const st = jState(j), wj = info(j).text, wp = p >= 0 ? info(p).text : "";
     if (st === "line") joinSet(j, 0, `joined · “${wp} ${wj}” share a line`, () => { const s2 = phraseStarts(); if (s2 && s2.has(j)) toast(`that phrase is full · ${P.maxLines || 3} lines on screen (format)`); });
     else if (st === "space") joinSet(j, -1, `joined · “${wp}${wj}”`);
     else toast("already joined");
   }
   function caretEnter() {
-    const C = TX.caret; if (!C) return; const st = jState(C.j);
+    const C = TX.caret; if (!C || C.j < 0) return; const st = jState(C.j);
     if (st === "line") { toast("a new line already starts here"); return; }
     joinSet(C.j, 1, `new line · from “${info(C.j).text}”`);
   }
-  function caretSpace() { const C = TX.caret; if (!C || jState(C.j) !== "glue") return false; joinSet(C.j, 0, `space · “${info(C.p).text} ${info(C.j).text}”`); return true; }
+  function caretSpace() { const C = TX.caret; if (!C || C.j < 0 || jState(C.j) !== "glue") return false; joinSet(C.j, 0, `space · “${info(C.p).text} ${info(C.j).text}”`); return true; }
   function caretMark(k) {
     const C = TX.caret; if (!C || C.p < 0) return; const cur = markAfter(C.p);
     const m = k === "." && cur === "." ? "…" : cur === k ? (SUG && SUG[C.p] ? "" : null) : k;
@@ -502,16 +584,20 @@
     punctSet(C.p, m, label);
   }
   function caretMove(d) {
-    const C = TX.caret; if (!C) return; const j = d < 0 ? (C.at === "after" ? C.j : C.p) : nextCap(C.j); if (j == null || j < 0) return;
-    if (d < 0 && C.at !== "after") { const p = prevCap(C.p); if (p < 0) return; caretAt(C.p, "before"); return; }
-    caretAt(j, "before"); toView(j);
+    const C = TX.caret; if (!C) return; const p = C.p, q = d < 0 ? (p >= 0 ? prevCap(p) : -1) : p >= 0 ? nextCap(p) : C.j;
+    if (q == null || q < 0) return; wordCaret(q); toView(q);
   }
   /* keys while the cursor is between words; true when the key was the cursor's */
   function caretKey(e) {
     const k = e.key;
     if (k === "Backspace" || k === "Delete") { e.preventDefault(); caretBack(); return true; }
     if (k === "Enter") { e.preventDefault(); caretEnter(); return true; }
-    if (k === " " && caretSpace()) { e.preventDefault(); return true; }
+    if (k === " ") {  // the first press plays from the word at the cursor; then play and pause as usual
+      e.preventDefault(); const C = TX.caret; if (e.shiftKey) { caretSpace(); return true; }
+      if (!au.paused) au.pause(); else if (!C.used) { const i = C.at === "after" ? C.p : C.j; if (i >= 0) playFrom(i); C.used = true; } else au.play().catch(() => {});
+      return true;
+    }
+    if (k.length === 1 && /[\p{L}'’]/u.test(k)) { e.preventDefault(); const C = TX.caret, i = C.at === "after" ? C.p : C.j; if (i >= 0) editOpen(i, k, C.at === "after" ? "end" : "start"); return true; }
     if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); caretMove(k === "ArrowLeft" ? -1 : 1); return true; }
     if ([",", ".", ";", ":", "?", "!", "…", "—", "–", "-"].includes(k)) { e.preventDefault(); caretMark(k === "–" ? "—" : k); return true; }
     return false;
@@ -819,23 +905,28 @@
     const say = (n, d) => { cap.replaceChildren(...(n ? [h("b", {}, n), " ", d] : [])); cap.classList.toggle("xon", !!n); };
     const ab = (k, lab, desc, ico, fn) => { const b = h("button", { class: "ib", type: "button", "data-k": k, "aria-label": `${lab}: ${desc}` }); b.innerHTML = ico; b.append(h("span", { class: "ibl", "aria-hidden": "true" }, lab)); b.addEventListener("pointerdown", (e) => e.preventDefault()); b.addEventListener("click", fn);
       for (const ev of ["pointerenter", "focus"]) b.addEventListener(ev, () => say(lab, desc)); for (const ev of ["pointerleave", "blur"]) b.addEventListener(ev, () => say()); acts.append(b); return b; };
+    /* a state the held words all have already shows as on (chosen, on a tint); a tap takes it off */
+    const ws = words(ids), every = (f) => ws.length > 0 && ws.every(f), on = (b, v) => { if (v) b.setAttribute("aria-pressed", "true"); return b; };
     const anyOn = ids.some((i) => fixes[i] !== "");
     if (anyOn) ab("strike", "strike", "takes the words out of the captions; they stay here, struck", ICO.strike, () => { strike(ids); closeSel(true); });
-    else ab("unstrike", "back", "puts the words back in the captions", ICO.unstrike, () => { strike(ids); closeSel(true); });
+    else on(ab("unstrike", "back", "struck: a tap puts the words back in the captions", ICO.unstrike, () => { strike(ids); closeSel(true); }), true);
     ab("retype", "retype", "types the stretch again; the new words take the old ones' places", ICO.retype, () => retypeField(ids, pop));
-    ab("heavier", "heavier", "the voice lands harder on these words", ICO.heavier, () => { emphasis(ids, "emph"); redraw(); });
-    ab("quieter", "quieter", "these words recede", ICO.quieter, () => { emphasis(ids, "quiet"); redraw(); });
-    ab("mstrike", "strike mark", "a crisp rule through the words in the video; they are still said", ICO.mstrike, () => { markAs(ids, "strike"); redraw(); });
-    ab("accent", "accent", "the gold broadside italic in the video", ICO.accent, () => { markAs(ids, "accent"); redraw(); });
-    ab("tag", "tag", "a pixel stamp on a chip in the video", ICO.tag, () => { markAs(ids, "tag"); redraw(); });
+    const E = P.edits || {}, mk = (m) => every((i) => info(i).mark === m), offd = " (on: a tap takes it off)";
+    const hv = every((i) => E[i] === "emph"), qt = every((i) => E[i] === "quiet"), ms = mk("strike"), ac = mk("accent"), tg = mk("tag");
+    on(ab("heavier", "heavier", "the voice lands harder on these words" + (hv ? offd : ""), ICO.heavier, () => { emphasis(ids, "emph"); redraw(); }), hv);
+    on(ab("quieter", "quieter", "these words recede" + (qt ? offd : ""), ICO.quieter, () => { emphasis(ids, "quiet"); redraw(); }), qt);
+    on(ab("mstrike", "strike mark", "a crisp rule through the words in the video; they are still said" + (ms ? offd : ""), ICO.mstrike, () => { markAs(ids, "strike"); redraw(); }), ms);
+    on(ab("accent", "accent", "the gold broadside italic in the video" + (ac ? offd : ""), ICO.accent, () => { markAs(ids, "accent"); redraw(); }), ac);
+    on(ab("tag", "tag", "a pixel stamp on a chip in the video" + (tg ? offd : ""), ICO.tag, () => { markAs(ids, "tag"); redraw(); }), tg);
     const anyCut = ids.some(isCut);
-    if (anyCut) ab("keep", "keep", "puts their sound back in the video", ICO.keep, () => { cutDrop(WT(ids[0])[0], WT(ids[ids.length - 1])[1]); closeSel(true); });
+    if (anyCut) on(ab("keep", "keep", "cut: a tap puts their sound back in the video", ICO.keep, () => { cutDrop(WT(ids[0])[0], WT(ids[ids.length - 1])[1]); closeSel(true); }), true);
     else ab("cut", "cut", "cuts their sound out of the video, and the pause after them", ICO.cut, () => { cutWords(ids); closeSel(true); });
     ab("timing", "timing", "their sound, to move or stretch them", ICO.timing, () => { const i = ids[0]; closeSel(true); if (TXI.timing) TXI.timing.open(i, true); });
     ab("play", "play", "plays from the first of these words", ICO.play, () => { playFrom(ids[0]); });
     ab("copy", "copy", "copies the words as plain text", ICO.copy, () => { const t = ids.filter((i) => fixes[i] !== "").map((i) => info(i).text).join(" "); navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast("copied"), () => toast("copy refused")); });
     const inSp = ids.some((i) => SPI[i] >= 0), lk = h("div", { class: "lks" });
-    LOOKS().forEach((L) => lk.append(lookChip(L, false, (L2) => { spanSet(ids, L2); closeSel(true); })));
+    const spk = ws.length ? SPI[ws[0]] : null, sp1 = spk != null && spk >= 0 && ws.every((i) => SPI[i] === spk) ? SPANS()[spk] : null;  // all in one stretch: its look is on
+    LOOKS().forEach((L) => lk.append(lookChip(L, !!(sp1 && sp1.name === L.name), (L2) => { spanSet(ids, L2); closeSel(true); })));
     if (inSp) { const d = h("button", { type: "button", class: "lkc def", "data-look": "" }, h("span", { class: "pv" }, "×"), h("span", { class: "nm" }, "default look")); d.addEventListener("pointerdown", (e) => e.preventDefault()); d.onclick = () => { spanSet(ids, null); closeSel(true); }; lk.append(d); }
     const thd = h("details", { class: "thd" }, h("summary", {}, "theme"), fld, sug, themeChips(ids, redraw), scopeRow(redraw));
     if (prefs.selTheme) thd.open = true; thd.addEventListener("toggle", () => { prefs.selTheme = thd.open; savePrefs(); });
@@ -940,7 +1031,8 @@
 
   // ---------- one word's own card (a tap): its time, what it was, its theme, and the quick edits
   function openInsp(i, editing) {
-    if (TX.editing) commitEdit();
+    if (editing) { editOpen(i); return; }
+    if (TX.editing) commitEdit(); caretClear(); rowHide(); closeHist();
     if (!exists(i)) return; const I = info(i), pop = $("#txinsp");
     TX.pin = i; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); const el = $(`#txc [data-i="${i}"]`); if (el) el.classList.add("ins");
     const kids = [h("div", { class: "t" }, tc(I.s), h("small", {}, `→ ${tc(I.e)}`))];
@@ -967,41 +1059,93 @@
       b.onclick = () => { theme([i], ""); openInsp(i); }; kids.push(h("div", { class: "tgs" }, b)); }
     else kids.push(h("div", { class: "m" }, "no theme"));
     const acts = h("div", { class: "acts" });
-    const cb = h("button", { class: "tile", type: "button", "data-a": "correct" }, "correct"); cb.onclick = () => openInsp(i, true);
+    const cb = h("button", { class: "tile", type: "button", "data-a": "correct" }, "correct"); cb.onclick = () => editOpen(i);
     const sb = h("button", { class: "tile", type: "button", "data-a": "strike", "data-tip": "strike\n\nOut of the captions; the sound stays in the video." }, I.rm ? "back" : "strike"); sb.onclick = () => { TX.editing = null; strike([i]); closeInsp(); };
     const tb = h("button", { class: "tile", type: "button" }, "theme"); tb.onclick = () => { closeInsp(); openSel([i], el && el.getBoundingClientRect()); setTimeout(() => { const x = $("#txsel .field input"); if (x) x.focus(); }, 30); };
     const mb = h("button", { class: "tile", type: "button", "data-a": "timing", "data-tip": "timing\n\nThe word over its sound: move it, or stretch its edges. On a computer, hold the word and drag." }, "timing"); mb.onclick = () => { closeInsp(); if (TXI.timing) TXI.timing.open(i, true); };
     const pb = h("button", { class: "tile", type: "button" }, "play"); pb.onclick = () => playFrom(i);
-    TX.editing = null;
-    if (editing) { acts.append(sb, tb, mb, pb); kids.splice(1, 0, editField(i)); } else acts.append(cb, sb, tb, mb, pb);
-    kids.push(acts);
+    acts.append(cb, sb, tb, mb, pb); kids.push(acts);
     show(pop, kids, el ? el.getBoundingClientRect() : null); heldUI(); jumpTo(i);
-    if (editing) { const inp = pop.querySelector("input[data-edit]"); inp.focus({ preventScroll: true }); inp.select(); }
   }
-  /* correcting in the card: a tap opens the word ready to type. enter keeps it and closes the card, tab keeps it and goes on to
-     the next word (shift-tab, the one before), esc leaves it as it was; tapping elsewhere keeps what was typed */
-  function editField(i) {
+  /* correcting: the word becomes a field in place, the same size as the text. Typing with the cursor after a word starts it (the
+     letter goes where the cursor is); the pencil opens it with the word selected. enter keeps it and puts the cursor back after
+     the word, tab keeps it and goes on to the next word (shift-tab, the one before), esc leaves it as it was; a click elsewhere
+     keeps what was typed. "all N" sends the correction to every word written the same way */
+  function editField(i, end) {
     const I = info(i), v0 = I.rm ? "" : I.text, inp = h("input", { value: v0, "data-edit": "", "aria-label": "Corrected word", maxlength: "80", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
     const same = I.rm ? [] : sameAs(i); TX.editing = { i, inp, v0, same, all: false };
     inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); commitEdit(); closeInsp(); }
-      else if (e.key === "Tab") { e.preventDefault(); commitEdit(); const j = step(i, e.shiftKey ? -1 : 1); requestAnimationFrame(() => { if (j >= 0) { toView(j); openInsp(j, true); } else closeInsp(); }); }
-      else if (e.key === "Escape") { e.preventDefault(); TX.editing = null; closeInsp(); }
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); commitEdit(); end("enter"); }
+      else if (e.key === "Tab") { e.preventDefault(); commitEdit(); end(e.shiftKey ? "prev" : "next"); }
+      else if (e.key === "Escape") { e.preventDefault(); TX.editing = null; end("esc"); }
     });
+    inp.addEventListener("blur", () => { if (TX.editing && TX.editing.inp === inp) { commitEdit(); end("blur"); } });
     if (!same.length) return h("div", { class: "field" }, inp);
     const ab = h("button", { class: "xall", type: "button", "aria-pressed": "false", "data-tip": `every “${v0}”\n\nThe correction goes to all ${same.length + 1} places with exactly these characters, as one step.` }, h("i", { "aria-hidden": "true" }), `all ${same.length + 1}`);
     ab.addEventListener("pointerdown", (e) => e.preventDefault());
     ab.onclick = () => { const E = TX.editing; if (!E) return; E.all = !E.all; ab.setAttribute("aria-pressed", String(E.all)); inp.focus({ preventScroll: true }); };
     return h("div", { class: "field xfa" }, inp, ab);
   }
+  const MEAS = document.createElement("canvas").getContext("2d");
+  function editOpen(i, seed, where) {
+    if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); closeHist(); if (!$("#txsel").hidden) closeSel(true);
+    toView(i); const el = $(`#txc [data-i="${i}"]`); if (!el) return;
+    caretClear(); rowHide();
+    const box = $("#txed"), f = editField(i, (how) => edEnd(i, how)), inp = f.querySelector("input"), cs = getComputedStyle(el);
+    box.replaceChildren(f); box.hidden = false; inp.style.font = cs.font; inp.style.letterSpacing = cs.letterSpacing;
+    MEAS.font = cs.font; const fit = () => { inp.style.width = Math.ceil(Math.max(el.getBoundingClientRect().width, MEAS.measureText(inp.value || " ").width) + 18) + "px"; };
+    const L = $("#txlogi").getBoundingClientRect(), r = el.getClientRects()[0];
+    box.style.left = clamp(r.left - L.left - 5, 0, Math.max(0, L.width - 160)) + "px"; box.style.top = r.top - L.top - 4 + "px"; box.style.minHeight = r.height + 8 + "px";
+    if (seed != null) {  // a letter typed at the cursor: it goes in where the cursor was, before the word's closing marks when after it
+      const v = inp.value, m = /^(.*?)([.,;:!?…—–"'”’)\]]*)$/su.exec(v), head = m ? m[1] : v, tail = m ? m[2] : "";
+      inp.value = where === "start" ? seed + v : head + seed + tail; const at = where === "start" ? seed.length : head.length + seed.length;
+      fit(); inp.focus({ preventScroll: true }); inp.setSelectionRange(at, at);
+    } else { fit(); inp.focus({ preventScroll: true }); inp.select(); }
+    inp.addEventListener("input", fit); el.classList.add("xeding"); jumpTo(i);
+  }
+  function edEnd(i, how) {
+    const box = $("#txed"); box.hidden = true; box.replaceChildren(); $$("#txc .xeding").forEach((x) => x.classList.remove("xeding"));
+    if (how === "next" || how === "prev") { const j = step(i, how === "prev" ? -1 : 1); requestAnimationFrame(() => (j >= 0 ? editOpen(j) : wordCaret(i))); return; }
+    if (how === "enter" || how === "esc") requestAnimationFrame(() => { wordCaret(i); });
+  }
+
+  // ---------- a corrected word's history (its orange dot, or the row's history icon): what it is now, what it was before, and what
+  // Claude heard. A tap on an earlier version brings it back, as one step
+  const ago = (ms) => { const d = (Date.now() - ms) / 1000; if (d < 50) return "just now"; if (d < 3600) return Math.round(d / 60) + " min ago"; if (d < 86400) return Math.round(d / 3600) + " h ago"; return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+  function histOf(i) {
+    const heard = base.words[i].w.trim(), now = i in fixes ? fixes[i] : heard, L = ((typeof fixLog === "object" && fixLog && fixLog[i]) || []).slice().reverse(), out = [], seen = new Set();
+    out.push({ t: now, at: L.length && L[0][0] === now ? L[0][1] : 0, kind: "now" }); seen.add(now);
+    L.forEach(([t, at]) => { if (seen.has(t) || t === heard) return; seen.add(t); out.push({ t, at, kind: "was" }); });
+    if (!seen.has(heard)) out.push({ t: heard, at: 0, kind: "heard" });
+    return out;
+  }
+  function openHist(i) {
+    if (!exists(i)) return; if (TX.editing) commitEdit(); closeInsp(); rowHide(); const pop = $("#txhist"), V = histOf(i);
+    const anchor = $(`#txc [data-cr="${i}"]`) || $(`#txc [data-i="${i}"]`);
+    const word = (t) => (t === "" ? h("i", { class: "gone" }, "struck") : h("b", {}, t));
+    const rows = V.map((v, k) => {
+      const when = v.kind === "heard" ? "heard" : v.kind === "now" ? (v.at ? "now · " + ago(v.at) : "now") : ago(v.at);
+      if (v.kind === "now") return h("li", { class: "now" }, h("i", { class: "dot", "aria-hidden": "true" }), word(v.t), h("small", {}, when));
+      const b = h("button", { type: "button", "data-v": String(k), "aria-label": `back to ${v.t || "struck"}` }, h("i", { class: "dot", "aria-hidden": "true" }), word(v.t), h("small", {}, when), h("span", { class: "go" }, "back to this"));
+      b.onclick = () => { const back = v.t === "" ? (strike([i]), true) : correct(i, v.t); if (!back) return; requestAnimationFrame(() => { if (i in fixes && fixes[i] !== "") openHist(i); else closeHist(); }); };
+      return h("li", {}, b);
+    });
+    const x = h("button", { class: "xclose", type: "button", "aria-label": "Close" }, "×"); x.onclick = () => closeHist();
+    show(pop, [h("div", { class: "t" }, h("span", { class: "lab" }, "history"), h("small", {}, plural(V.length, "version"))), x, h("ol", { class: "xhist" }, ...rows)], anchor ? anchor.getBoundingClientRect() : null);
+    pinSet(i);
+  }
+  function closeHist() { const pop = $("#txhist"); if (pop.hidden) return; shut(pop); if (!TX.caret && $("#txinsp").hidden) pinSet(-1); }
+  CLOSERS.txhist = closeHist;
   function commitEdit() { const E = TX.editing; TX.editing = null; if (E && E.inp.value.trim() !== E.v0.trim()) correct(E.i, E.inp.value, E.all ? E.same : null); }
-  function closeInsp() { if (TX.editing) commitEdit(); shut($("#txinsp")); TX.pin = -1; $$("#txc .ins").forEach((x) => x.classList.remove("ins")); heldUI(); }
+  function closeInsp() { if ($("#txinsp").hidden) return; shut($("#txinsp")); if (!TX.caret) pinSet(-1); heldUI(); }
   CLOSERS.txinsp = closeInsp;
   const step = (i, d) => { let q = i + d; while (q >= 0 && q < N() && (!exists(q) || !$(`#txc [data-i="${q}"]`))) q += d; return q >= 0 && q < N() ? q : -1; };
   function toView(i) { const el = $(`#txc [data-i="${i}"]`), log = $("#txlog"); if (!el) return; const r = el.getBoundingClientRect(), L = log.getBoundingClientRect(); if (r.top < L.top + 40 || r.bottom > L.bottom - 40) log.scrollTop += r.top - (L.top + L.height * 0.4); }
   document.addEventListener("pointerdown", (e) => {
     if (!TX.open) return;
     if (TX.caret && !(e.target.closest && e.target.closest("#txc, #txjr, #txpb, #txundo, #txredo"))) caretClear();
+    { const p = $("#txhist"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".crd,#txjr"))) closeHist(); }
     for (const id of ["#txsel", "#txinsp"]) { const p = $(id); if (!p.hidden && !p.contains(e.target)) { if (id === "#txinsp" && e.target.closest && e.target.closest("#txc .xw")) continue; if (id === "#txsel" && e.target.closest && e.target.closest("#txc")) continue; id === "#txinsp" ? closeInsp() : closeSel(); } }
     { const p = $("#txspan"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".spc,.spcard,.lkblk,.tlfloat"))) closeSpan(); }
     { const p = $("#txdeck"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".sblk,.tlbar,#txtime,.ds-tip,#txundo,#txredo,#txvbox,#txtl,#txpb")) && CLOSERS.txdeck) CLOSERS.txdeck(); }
@@ -1029,7 +1173,7 @@
   function rateUI() {
     const r = +prefs.rate || 1, d = $("#txrate"), f = (r - RMIN) / (RMAX - RMIN);
     d.setAttribute("aria-valuenow", String(r)); d.setAttribute("aria-valuetext", r + "×"); d.classList.toggle("off1", Math.abs(r - 1) > 0.001);
-    $("#txratev").textContent = String(+r.toFixed(2)).replace(/^0\./, ".") + "×"; d.querySelector(".arc").style.strokeDasharray = `${(f * 75).toFixed(2)} 100`;
+    const n = String(+r.toFixed(2)).replace(/^0\./, "."), v = $("#txratev"); v.innerHTML = `${n}<small>×</small>`; v.classList.toggle("long", n.length > 3); d.querySelector(".arc").style.strokeDasharray = `${(f * 75).toFixed(2)} 100`;
   }
   (() => { const d = $("#txrate"); let D = null;
     d.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); try { d.setPointerCapture(e.pointerId); } catch (er) { return; } D = { id: e.pointerId, y: e.clientY, x: e.clientX, r: +prefs.rate || 1, moved: false }; d.classList.add("live"); });
@@ -1265,7 +1409,7 @@
     const inField = /INPUT|TEXTAREA/.test(e.target.tagName), mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (inField) return;
-    if (e.key === "Escape") { if (TXI.timing && TXI.timing.isOpen()) return; e.preventDefault(); if (TX.caret) caretClear(); else if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return; }
+    if (e.key === "Escape") { if (TXI.timing && TXI.timing.isOpen()) return; e.preventDefault(); if (!$("#txhist").hidden) closeHist(); else if (TX.caret) caretClear(); else if (!$("#txsel").hidden) closeSel(true); else if (!$("#txinsp").hidden) closeInsp(); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return; }
     if (TXI.timing && TXI.timing.isOpen()) return;
     if (TX.caret && !mod && !e.altKey && $("#txinsp").hidden && $("#txsel").hidden && caretKey(e)) return;
     if (e.key === "l" && !mod && heldNow().length) { e.preventDefault(); const ids = heldNow(); openSel(ids); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }
@@ -1276,12 +1420,12 @@
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && held.length) {
       e.preventDefault(); const d = e.key === "ArrowLeft" ? -1 : 1;
       if (e.shiftKey) { const a = held[0], b = held[held.length - 1], q = step(d < 0 ? a : b, d); if (q < 0) return; const ids = d < 0 ? [q, ...held] : [...held, q]; closeInsp(); TX.keyHold = true; getSelection().removeAllRanges(); openSel(ids); TX.keyHold = false; toView(q); return; }
-      const q = step(d < 0 ? held[0] : held[held.length - 1], d); if (q < 0) return; closeSel(true); toView(q); openInsp(q); return;
+      const q = step(d < 0 ? held[0] : held[held.length - 1], d); if (q < 0) return; closeSel(true); toView(q); wordCaret(q); return;
     }
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !held.length && !mod) { if (e.target.closest && e.target.closest("#txrate,.ds-meter,[role=slider]")) return; e.preventDefault(); jump(e.key === "ArrowLeft" ? -5 : 5); return; }
     if (!held.length) return;
-    if (e.key === "Enter" || e.key.toLowerCase() === "e") { e.preventDefault(); if (held.length === 1) openInsp(held[0], true); else retypeField(held, $("#txsel")); return; }
-    if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); strike(held); if (held.length === 1) requestAnimationFrame(() => openInsp(held[0])); else closeSel(true); return; }
+    if (e.key === "Enter" || e.key.toLowerCase() === "e") { e.preventDefault(); if (held.length === 1) editOpen(held[0]); else retypeField(held, $("#txsel")); return; }
+    if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); strike(held); closeSel(true); return; }
     if (e.key.toLowerCase() === "p") { e.preventDefault(); playFrom(held[0]); }
     if (e.key.toLowerCase() === "t" && TXI.timing) { e.preventDefault(); const i = held[0]; closeSel(true); closeInsp(); TXI.timing.open(i, true); }
   });
@@ -1328,7 +1472,7 @@
     return [Math.max(40, cw), Math.max(24, ch), ch];
   };
   /* a word tapped on the picture opens its card in the transcript (the thumbnail keeps its own word sheet) */
-  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); toView(i); requestAnimationFrame(() => openInsp(i, true)); };
+  if (typeof openWord === "function") openWord = function (i) { if (!TX.open || !exists(i)) return; closeSel(true); toView(i); requestAnimationFrame(() => wordCaret(i)); };
   /* a message the studio would have shown on its old page (no recording, sign-in needed, not processed yet) */
   if (typeof block === "function") { const block0 = block; block = function (html) { block0(html); blocked(html); }; }
   function blocked(html) { tx.classList.add("xon"); $("#txc").innerHTML = `<p class="empty">${html}</p>`; }
@@ -1387,7 +1531,7 @@
       if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
     }; wait(); }
   window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
-    topWord, scrollToWord, caretAt, suggest: () => suggest(), phraseStarts, glued, jState };
+    topWord, scrollToWord, caretAt, wordCaret, editOpen, openHist, rowHover, histOf, suggest: () => suggest(), phraseStarts, glued, jState };
   Object.assign(TXI, { h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
     renderAll, loudness, closeSel, closeInsp, openInsp, toView, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },

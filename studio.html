@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=33"></script>
-<link rel="stylesheet" href="arzaghi.css?v=33">
-<link rel="stylesheet" href="app.css?v=33">
-<link rel="stylesheet" href="transcript.css?v=33">
+<script src="arzaghi.js?v=34"></script>
+<link rel="stylesheet" href="arzaghi.css?v=34">
+<link rel="stylesheet" href="app.css?v=34">
+<link rel="stylesheet" href="transcript.css?v=34">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,11 +319,11 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=33"></script>
-<script src="shared.js?v=33"></script>
-<script src="engine.js?v=33"></script>
-<script src="viavoce.tokens.js?v=33"></script>
-<script src="viavoce.js?v=33"></script>
+<script src="config.js?v=34"></script>
+<script src="shared.js?v=34"></script>
+<script src="engine.js?v=34"></script>
+<script src="viavoce.tokens.js?v=34"></script>
+<script src="viavoce.js?v=34"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -337,7 +337,7 @@ let P = VC.params(INITIAL), data = null, scene = null, plainScene = null, compar
 let hist = [], fut = [], looks = [];
 // Drive state: base = caption data from Claude; fixes = word corrections (index -> text, "" removes); data = base with fixes applied
 let deckReq = null;  // a request for Claude to draft Via Voce slides from the transcript ({at})
-let base = null, CAP = null, rev = 1, fixes = {}, renderReq = null, studioId = null, editsId = null, looksId = null, ready = false;
+let base = null, CAP = null, rev = 1, fixes = {}, fixLog = {}, renderReq = null, studioId = null, editsId = null, looksId = null, ready = false;
 // thumbnail: TH = its text, look (the video's, or its own) and word edits; tscene = the still drawn on the stage while the tab is open
 let TH = null, tscene = null, tboxes = [], thumbOn = false, thumbFileId = null, hearUntil = 0;
 const PRESET_NOTES = { Typewriter: "Typed out as you speak; loud sounds land heavy.", Manuscript: "A page that fills like a notebook.",
@@ -1291,7 +1291,7 @@ function saveEdits(now) {
 async function flush() {
   if (saving) { again = true; return; }
   saving = true;
-  const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, render: renderReq, glossary: GL, thumb: TH, deckReq };
+  const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, fixLog, render: renderReq, glossary: GL, thumb: TH, deckReq };
   const summary = Object.assign({ base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, deckAt: deckReq && !(CAP && CAP.deckAt >= deckReq.at) ? deckReq.at : 0, updatedAt: doc.updatedAt }, editSummary());
   keepLocal(doc);  // until Drive has it, the edit waits on this device too
   try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; state("Saved"); dropLocal(doc.updatedAt); }
@@ -1386,14 +1386,14 @@ async function boot() {
       if (E.thumb && typeof E.thumb === "object") TH = Object.assign(TH, E.thumb);
       // Claude applies glossary requests in Notion before it refreshes glossary.json, so requests older than that copy are done
       if (GLOSS && GLOSS.updatedAt) GL = GL.filter((g) => !(g.at <= GLOSS.updatedAt));
-      if ((E.base || 1) >= rev) fixes = E.fixes || {};
+      if ((E.base || 1) >= rev) { fixes = E.fixes || {}; fixLog = E.fixLog && typeof E.fixLog === "object" ? E.fixLog : {}; }
       else if (p && CAP.remap && CAP.remap.from === (E.base || 1)) { ["edits", "thEdits", "marks", "times", "breaks", "punctAdd"].forEach((k) => (p[k] = remapKeys(p[k], CAP.remap.map))); }
       E0 = E;
     }
     // edits that never reached Drive (the sign-in ran out) wait on this device: newer than Drive's copy, they win and are saved
     const L = localEdits();
     if (L && L.audioId === AID && (L.base || 1) >= rev && (L.updatedAt || 0) > ((E0 && E0.updatedAt) || 0)) {
-      p = L.params || p; fixes = L.fixes || {}; renderReq = L.render || renderReq; deckReq = L.deckReq || deckReq; GL = Array.isArray(L.glossary) ? L.glossary : GL;
+      p = L.params || p; fixes = L.fixes || {}; fixLog = L.fixLog && typeof L.fixLog === "object" ? L.fixLog : fixLog; renderReq = L.render || renderReq; deckReq = L.deckReq || deckReq; GL = Array.isArray(L.glossary) ? L.glossary : GL;
       if (L.thumb && typeof L.thumb === "object") TH = Object.assign(TH, L.thumb);
       whenBuilt(() => { toast("Edits kept on this device while signed out are back, and saved.", 4200); });
       setTimeout(() => saveEdits(true), 400);
@@ -1427,14 +1427,14 @@ document.fonts && document.fonts.addEventListener && document.fonts.addEventList
 requestAnimationFrame(frame);
 setTimeout(() => ($("hint").style.opacity = 0), 6000);
 boot();
-window.__studio = { get fixes() { return fixes; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
+window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=33"></script>
-<script src="studio-stage.js?v=33"></script>
-<script src="transcript.js?v=33"></script>
-<script src="deck.js?v=33"></script>
-<script src="timeline.js?v=33"></script>
-<script src="timing.js?v=33"></script>
+<script src="ui.js?v=34"></script>
+<script src="studio-stage.js?v=34"></script>
+<script src="transcript.js?v=34"></script>
+<script src="deck.js?v=34"></script>
+<script src="timeline.js?v=34"></script>
+<script src="timing.js?v=34"></script>
 </body>
 </html>
