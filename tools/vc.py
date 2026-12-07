@@ -1347,10 +1347,75 @@ def cut_audio(src, cuts, total, dest):
     return dest
 
 
+def _add_keys(adds):
+    out = []
+    for k in (adds or {}):
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if i >= 0:
+            out.append((i, k))
+    return sorted(out)
+
+
+def add_order(n0, adds):
+    """Every word's identity in order once the studio's added words are in (engine.js VC.order): "b<n>" for Claude's n-th word,
+    "a<id>" for an added one; an added word's key is its place, and past the end they follow in order."""
+    keys, out, b, q = _add_keys(adds), [], 0, 0
+    for k in range(n0 + len(keys)):
+        if (q < len(keys) and keys[q][0] == k) or b >= n0:
+            a = adds[keys[q][1]] or {}
+            out.append("a" + str(a.get("id") if a.get("id") is not None else keys[q][1])); q += 1
+        else:
+            out.append(f"b{b}"); b += 1
+    return out
+
+
+def expand(data, adds):
+    """Claude's words with the studio's added words (P.adds, {place: {id, w, s, e}}) in their places, as engine.js VC.expand does:
+    an added word has no letter timing, the pause before it and the one after it are measured again, and the glossary terms'
+    places move along."""
+    keys = _add_keys(adds)
+    if not data or not keys:
+        return data
+    W = data["words"]
+    ids = add_order(len(W), adds)
+    by = {}
+    for i, k in keys:
+        a = adds[k] or {}
+        by["a" + str(a.get("id") if a.get("id") is not None else k)] = a
+    words, pos = [], {}
+    for k, x in enumerate(ids):
+        if x[0] == "b":
+            b = int(x[1:]); pos[b] = k; words.append(W[b]); continue
+        a = by.get(x) or {}
+        s0 = max(0.0, float(a.get("s") or 0)); e0 = max(s0 + 0.04, float(a.get("e") or 0))
+        words.append({"w": " " + re.sub(r"\s+", " ", str(a.get("w") or "")).strip(), "s": round(s0, 3), "e": round(e0, 3), "p": 1, "added": x[1:]})
+    for k in range(len(words)):
+        prev, d = (words[k - 1] if k else None), words[k]
+        if not (d.get("added") or (prev and prev.get("added"))):
+            continue
+        g = round(max(0.0, d["s"] - prev["e"]), 3) if prev else round(d["s"], 3)
+        if g != d.get("gap"):
+            words[k] = dict(d, gap=g)
+    terms = []
+    for t in data.get("terms") or []:
+        occ = []
+        for a0, n in t.get("occ") or []:
+            x, y = pos.get(a0), pos.get(a0 + n - 1)
+            if x is not None and y is not None:
+                occ.append([x, y - x + 1])
+        terms.append(dict(t, occ=occ))
+    return dict(data, words=words, terms=terms)
+
+
 def with_fixes(data, P):
-    """The studio's word corrections that Claude has not re-timed yet (P["fixes"], index -> text, "" strikes), applied the way
-    the studio shows them: the corrected word keeps its time, takes the new text, and loses its letter timing (engine.js then shares
-    its time among its letters and takes their loudness and pitch from the sound: guessLetters)."""
+    """The studio's added words (P["adds"], expand) and the word corrections that Claude has not re-timed yet (P["fixes"],
+    index -> text, "" strikes), applied the way the studio shows them: the corrected word keeps its time, takes the new text, and
+    loses its letter timing (engine.js then shares its time among its letters and takes their loudness and pitch from the sound:
+    guessLetters)."""
+    data = expand(data, (P or {}).get("adds"))
     fixes = (P or {}).get("fixes") or {}
     if not fixes:
         return data

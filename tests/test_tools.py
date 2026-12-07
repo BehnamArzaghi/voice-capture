@@ -182,6 +182,26 @@ C(f"{a_}-{b_}" in t_hy.replace("\n", " "), "joins: a hyphen joins the next word 
 D = json.load(open(f"{w}/data.json")); fx = vc.with_fixes(D, {"fixes": {str(k): "Whiteheads"}})
 C(fx["words"][k]["w"] == " Whiteheads" and fx["words"][k]["s"] == D["words"][k]["s"] and "lo" not in fx["words"][k] and D["words"][k]["w"] != " Whiteheads",
   "corrections: the render draws a corrected word at its own time, without the old letter timing")
+# words added in the studio (P.adds): the render and the subtitles put them in their places, as the studio does (VC.expand)
+ga = round(ws[m]["e"] + 0.01, 3)
+ADDS = {str(m + 1): {"id": "t1", "w": "zebra", "s": ga, "e": round(ga + 0.2, 3)}, str(len(ws) + 5): {"id": "t2", "w": "fin", "s": 99, "e": 99.3}}
+EX = vc.expand(D, ADDS)
+C(len(EX["words"]) == len(D["words"]) + 2 and EX["words"][m + 1]["w"] == " zebra" and EX["words"][m + 1]["added"] == "t1" and EX["words"][m + 2] is not D["words"][m + 1]
+  and EX["words"][m + 2]["w"] == D["words"][m + 1]["w"] and EX["words"][-1]["w"] == " fin" and vc.add_order(len(D["words"]), ADDS)[m + 1] == "at1",
+  "added words: in their places, the rest one place on, one past the end at the end")
+C(vc.expand(D, {}) is D and vc.with_fixes(D, {"adds": ADDS, "fixes": {str(m + 1): "zebras"}})["words"][m + 1]["w"] == " zebras",
+  "added words: none leaves the words as they are; a correction reads the added word's place")
+t_ad, _ = cues({"adds": ADDS})
+C(f"{a_} zebra {b_}" in t_ad.replace("\n", " "), "added words: the subtitles read an added word between the words it was put between", (a_, b_))
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); console.log(JSON.stringify(VC.expand(JSON.parse(process.argv[2]), JSON.parse(process.argv[3]))))",
+                         os.path.join(HERE, "..", "engine.js"), json.dumps({"words": D["words"], "terms": D.get("terms") or []}), json.dumps(ADDS)], capture_output=True, text=True)
+    jx = json.loads(js.stdout) if js.returncode == 0 else js.stderr[-300:]
+except FileNotFoundError:
+    jx = "no node"
+if jx != "no node":
+    C(isinstance(jx, dict) and jx["words"] == EX["words"] and jx["terms"] == EX["terms"], "added words: the studio (engine.js) and the render put them in alike, to the letter",
+      jx if not isinstance(jx, dict) else [x for x, y in zip(jx["words"], EX["words"]) if x != y][:3])
 sine = f"{w}/sine.flac"
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", sine], check=True)
 vc.cut_audio(sine, [[1.0, 2.0]], 3.0, f"{w}/sine_cut.flac")

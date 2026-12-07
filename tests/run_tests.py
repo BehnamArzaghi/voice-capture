@@ -2,7 +2,7 @@
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
   python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
-  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit, lines, panels)
+  python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit, lines, panels, adds)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
 """
@@ -644,11 +644,13 @@ async def t_transcript(p, base):
             ty = await pg.evaluate(f"[window.__studio.fixes['{i}'], document.querySelector('#txc [data-i=\"{i}\"]').textContent, {SELM}]")
             C(ty[0] == "Whiteheads" and ty[1].startswith("Whiteheads") and json.loads(ty[2])["a"] == {"i": int(i), "o": 10}, f"text: typing corrects the word in place, the cursor after the letter ({name})", ty)
             await pg.screenshot(path=f"{H.OUT}/tx_edit_{name}.png")
-            # shift and space, then a letter: a new word, sharing the time of the one before
+            # shift and space, then a letter: a new word of its own after it, in the same time; backspace types it away again
             await pg.keyboard.press("Shift+Space"); await pg.keyboard.type("x"); await pg.wait_for_timeout(200)
-            C(await pg.evaluate(f"window.__studio.fixes['{i}']") == "Whiteheads x", f"text: a word typed after a space shares the time of the word before ({name})")
+            nx = await pg.evaluate(f"[window.__studio.fixes['{i}'], window.__txi.info({int(i) + 1}).text, window.__txi.isAdd({int(i) + 1}), Object.keys(window.__studio.P.adds).length]")
+            C(nx == ["Whiteheads", "x", True, 1], f"text: a word typed after a space is a new word after it ({name})", nx)
             await pg.keyboard.press("Backspace"); await pg.keyboard.press("Backspace"); await pg.wait_for_timeout(200)
-            C(await pg.evaluate(f"window.__studio.fixes['{i}']") == "Whiteheads", f"text: backspace takes letters off ({name})")
+            nx = await pg.evaluate(f"[window.__studio.fixes['{i}'], Object.keys(window.__studio.P.adds).length]")
+            C(nx == ["Whiteheads", 0], f"text: backspace types the new word away, then the space ({name})", nx)
             # a click elsewhere ends the correction: one undo step, kept in the word's history
             await pg.mouse.click(5, h - 5); await pg.wait_for_timeout(300)
             hl = await pg.evaluate(f"[window.__tx.state.past.slice(-1)[0].label, (window.__studio.fixLog['{i}'] || []).map((x) => x[0])]")
@@ -709,8 +711,9 @@ async def t_transcript(p, base):
             await pg.screenshot(path=f"{H.OUT}/tx_sel_{name}.png")
             n0 = await pg.evaluate("window.__tx.state.past.length")
             await pg.keyboard.type("hello"); await pg.keyboard.press("Shift+Space"); await pg.keyboard.type("there"); await pg.wait_for_timeout(300)
-            rp = await pg.evaluate(f"[[...Array(5)].map((_, k) => window.__studio.fixes[{a0} + k]), (window.__studio.P.times || {{}})['{a0}'], window.__tx.state.past.length, window.__studio.data.words[{a0}].s, window.__studio.data.words[{a1}].e]")
-            C(rp[0] == ["hello there", "", "", "", ""] and rp[1] and abs(rp[1][0] - rp[3]) < 1e-6 and abs(rp[1][1] - rp[4]) < 1e-6 and rp[2] == n0 + 1, f"text: words typed over a selection take its place and its time, one step ({name})", rp)
+            rp = await pg.evaluate(f"[[...Array(5)].map((_, k) => window.__studio.fixes[{a0} + k]), (window.__studio.P.times || {{}})['{a0}'], (window.__studio.P.times || {{}})['{a0 + 1}'], window.__tx.state.past.length, window.__studio.data.words[{a0}].s, window.__studio.data.words[{a1}].e]")
+            C(rp[0] == ["hello", "there", "", "", ""] and rp[1] and rp[2] and abs(rp[1][0] - rp[4]) < 1e-6 and abs(rp[2][1] - rp[5]) < 1e-6 and abs(rp[1][1] - rp[2][0]) < 1e-6 and rp[3] == n0 + 1,
+              f"text: words typed over a selection take its place in order and share its time, one step ({name})", rp)
             await pg.click("#txundo"); await pg.wait_for_timeout(300)
             C(await pg.evaluate(f"[...Array(5)].every((_, k) => !(({a0} + k) in window.__studio.fixes))"), f"text: undo puts the selection back ({name})")
             # copy gives plain text
@@ -1312,6 +1315,20 @@ async def t_lines(p, base):
             al = await pg.evaluate(f"[document.querySelectorAll('#txc .pg').length, Object.keys({S}.P.punctAdd || {{}}).length, {T}.state.past.slice(-1)[0].label]")
             C(al[0] == 0 and al[1] == n2 + 1 and "added" in al[2], f"punctuation: add all puts every suggestion in, one step ({name})", al)
             await pg.click("#txundo"); await pg.wait_for_timeout(300); await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            # with words selected, the suggestions in them only: from the selection's row, or the row over the transcript
+            sq = await pg.evaluate(f"Object.keys({T}.suggest()).map(Number).sort((a, b) => a - b)")
+            ids = list(range(sq[1] - 1, sq[2] + 1)); k_in = [q for q in sq if ids[0] <= q <= ids[-1]]
+            await pg.evaluate(f"{T}.openSel({ids}, null)"); await pg.wait_for_timeout(400)
+            sr = await pg.evaluate("[!!document.querySelector('#txsel [data-k=punct]'), document.querySelector('#txtv [data-tv=all]').textContent]")
+            C(sr == [True, f"add {len(k_in)} in selection"], f"punctuation: with words selected, their suggestions are offered on their own ({name})", sr)
+            await pg.screenshot(path=f"{H.OUT}/ln_suggest_sel_{name}.png")
+            if mob: await pg.tap("#txsel [data-k=punct]")
+            else: await pg.click("#txsel [data-k=punct]")
+            await pg.wait_for_timeout(500)
+            si = await pg.evaluate(f"[Object.keys({S}.P.punctAdd || {{}}).map(Number).sort((a, b) => a - b), {T}.state.past.slice(-1)[0].label, document.querySelectorAll('#txc .pg').length]")
+            C(si[0] == k_in and "in the selection" in si[1] and si[2] == len(sq) - len(k_in), f"punctuation: only the selected words' marks go in, one step; the rest stay suggested ({name})", si)
+            await pg.click("#txundo"); await pg.wait_for_timeout(300)
+            await pg.evaluate("window.__txi.closeSel(true)"); await pg.wait_for_timeout(200)
             await pg.click("#txtv [data-tv=punct]"); await pg.wait_for_timeout(300)
             # paragraph: running prose; each caption's words carry its group, and light together under the pointer
             await pg.click("#txtv [data-flow=para]"); await pg.wait_for_timeout(500)
@@ -1553,7 +1570,94 @@ async def t_panels(p, base):
         await b.close()
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels}
+async def t_adds(p, base):
+    """Words added where Claude heard none: typed in for a stretch marked in the timeline, typed in the transcript after a held space,
+    from the selection's row (on a phone, its field), over a selection; whatever is kept by a word's place moves with it; undo, a
+    strike and the markup follow."""
+    S, T, X = "window.__studio", "window.__tx", "window.__txi"
+    OPEN = "window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20 && window.__studio.scene"
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, h, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000); await pg.wait_for_timeout(400)
+        n0 = await pg.evaluate(f"{X}.N()")
+        # something kept by place after where the words go: emphasis on word 40, a correction on word 41
+        await pg.evaluate(f"{X}.act('setup', () => {{ {S}.fixes[41] = 'Fixd'; return {{ edits: Object.assign({{}}, {S}.P.edits, {{ 40: 'emph' }}) }}; }})"); await pg.wait_for_timeout(200)
+        # the timeline: a stretch marked between two words, "+ words", typed, enter
+        await pg.evaluate(f"{T}.setView('video')"); await pg.wait_for_timeout(700)
+        w10, w11 = await pg.evaluate(f"[{X}.WT(10), {X}.WT(11)]")
+        await pg.evaluate(f"(() => {{ const L = {X}.timeline; L.state.sel = [{w10[1] - 0.03}, {w11[0] + 0.05}]; L.draw(); }})()"); await pg.wait_for_timeout(300)
+        bar = await pg.evaluate("[...document.querySelectorAll('#tx .tlfloat button')].map((b) => b.textContent)")
+        C("+ words" in bar, f"added words: a stretch marked in the timeline offers + words ({name})", bar)
+        btn = pg.locator("#tx .tlfloat button", has_text="+ words")
+        if mob: await btn.tap()
+        else: await btn.click()
+        await pg.wait_for_timeout(250)
+        fo = await pg.evaluate("[document.activeElement.classList.contains('tladd'), !!document.querySelector('#tx .tlfloat .tladd')]")
+        C(fo == [True, True], f"added words: + words opens a field in the timeline's bar ({name})", fo)
+        await pg.keyboard.type("so very"); await pg.screenshot(path=f"{H.OUT}/add_field_{name}.png")
+        await pg.keyboard.press("Enter"); await pg.wait_for_timeout(600)
+        ad = await pg.evaluate(f"""[{X}.N(), [11, 12].map((k) => {X}.info(k).text), [11, 12].map((k) => {X}.isAdd(k)), ({S}.P.edits || {{}})[42], ({S}.P.edits || {{}})[40], {S}.fixes[43], {S}.fixes[41],
+          {T}.state.past.slice(-1)[0].label, {X}.WT(11)[0] >= {w10[1] - 0.031}, {X}.WT(12)[1] <= {w11[0] + 0.051}, {X}.WT(10)[1] <= {X}.WT(11)[0] + 1e-6, {X}.WT(12)[1] <= {X}.WT(13)[0] + 1e-6]""")
+        C(ad[0] == n0 + 2 and ad[1] == ["so", "very"] and ad[2] == [True, True] and ad[3] == "emph" and ad[4] is None and ad[5] == "Fixd" and ad[6] is None and ad[7] == "added · “so very”" and all(ad[8:]),
+          f"added words: they go in at their time, sharing the stretch; the words after move on, with what is kept by their place ({name})", ad)
+        nb = await pg.evaluate("(() => { const a = document.querySelector('#txc .xw[data-i=\"11\"]'), n = a && a.nextElementSibling && a.nextElementSibling.nextElementSibling; return [a && a.textContent, n && n.dataset.i, n && n.textContent]; })()")
+        C(nb == ["so", "12", "very"], f"added words: the transcript shows them between the words they were put between ({name})", nb)
+        await pg.evaluate(f"{X}.timeline.zoomTo(400, 0)"); await pg.wait_for_timeout(200)
+        await pg.evaluate(f"{X}.timeline.state.userAt = 0; document.getElementById('au').currentTime = 30"); await pg.wait_for_timeout(200)
+        await pg.evaluate(f"{X}.jumpTo(11)"); await pg.wait_for_timeout(600)
+        C(await pg.evaluate("document.querySelectorAll('#tx .tw.ad').length") >= 1, f"added words: the timeline's word blocks show them as added ({name})")
+        await pg.screenshot(path=f"{H.OUT}/add_timeline_{name}.png")
+        await pg.click("#txundo"); await pg.wait_for_timeout(400)
+        un = await pg.evaluate(f"[{X}.N(), Object.keys({S}.P.adds).length, ({S}.P.edits || {{}})[40], {S}.fixes[41]]")
+        C(un == [n0, 0, "emph", "Fixd"], f"added words: undo takes them out, and everything moves back ({name})", un)
+        await pg.click("#txredo"); await pg.wait_for_timeout(400)
+        C(await pg.evaluate(f"[{X}.N(), ({S}.P.edits || {{}})[42]]") == [n0 + 2, "emph"], f"added words: redo puts them back ({name})")
+        await pg.evaluate(f"{T}.setView('transcript')"); await pg.wait_for_timeout(500)
+        # with markup on, an added word is underlined as added, and its card says so
+        await pg.click("#txtv [data-tv=markup]"); await pg.wait_for_timeout(400)
+        mk = await pg.evaluate("document.querySelectorAll('#txc .xw.ad').length")
+        C(mk == 2, f"added words: the markup shows them as added ({name})", mk)
+        if not mob: await pg.mouse.move(w / 2, h - 120)
+        await pg.evaluate(f"{T}.scrollToWord(8)"); await pg.wait_for_timeout(200); await pg.screenshot(path=f"{H.OUT}/add_markup_{name}.png")
+        await pg.click("#txtv [data-tv=markup]"); await pg.wait_for_timeout(300)
+        if not mob:
+            # typed in the transcript: shift and space at a word's end, then letters
+            i = 30
+            await pg.evaluate(f"{T}.wordCaret({i})"); await pg.wait_for_timeout(150)
+            await pg.keyboard.press("Shift+Space"); await pg.keyboard.type("zed"); await pg.wait_for_timeout(250)
+            ty = await pg.evaluate(f"[{X}.info({i + 1}).text, {X}.isAdd({i + 1}), JSON.stringify({T}.selModel()), {T}.state.past.slice(-1)[0].label, {X}.N()]")
+            C(ty[0:4] == ["zed", True, json.dumps({"a": {"i": i + 1, "o": 3}, "b": {"i": i + 1, "o": 3}, "c": True}, separators=(",", ":")), "added · “zed”"] and ty[4] == n0 + 3,
+              f"added words: typed after a held space, a word of its own, the cursor in it ({name})", ty)
+            await pg.mouse.click(5, h - 5); await pg.wait_for_timeout(300)
+            tm = await pg.evaluate(f"[{X}.WT({i}), {X}.WT({i + 1})]")
+            C(tm[0][1] <= tm[1][0] + 1e-6 and tm[1][1] > tm[1][0], f"added words: a word typed in takes its own time beside the word before ({name})", tm)
+            # the selection's row: add words after the held word
+            await pg.evaluate(f"{T}.selectWord(50)"); await pg.wait_for_timeout(400)
+            await pg.click("#txsel [data-k=add]"); await pg.wait_for_timeout(300); await pg.keyboard.type("yes"); await pg.wait_for_timeout(250)
+            C(await pg.evaluate(f"[{X}.info(51).text, {X}.isAdd(51)]") == ["yes", True], f"added words: the selection's row adds words after the held word ({name})")
+            await pg.mouse.click(5, h - 5); await pg.wait_for_timeout(300)
+            # struck, an added word goes
+            await pg.evaluate(f"{T}.selectWord(51)"); await pg.wait_for_timeout(300); await pg.keyboard.press("Delete"); await pg.wait_for_timeout(400)
+            sk = await pg.evaluate(f"[{X}.N(), [50, 51].map((k) => {X}.isAdd(k))]")
+            C(sk == [n0 + 3, [False, False]], f"added words: struck, an added word goes, since it was never said ({name})", sk)
+        else:
+            # a phone: the row's + opens the word's field with a space after it; enter adds what was typed
+            el = pg.locator("#txc [data-i='30']"); await el.scroll_into_view_if_needed(); bb = await el.bounding_box()
+            await pg.touchscreen.tap(bb["x"] + 3, bb["y"] + bb["height"] / 2); await pg.wait_for_timeout(400)
+            await pg.screenshot(path=f"{H.OUT}/add_row_{name}.png")
+            await pg.tap("#txsel [data-k=add]"); await pg.wait_for_timeout(300)
+            fv = await pg.evaluate("document.querySelector('#txed input').value")
+            await pg.keyboard.type("more words"); await pg.keyboard.press("Enter"); await pg.wait_for_timeout(500)
+            ph = await pg.evaluate(f"[[30, 31, 32].map((k) => {X}.info(k).text), [31, 32].map((k) => {X}.isAdd(k)), {T}.state.past.slice(-1)[0].label]")
+            C(fv.endswith(" ") and ph[0][1:] == ["more", "words"] and ph[1] == [True, True] and ph[2] == "added · more words", f"added words: on a phone, + opens the word's field to type the new words after it ({name})", [fv, ph])
+        # saved with the edits: the place of each, its words and time
+        sv = await pg.evaluate(f"(() => {{ const A = {S}.P.adds; return Object.entries(A).every(([k, a]) => {X}.isAdd(+k) && a.w && a.e > a.s && a.id); }})()")
+        C(sv, f"added words: kept in the look's recording settings by their place ({name})")
+        C(not errs, f"added words: no page errors ({name})", errs)
+        await b.close()
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds}
 
 
 async def main(names):

@@ -281,6 +281,7 @@ html.touch #tx .sl .slx{display:block}
 #tx .xw.tm::before{content:"";display:inline-block;width:5px;height:1.5px;background:var(--accent);vertical-align:-.1em;margin-right:1px}
 #tx .xw.xfl{color:var(--muted);font-style:italic}
 #tx .xw.un{text-decoration:underline dotted var(--muted) 1px;text-underline-offset:.28em}
+#tx .xw.ad::before{content:"+";display:inline-block;margin-right:1px;font:700 .62em/1 var(--font-body-role);vertical-align:.55em;color:var(--accent-text)}
 #tx .xw.tsug{text-decoration:underline dashed var(--muted) 1px;text-underline-offset:.28em}
 #tx .xw.em{font-weight:650}
 #tx .xw.qt{color:var(--muted)}
@@ -320,9 +321,10 @@ html.touch #tx .sl .slx{display:block}
 #tx .xscrub .fill{background:var(--ink);clip-path:inset(0 calc(100% - var(--p)) 0 0)}
 #tx .xscrub.cuts .trk,#tx .xscrub.cuts .hov,#tx .xscrub.cuts .fill{-webkit-mask:var(--cutmask) 0 0/100% 100% no-repeat;mask:var(--cutmask) 0 0/100% 100% no-repeat}
 #tx .xscrub .knob{left:var(--p);right:auto;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface);transform:scale(.5);transition:transform var(--duration-tap) var(--i-ease-move)}
-#tx .xscrub:hover,#tx .xscrub.drag,#tx .xscrub:focus-visible{--lh:4px}
-#tx .xscrub:hover .hov,#tx .xscrub.drag .hov{opacity:1}
-#tx .xscrub:hover .knob,#tx .xscrub:focus-visible .knob,html.touch #tx .xscrub .knob{transform:scale(1)}
+#tx .xscrub.drag,#tx .xscrub:focus-visible{--lh:4px}
+#tx .xscrub.drag .hov{opacity:1}
+#tx .xscrub:focus-visible .knob,html.touch #tx .xscrub .knob{transform:scale(1)}
+@media (hover:hover){#tx .xscrub:hover{--lh:4px}#tx .xscrub:hover .hov{opacity:1}#tx .xscrub:hover .knob{transform:scale(1)}}
 #tx .xscrub.drag .knob{transform:scale(1.2)}
 [data-idiom="game"] #tx .xscrub > i{border-radius:0}
 /* the picture at the moment under the pointer */
@@ -536,6 +538,7 @@ html.touch #tx .sl .slx{display:block}
 #tx .tw:hover,#tx .tw.hov{background:var(--accsoft);color:var(--ink)}
 #tx .tw.on{z-index:3;background:var(--field);color:var(--on-field);box-shadow:none;touch-action:none}
 #tx .tw.moved:not(.on){box-shadow:inset 0 -2px 0 var(--accent),inset 0 0 0 var(--stroke-hair) var(--neutral)}
+#tx .tw.ad:not(.on){box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
 #tx .tw.cut{opacity:.45}
 #tx .tw.st .tx{text-decoration:line-through}
 #tx .tw.drag{cursor:grabbing;transition:none;z-index:5}
@@ -596,6 +599,10 @@ html:not(.touch) #tx .tw:hover .h{display:block}
 #tx .tlfloat{display:inline-flex;align-items:center;gap:3px;animation:txin var(--duration-word) var(--i-ease) both}
 #tx .tlfloat[hidden]{display:none}
 #tx .tlfloat .tile{height:26px;font-size:11.5px}
+#tx .tlfloat .tladd{height:26px;width:clamp(120px,24vw,240px);padding:0 8px;border:0;border-radius:var(--radius);background:var(--field);color:var(--on-field);font:var(--body-weight) 13px/1 var(--font-body-role);outline:none;box-shadow:inset 0 0 0 var(--stroke-hair) var(--accent)}
+#tx .tlfloat .tladd::placeholder{color:color-mix(in srgb,var(--on-field) 55%,transparent)}
+[data-idiom="game"] #tx .tlfloat .tladd{border-radius:0}
+@media (pointer:coarse){ #tx .tlfloat .tladd{font-size:16px} }
 
 /* ---------- the slide card */
 #tx #txdeck{width:min(440px,calc(100vw - 20px));max-height:min(78vh,720px);overflow-y:auto;overscroll-behavior:contain}
@@ -818,5 +825,6 @@ html.touch #tx .xhist button small::before{content:"↺ ";color:var(--accent-tex
 [data-idiom="game"] #tx .ic-aa,[data-idiom="game"] #tx .ic-sw{border-radius:0}
 #tx .pop .t .w1{font:500 15px/1.2 var(--font-body-role);color:var(--ink)}
 @media (pointer:coarse){ #tx .srow .ib{min-width:36px;height:40px;padding:0 4px} }
-#tx #txsel.dock.slim .srow{justify-content:space-between;padding:2px 0 4px}
+#tx #txsel.dock.slim .srow{display:grid;grid-template-columns:repeat(auto-fit,minmax(32px,1fr));justify-items:stretch;padding:2px 0 4px}
+#tx #txsel.dock.slim .srow .ib{min-width:0;width:100%;padding:0}
 #tx #txsel.dock.slim .srow .sep{display:none}

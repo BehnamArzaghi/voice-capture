@@ -235,7 +235,7 @@
   }
   function wordHTML(I, set, k, G) {
     let cls = "xw"; const mk = MK(), th = mk ? thName(I.i) : null, hid = th && thHidden(th);
-    if (mk) { if (I.rm) cls += " st"; else if (I.fx) cls += " cr"; if (I.fl) cls += " xfl"; if (I.un) cls += " un"; const ts = termSt(I.i); if (ts && ts.st === "s" && !I.rm) cls += " tsug"; if (I.moved) cls += " tm"; if (I.cut) cls += " cut"; }
+    if (mk) { if (I.rm) cls += " st"; else if (I.fx) cls += " cr"; if (I.b.added) cls += " ad"; if (I.fl) cls += " xfl"; if (I.un) cls += " un"; const ts = termSt(I.i); if (ts && ts.st === "s" && !I.rm) cls += " tsug"; if (I.moved) cls += " tm"; if (I.cut) cls += " cut"; }
     if (I.ed === "emph") cls += " em"; else if (I.ed === "quiet") cls += " qt";
     if (I.mark) cls += " mk-" + I.mark;
     if (TX.arrive.has(I.i) && prefs.arrive && !reduced) cls += " arr";
@@ -310,11 +310,189 @@
     closeSel();
   });
 
+  // ---------- added words (P.adds): words written in where Claude heard none, from the timeline or the transcript. Each is a word
+  // like Claude's, with its own place, time, marks and timing, so every word after it moves one place on, and whatever is kept by a
+  // word's place (corrections and their history, emphasis, themes, marks, times, joins, punctuation, stretches) moves with it
+  const AK = ["edits", "thEdits", "marks", "times", "breaks", "punctAdd"];
+  const isAdd = (i) => !!(base && base.words[i] && base.words[i].added);
+  const idsOf = (A) => VC.order(base0 ? base0.words.length : N(), A || {});
+  /* the place each word had under A takes under B (-1: gone) */
+  function reorder(A, B) { const nw = idsOf(B), at = new Map(nw.map((x, k) => [x, k])); return idsOf(A).map((x) => (at.has(x) ? at.get(x) : -1)); }
+  const sameOrder = (A, B) => A === B || idsOf(A).join() === idsOf(B).join();
+  function remapObj(o, m) { const out = {}; for (const [k, v] of Object.entries(o || {})) { const i = +k; if (!Number.isInteger(i)) { out[k] = v; continue; } const j = i < m.length ? m[i] : -1; if (j >= 0) out[j] = v; } return out; }
+  /* the key in P.adds of the added word at place i */
+  function addKey(i) { const id = isAdd(i) && base.words[i].added; if (!id) return null; for (const k in P.adds || {}) if (String(P.adds[k].id) === id) return k; return null; }
+  /* a place in the text after the words moved: a split word's letters go to the word they became part of (spl: old place ->
+     [{a, b, to}]), a word gone gives its place to the next word kept */
+  function mapPos(p, m, spl) {
+    if (!p) return p; const i = p.i;
+    if (spl && spl.has(i) && !p.m) { const L = spl.get(i), t = L.find((x) => p.o <= x.b) || L[L.length - 1]; return { i: t.to, o: clamp(p.o - t.a, 0, t.b - t.a) }; }
+    if (m[i] >= 0) return Object.assign({}, p, { i: m[i] });
+    for (let q = i + 1; q < m.length; q++) if (m[q] >= 0) return { i: m[q], o: 0 };
+    for (let q = i - 1; q >= 0; q--) if (m[q] >= 0) return { i: m[q], o: 0 };
+    return null;
+  }
+  const mapSel = (S, m, spl) => { if (!S) return S; const a = mapPos(S.a, m, spl), b = S.b ? mapPos(S.b, m, spl) : a; return a ? { a, b: b || a, c: S.c } : null; };
+  /* what the page holds by place (the selection, the held words, the cursor for space) follows the words */
+  function remapUi(m, spl) {
+    const S = TX.selWant || (EDIT && document.activeElement === $("#txc") ? selModel() : null); if (S) TX.selWant = mapSel(S, m, spl);
+    TX.arrive = new Set([...TX.arrive].map((i) => m[i]).filter((i) => i >= 0));
+    TX.held = TX.held.map((i) => m[i]).filter((i) => i >= 0); if (TX.selS) TX.selS = mapSel(TX.selS, m, spl);
+    if (TX.cue != null && TX.cue >= 0) TX.cue = m[TX.cue] >= 0 ? m[TX.cue] : -1;
+    if (TX.pin >= 0) TX.pin = m[TX.pin] >= 0 ? m[TX.pin] : -1;
+    if (HOV.i >= 0) { if (HOV.el) HOV.el.classList.remove("hov"); HOV.i = -1; HOV.el = null; }
+  }
+  /* the words with P.adds as B: everything kept by place moves with its word; returns the patch for P (already in P) */
+  function reshape(B, spl) {
+    const m = reorder(P.adds, B), out = {};
+    fixes = remapObj(fixes, m); if (typeof fixLog === "object" && fixLog) fixLog = remapObj(fixLog, m);
+    AK.forEach((k) => (out[k] = remapObj(P[k], m)));
+    out.spans = (P.spans || []).map((sp) => { let a = sp.a, b = sp.b; while (a <= b && !(m[a] >= 0)) a++; while (b >= a && !(m[b] >= 0)) b--; return a <= b ? Object.assign({}, sp, { a: m[a], b: m[b] }) : null; }).filter(Boolean);
+    remapUi(m, spl);
+    out.adds = B; P = Object.assign({}, P, out);
+    return out;
+  }
+  const newAddId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  /* P.adds with new words in (list: [{i, side: -1 before | 1 after, items: [{w, s, e, ref}]}], i a place now; i = -1 with side 1:
+     before every word) and the words at the places in `gone` taken out; at: ref -> the new word's place */
+  function withAdds(list, gone) {
+    const ids = idsOf(P.adds), byId = new Map(), pre = new Map(), post = new Map(), refs = new Map();
+    Object.values(P.adds || {}).forEach((a) => byId.set("a" + a.id, a));
+    (list || []).forEach(({ i, side, items }) => { const M = side < 0 ? pre : post, L = M.get(i) || [];
+      items.forEach((it) => { const a = { id: newAddId(), w: String(it.w).trim(), s: Math.round(it.s * 1000) / 1000, e: Math.round(Math.max(it.e, it.s + TMIN) * 1000) / 1000 }, x = "a" + a.id; byId.set(x, a); L.push(x); if (it.ref != null) refs.set(x, it.ref); });
+      M.set(i, L); });
+    const nw = [...(post.get(-1) || [])]; ids.forEach((x, k) => { if (gone && gone.has(k)) return; nw.push(...(pre.get(k) || []), x, ...(post.get(k) || [])); });
+    const B = {}, at = new Map(); nw.forEach((x, k) => { if (x[0] !== "a") return; B[k] = byId.get(x); if (refs.has(x)) at.set(refs.get(x), k); });
+    return { B, at };
+  }
+  /* a word's time set by the studio: an added word's own, else P.times (the caller puts `times` into P afterwards) */
+  function setTime(i, se, times) {
+    const k = addKey(i), v = [Math.round(se[0] * 1000) / 1000, Math.round(se[1] * 1000) / 1000];
+    if (k == null) { times[i] = v; return; }
+    P = Object.assign({}, P, { adds: Object.assign({}, P.adds, { [k]: Object.assign({}, P.adds[k], { s: v[0], e: v[1] }) }) }); delete times[i];
+  }
+  /* new words' times: shared out over [a, b] by their letters */
+  const wlen0 = (t) => Math.max(1, String(t).replace(/[^\p{L}\p{N}]/gu, "").length) + 1;
+  function spread(a, b, toks) { const w = toks.map(wlen0), sum = w.reduce((x, y) => x + y, 0) || 1; let t = a; return toks.map((_, k) => { const s0 = t; t += (b - a) * w[k] / sum; return [s0, t]; }); }
+  /* where new words go beside word i: into the pause on their side when it holds 0.25 s or more (onto the sound in it, else next to
+     the word), else they share the word's own time by their letters. self: the word's text; returns {self: [s, e] | null, pre, post} */
+  function placeAround(i, pre, post, self) {
+    const [s, e] = WT(i), out = { self: null, pre: [], post: [] }; let sPre = false, sPost = false;
+    if (post.length) {
+      const nx = i + 1 < N() ? WT(i + 1)[0] : Math.min(DUR() || e + 2, e + 2), g = nx - e;
+      if (g >= 0.25) { const v = voiced(e + 0.02, nx - 0.02); let a = e + 0.03, b = Math.min(nx - 0.03, a + 0.32 * post.length);
+        if (v.length) { a = Math.max(e + 0.01, v[0][0]); b = Math.min(nx - 0.01, Math.max(v[v.length - 1][1], a + 0.08 * post.length), a + 0.45 * post.length); }
+        out.post = spread(a, b, post); } else sPost = true;
+    }
+    if (pre.length) {
+      const pv = i > 0 ? WT(i - 1)[1] : Math.max(0, s - 2), g = s - pv;
+      if (g >= 0.25) { const v = voiced(pv + 0.02, s - 0.02); let b = s - 0.03, a = Math.max(pv + 0.03, b - 0.32 * pre.length);
+        if (v.length) { b = Math.min(s - 0.01, v[v.length - 1][1]); a = Math.max(pv + 0.01, Math.min(v[0][0], b - 0.08 * pre.length), b - 0.45 * pre.length); }
+        out.pre = spread(a, b, pre); } else sPre = true;
+    }
+    if (sPre || sPost) {
+      const toks = [...(sPre ? pre : []), self, ...(sPost ? post : [])], T = spread(s, e, toks), k0 = sPre ? pre.length : 0;
+      if (sPre) out.pre = T.slice(0, k0); out.self = T[k0]; if (sPost) out.post = T.slice(k0 + 1);
+    }
+    return out;
+  }
+  /* after an edit: an added word struck goes (it was never said); a correction to an added word becomes its text; a word written as
+     several (a space typed in it) becomes several words, the one Claude heard (else the first) keeping its place, the others added
+     beside it. Returns the patch for P, or null when nothing changed */
+  function tidy() {
+    const gone = new Set(), list = [], spl = new Map(), times = Object.assign({}, P.times || {}); let ch = false;
+    for (let i = 0; i < N(); i++) {
+      const ad = isAdd(i);
+      if (ad && fixes[i] === "") { gone.add(i); continue; }
+      if (ad && i in fixes) { fixOf(i, fixes[i]); ch = true; }
+      const k = ad ? addKey(i) : null, t = ad ? (k != null ? P.adds[k].w : "") : fixes[i];
+      if (!t || !/\s/.test(t.trim())) continue;
+      const T = t.trim().split(/\s+/), o = ad ? null : base.words[i].w.trim(); let j = o != null ? T.indexOf(o) : -1; if (j < 0) j = 0;
+      const pre = T.slice(0, j), post = T.slice(j + 1), pl = placeAround(i, pre, post, T[j]);
+      fixOf(i, T[j]); if (pl.self) setTime(i, pl.self, times);
+      const offs = []; let at = 0; T.forEach((x) => { offs.push([at, at + x.length]); at += x.length + 1; });
+      const refs = T.map((x, q) => (q === j ? null : `${i}:${q}`));
+      if (pre.length) list.push({ i, side: -1, items: pre.map((w, q) => ({ w, s: pl.pre[q][0], e: pl.pre[q][1], ref: refs[q] })) });
+      if (post.length) list.push({ i, side: 1, items: post.map((w, q) => ({ w, s: pl.post[q][0], e: pl.post[q][1], ref: refs[j + 1 + q] })) });
+      spl.set(i, T.map((x, q) => ({ a: offs[q][0], b: offs[q][1], q, ref: refs[q] })));
+    }
+    if (!gone.size && !list.length) return ch ? {} : null;
+    P = Object.assign({}, P, { times });
+    const r = withAdds(list, gone), m = reorder(P.adds, r.B);
+    spl.forEach((L, i) => L.forEach((x) => (x.to = x.ref == null ? m[i] : r.at.get(x.ref))));
+    const patch = reshape(r.B, spl); r.at.forEach((k) => TX.arrive.add(k));
+    return patch;
+  }
+  /* new words heard between t0 and t1 (the timeline's selection): in their place by time, sharing the stretch by their letters; the
+     words on either side give way down to 40 ms. Returns the new words' places */
+  function addAt(t0, t1, text) {
+    const toks = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean); if (!toks.length) return null;
+    t0 = Math.max(0, t0); if (t1 - t0 < TMIN * toks.length) t1 = t0 + TMIN * toks.length;
+    const mid = (t0 + t1) / 2; let k = 0; while (k < N() && (WT(k)[0] + WT(k)[1]) / 2 < mid) k++;
+    const tm = spread(t0, t1, toks), prev = k - 1, next = k < N() ? k : -1; let got = null;
+    act(`added · “${toks.join(" ")}”`, () => {
+      const times = Object.assign({}, P.times || {});
+      if (prev >= 0) { const [s, e] = WT(prev); if (e > t0) setTime(prev, [s, Math.max(s + TMIN, Math.min(e, t0))], times); }
+      if (next >= 0) { const [s, e] = WT(next); if (s < t1) setTime(next, [Math.min(e - TMIN, Math.max(s, t1)), e], times); }
+      P = Object.assign({}, P, { times });
+      const r = withAdds([{ i: next >= 0 ? next : N() - 1, side: next >= 0 ? -1 : 1, items: toks.map((w, q) => ({ w, s: tm[q][0], e: tm[q][1], ref: q })) }]);
+      const patch = reshape(r.B); got = toks.map((_, q) => r.at.get(q)); got.forEach((q) => TX.arrive.add(q)); return patch;
+    });
+    return got;
+  }
+  /* a letter typed after a held space (shift and space at a word's end): a new word after word i, the cursor in it; the letters
+     typed after it go into it, and the whole run is one step */
+  function addWord(i, s) {
+    s = String(s).trim(); if (!s) return; spClear(false);
+    { const id = idsOf(P.adds)[i]; tsEnd(); i = idsOf(P.adds).indexOf(id); if (i < 0) return; }
+    const before = snap(), pl = placeAround(i, [], [s], txt(i)), times = Object.assign({}, P.times || {});
+    if (pl.self) setTime(i, pl.self, times); P = Object.assign({}, P, { times });
+    const r = withAdds([{ i, side: 1, items: [{ w: s, s: pl.post[0][0], e: pl.post[0][1], ref: 0 }] }]), k = r.at.get(0);
+    TX.selWant = null; const patch = reshape(r.B); TX.arrive.add(k);
+    applyFixes(); setP(patch, false); saveEdits();
+    { const L0 = TX.past[TX.past.length - 1]; if (L0 && L0.key === "type:" + k) L0.key += "~"; }
+    undoStep(`added · “${s}”`, before, snap(), "type:" + k);
+    TX.ts = { i: k, v0: "", same: [], f0: Object.assign({}, fixes), A0: P.adds, add: { from: i, share: !!pl.self } };
+    TX.selWant = { a: { i: k, o: s.length }, b: { i: k, o: s.length }, c: true }; renderAll(); allUI();
+    clearTimeout(TX.tyT); TX.tyT = setTimeout(() => { if (TX.ts) { renderAll(); changed(); } }, 900);
+  }
+  /* the state of a history entry back in place without a step of its own (typing over a selection again, a new word typed away):
+     the words added or taken out since go with it, and the history of corrections follows */
+  function backTo(o) {
+    const B = (o.P && o.P.adds) || {};
+    if (!sameOrder(P.adds, B)) { const m = reorder(P.adds, B); if (typeof fixLog === "object" && fixLog) fixLog = remapObj(fixLog, m); remapUi(m); }
+    fixes = o.fixes; GL = o.GL; if (o.TH) TH = o.TH; P = o.P; applyFixes(); setP({}, false);
+  }
+  /* a word just added and typed away again (backspace): as if it had never been, the cursor back at the end of the word before
+     with its space held */
+  function unAdd() {
+    const T = TX.ts, E = TX.past[TX.past.length - 1]; if (!T || !T.add || !E || E.key !== "type:" + T.i) return false;
+    TX.ts = null; clearTimeout(TX.tyT); TX.past.pop(); const f = T.add.from;
+    TX.selWant = null; backTo(JSON.parse(E.before)); saveEdits(); undoUI();
+    TX.selWant = { a: { i: f, o: wlen(f) }, b: { i: f, o: wlen(f) }, c: true }; renderAll(); changed(); padSpace(f);
+    return true;
+  }
+  /* the end of a run of typing: a new word that shares the time of the word before it shares it by the letters as typed, and a
+     word written as several becomes several (tidy); both go into the run's own step */
+  function settle(T) {
+    const before = snap(); let ch = false;
+    if (T.add && T.add.share && exists(T.i) && exists(T.add.from) && T.add.from < T.i) {
+      const f = T.add.from, sp = spread(WT(f)[0], WT(T.i)[1], [txt(f), txt(T.i)]), times = Object.assign({}, P.times || {});
+      setTime(f, sp[0], times); setTime(T.i, sp[1], times); P = Object.assign({}, P, { times }); ch = true;
+    }
+    const t = tidy(); if (!t && !ch) return;
+    applyFixes(); setP(t || {}, false); saveEdits();
+    const E = TX.past[TX.past.length - 1]; if (E && E.key === "type:" + T.i) { E.after = snap(); E.at = Date.now(); } else undoStep("words apart", before, snap());
+    renderAll(); changed();
+  }
+
   // ---------- doing things: every edit goes through act(), so undo and redo cover corrections, emphasis, themes and marks alike
   const snap = () => { pvEnd(); return JSON.stringify({ fixes, GL, P, TH }); };
   function put(s) {
-    const o = JSON.parse(s), f0 = Object.assign({}, fixes); fixes = o.fixes; logFixes(f0); GL = o.GL; if (o.TH) { TH = o.TH; if (typeof syncThumb === "function") syncThumb(); }
-    applyFixes(); setP(o.P, false); saveEdits();
+    const o = JSON.parse(s), f0 = Object.assign({}, fixes), A0 = P.adds, B = (o.P && o.P.adds) || {};
+    if (!sameOrder(A0, B)) { const m = reorder(A0, B); if (typeof fixLog === "object" && fixLog) fixLog = remapObj(fixLog, m); remapUi(m); }
+    P = Object.assign({}, P, { adds: B }); fixes = o.fixes; GL = o.GL; if (o.TH) { TH = o.TH; if (typeof syncThumb === "function") syncThumb(); }
+    applyFixes(); logFixes(f0, A0); setP(o.P, false); saveEdits();
     renderAll(); ctlSync(); changed(); whenBuilt(() => { themeCols(); renderAll(); picSoon(); if (typeof renderWords === "function") renderWords(); });
   }
   /* a change to the look (a card, an option, a slider): undoable like any edit; a slider's drag is one step */
@@ -332,9 +510,12 @@
   if (typeof setT === "function") { const setT0 = setT; setT = function (patch, lk) { const before = snap(); setT0(patch, lk, false); undoStep("thumbnail", before, snap(), "thumb:" + Object.keys(Object.assign({}, patch || {}, lk || {})).join(",")); }; }
   /* every word whose text changed (a correction, a strike, a retype, an undo) adds what it became to its history, kept with the
      edits (fixLog: {index: [[text, ms], ...]}, "" = struck); what Claude heard is the word's first version, from the captions */
-  function logFixes(f0) {
-    if (typeof fixLog !== "object" || !fixLog) return; const now = Date.now(), seen = new Set([...Object.keys(f0), ...Object.keys(fixes)]);
+  function logFixes(f0, A0) {
+    if (typeof fixLog !== "object" || !fixLog) return;
+    if (A0 && !sameOrder(A0, P.adds)) f0 = remapObj(f0, reorder(A0, P.adds));  // words added or taken out since: f0 follows them
+    const now = Date.now(), seen = new Set([...Object.keys(f0), ...Object.keys(fixes)]);
     for (const k of seen) {
+      if (!base.words[k] || isAdd(+k)) continue;  // an added word has no history of its own
       const a = k in f0 ? f0[k] : null, b = k in fixes ? fixes[k] : null; if (a === b) continue;
       const L = fixLog[k] || (fixLog[k] = []), t = b == null ? base.words[k].w.trim() : b;
       if (!L.length && a != null) L.push([a, now - 1]);  // a correction from before the history was kept
@@ -342,8 +523,9 @@
     }
   }
   function act(label, fn) {
-    tsEnd(); const before = snap(), f0 = Object.assign({}, fixes); const patch = fn() || {};
-    applyFixes(); if (!TX.nolog) logFixes(f0); setP(patch, false); saveEdits();
+    tsEnd(); const before = snap(), f0 = Object.assign({}, fixes), A0 = P.adds; const patch = fn() || {};
+    P = Object.assign({}, P, patch); const t = tidy() || {};
+    applyFixes(); if (!TX.nolog) logFixes(f0, A0); setP(t, false); saveEdits();
     const after = snap(); if (after === before) return;
     TX.past.push({ label, before, after }); if (TX.past.length > 300) TX.past.shift(); TX.fut = []; undoUI(); if (!TX.quiet) toast(label);
     renderAll(); changed(); whenBuilt(() => { themeCols(); renderAll(); if (typeof renderWords === "function") renderWords(); });
@@ -364,7 +546,8 @@
     const now = (q) => { const Q = q === i ? I : info(q); return Q.rm ? "" : (q in fixes ? fixes[q] : Q.orig); };
     const ids = [i, ...(also || [])].filter((q) => now(q) !== v); if (!ids.length) return false;
     const where = ids.length > 1 ? ` · ${ids.length} places` : "";
-    act(v ? `corrected · ${v}${where}` : `struck · ${I.orig}${where}`, () => { ids.forEach((q) => { const o = base.words[q].w.trim(); if (!v) fixes[q] = ""; else if (v === o) delete fixes[q]; else fixes[q] = v; TX.arrive.add(q); }); });
+    const more = /\s/.test(v) ? v.split(" ").filter((t) => t !== I.orig).join(" ") : "";
+    act(more ? `added · ${more}${where}` : v ? `corrected · ${v}${where}` : `struck · ${I.orig}${where}`, () => { ids.forEach((q) => { fixOf(q, v); TX.arrive.add(q); }); });
     return true;
   }
   /* the other words written with exactly the same characters as this one (struck words left out) */
@@ -373,8 +556,7 @@
     const toks = String(v || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean), ws = ids.filter((i) => !info(i).fl || i in fixes);
     if (!ws.length) return;
     act(`retyped · ${plural(ws.length, "word")}`, () => {
-      ws.forEach((i, k) => { const t = k < ws.length - 1 ? toks[k] : toks.slice(k).join(" "); const o = base.words[i].w.trim();
-        if (!t) fixes[i] = ""; else if (t === o) delete fixes[i]; else fixes[i] = t; TX.arrive.add(i); });
+      ws.forEach((i, k) => { const t = k < ws.length - 1 ? toks[k] : toks.slice(k).join(" "); fixOf(i, t || ""); TX.arrive.add(i); });
     });
   }
   function emphasis(ids, v) {
@@ -524,7 +706,11 @@
     return out;
   }
   const whole = (S) => (S && !S.c ? cover(S).filter((c) => c.all).map((c) => c.i) : []);
-  function fixOf(i, v) { const o = base.words[i].w.trim(); if (v === "") fixes[i] = ""; else if (v === o) delete fixes[i]; else fixes[i] = v; }
+  function fixOf(i, v) {
+    const k = v !== "" ? addKey(i) : null;
+    if (k != null) { P = Object.assign({}, P, { adds: Object.assign({}, P.adds, { [k]: Object.assign({}, P.adds[k], { w: v }) }) }); delete fixes[i]; return; }  // an added word's text is its own
+    const o = base.words[i].w.trim(); if (v === "") fixes[i] = ""; else if (v === o) delete fixes[i]; else fixes[i] = v;
+  }
   /* an edit that goes through act() (one undo step), the cursor then where `want` says */
   function edit(label, fn, want) { TX.selWant = want || null; const n = TX.past.length; act(label, fn); if (TX.selWant) { const w = TX.selWant; TX.selWant = null; if (TX.past.length === n) setSel(w, true); } }
 
@@ -535,15 +721,16 @@
     if (!v) { strikeWords([i], { a: { i, o: 0 }, b: { i, o: 0 }, c: true }); return; }
     if (!TX.ts || TX.ts.i !== i) tsStart(i);
     const before = snap(); fixOf(i, v); applyFixes(); setP({}, false); saveEdits();
-    undoStep(`corrected · ${v}`, before, snap(), "type:" + i);
+    undoStep(isAdd(i) ? `added · “${v}”` : `corrected · ${v}`, before, snap(), "type:" + i);
     const w = ELW.get(i);
     if (w && w.firstChild && w.firstChild.nodeType === 3) { w.firstChild.nodeValue = disp(i); w.classList.remove("st", "un", "xfl", "tsug"); if (MK()) w.classList.toggle("cr", i in fixes); }
     else { TX.selWant = { a: { i, o }, b: { i, o }, c: true }; renderAll(); }
     caretTo(i, o); allUI(); selDraw();
     clearTimeout(TX.tyT); TX.tyT = setTimeout(() => { if (TX.ts) { renderAll(); changed(); } }, 900);
   }
-  function tsStart(i) { tsEnd(); const I = info(i); TX.ts = { i, v0: I.rm ? "" : I.text, same: I.rm ? [] : sameAs(i), f0: Object.assign({}, fixes) }; }
-  function tsEnd() { if (!TX.rpBusy) rpEnd(); const T = TX.ts; if (!T) return; TX.ts = null; clearTimeout(TX.tyT); logFixes(T.f0); saveEdits(); allUI(); }
+  function tsStart(i) { tsEnd(); const I = info(i); TX.ts = { i, v0: I.rm ? "" : I.text, same: I.rm || isAdd(i) ? [] : sameAs(i), f0: Object.assign({}, fixes), A0: P.adds }; }
+  /* whole: the word stays as typed (several words in one) for an edit that follows at once ("all N") */
+  function tsEnd(whole) { if (!TX.rpBusy) rpEnd(); const T = TX.ts; if (!T) return; TX.ts = null; clearTimeout(TX.tyT); if (!whole) settle(T); logFixes(T.f0, T.A0); saveEdits(); allUI(); }
   /* typing over a selection: the first letter replaces the words, and every letter after it, while the cursor stays at the end of
      what was typed, replaces them again with the whole of what was typed, so the new words are shared out over the old ones (and
      their time) as one replacement, and one undo step */
@@ -551,23 +738,23 @@
     rpEnd();
     { const C = cover(S).filter((c) => c.hi > c.lo), i = C.length === 1 && C[0].all ? C[0].i : -1;  // one whole word typed over: a correction of it, as typing in it is
       if (i >= 0 && live(i) && !/\s/.test(d) && !PUNCT.test(d)) { typeIn(i, d, d.length); return; } }
-    const f0 = Object.assign({}, fixes), n = TX.past.length;
+    const f0 = Object.assign({}, fixes), A0 = P.adds, n = TX.past.length;
     TX.nolog = true; try { replaceRange(S, d); } finally { TX.nolog = false; }
-    if (TX.past.length === n) { logFixes(f0); return; }
-    TX.rp = { S, s: d, f0, entry: TX.past[TX.past.length - 1], at: keyOf(selModel()) };
+    if (TX.past.length === n) { logFixes(f0, A0); return; }
+    TX.rp = { S, s: d, f0, A0, entry: TX.past[TX.past.length - 1], at: keyOf(selModel()) };
     if (/ $/.test(d)) rpPad();
   }
   const rpOn = (S) => !!(TX.rp && S && S.c && keyOf(S) === TX.rp.at && TX.past[TX.past.length - 1] === TX.rp.entry);
   function rpAgain(v) {
     const R = TX.rp, E = TX.past.pop(), n = TX.past.length, o = JSON.parse(E.before);
     TX.rpBusy = TX.nolog = TX.quiet = true;
-    try { fixes = o.fixes; GL = o.GL; if (o.TH) TH = o.TH; P = o.P; applyFixes(); setP({}, false); TX.sp = null; replaceRange(R.S, v); }
+    try { backTo(o); TX.sp = null; replaceRange(R.S, v); }
     finally { TX.rpBusy = TX.nolog = TX.quiet = false; }
-    if (TX.past.length === n) { TX.rp = null; logFixes(R.f0); renderAll(); return; }  // typed back to what it was: nothing to undo
+    if (TX.past.length === n) { TX.rp = null; logFixes(R.f0, R.A0); renderAll(); return; }  // typed back to what it was: nothing to undo
     R.s = v; R.entry = TX.past[TX.past.length - 1]; R.at = keyOf(selModel()); if (/ $/.test(v)) rpPad();
   }
   function rpPad() { const S = selModel(); if (S && S.c && padSpace(S.a.i) && TX.rp) TX.rp.at = TX.sp.at; }
-  function rpEnd() { const R = TX.rp; if (!R) return; TX.rp = null; logFixes(R.f0); }
+  function rpEnd() { const R = TX.rp; if (!R) return; TX.rp = null; logFixes(R.f0, R.A0); }
   /* a space typed at the end of a word (shift and space): shown at once, held until the next letter, which starts a new word that
      shares the time of the word before it */
   function padSpace(i) {
@@ -589,7 +776,7 @@
     const L = $("#txlogi").getBoundingClientRect(), rs = w.getClientRects(), r = rs[rs.length - 1]; if (!r) { b.hidden = true; return; }
     b.hidden = false; b.style.left = clamp(r.left - L.left, 0, Math.max(0, L.width - b.offsetWidth)) + "px"; b.style.top = r.top - L.top - b.offsetHeight - 2 + "px";  // over the word, never over the words after it
   }
-  function applyAll() { const T = TX.ts; if (!T || !T.same.length) return false; const i = T.i, v = txt(i), S = selModel(); tsEnd(); TX.selWant = S; correct(i, v, T.same); return true; }
+  function applyAll() { const T = TX.ts; if (!T || !T.same.length) return false; const i = T.i, v = txt(i), S = selModel(); tsEnd(true); TX.selWant = S; correct(i, v, T.same); return true; }
   $("#txall").addEventListener("pointerdown", (e) => e.preventDefault());
   $("#txall").addEventListener("click", applyAll);
 
@@ -664,7 +851,7 @@
     s = String(s || "").replace(/[\r\n\t]+/g, " "); if (!s) return;
     const L = wlen(p.i), atEnd = p.m || p.o >= L, atStart = !p.m && p.o === 0, sp = spOn(p);
     if (PUNCT.test(s) && (atEnd || (atStart && prevCap(p.i) >= 0))) { spClear(false); markAt(atEnd ? p.i : prevCap(p.i), s === "–" ? "—" : s); return; }
-    if (sp) { if (!s.trim()) return; const i = TX.sp.i; spClear(false); typeIn(i, txt(i) + " " + s.trimStart(), wlen(i) + 1 + s.trimStart().length); return; }
+    if (sp) { if (!s.trim()) return; const i = TX.sp.i; spClear(false); const t = s.trim(); if (/\s/.test(t)) { typeIn(i, txt(i) + " " + t, wlen(i) + 1 + t.length); tsEnd(); return; } addWord(i, t); return; }
     if (s === " ") { if (atEnd || atStart) {
       const j = atEnd ? nextCap(p.i) : p.i;
       if (atEnd && !p.m && live(p.i) && (j < 0 || jState(j) !== "glue")) { padSpace(p.i); return; }
@@ -680,6 +867,7 @@
     if (d < 0) {
       if (p.m) { const m = markAfter(i); if (m) punctSet(i, null, `${markName(m)} taken off · “${info(i).text}”`); return; }
       if (p.o > 0) { if (!live(i)) return; const k = unit === "word" ? 0 : p.o - (/[\uDC00-\uDFFF]/.test(t[p.o - 1] || "") ? 2 : 1), v = t.slice(0, Math.max(0, k)) + t.slice(p.o);
+        if (!v.trim() && TX.ts && TX.ts.add && TX.ts.i === i && unAdd()) return;
         if (!v.trim()) { const q = prevR(i); strikeWords([i], q >= 0 ? { a: endOf(q), b: endOf(q), c: true } : null); } else { typeIn(i, v, Math.max(0, k)); if (p.o >= L && / $/.test(v)) padSpace(i); } return; }
       joinBack(i); return;
     }
@@ -706,8 +894,9 @@
     }, { a: S.a, b: S.a, c: true });
   }
   /* a selection typed or pasted over: the new words take the old ones' places. Words that stay the same keep their timing; where
-     the counts differ, the first old word of the run takes the new ones and the time of the whole run, and the others are struck;
-     new words with nothing to replace join the word before them */
+     the counts differ, the new words share the run's time by their letters, the old words taking them in order, the old ones left
+     over struck and the new ones left over added after them; new words with nothing to replace are added beside the word before
+     (or, at the start, the next word kept), in the pause there or sharing its time */
   function replaceRange(S, s) {
     s = String(s || "").replace(/[\r\n\t]+/g, " ");
     const C = cover(S).filter((c) => live(c.i) || c.hi > c.lo), ws = C.filter((c) => live(c.i));
@@ -720,29 +909,52 @@
     const D = Array.from({ length: n + 1 }, () => new Int16Array(mlen + 1));
     for (let x = n - 1; x >= 0; x--) for (let y = mlen - 1; y >= 0; y--) D[x][y] = old[x] === toks[y].t ? D[x + 1][y + 1] + 1 : Math.max(D[x + 1][y], D[x][y + 1]);
     const pairs = []; for (let x = 0, y = 0; x < n && y < mlen;) { if (old[x] === toks[y].t) { pairs.push([x, y]); x++; y++; } else if (D[x + 1][y] >= D[x][y + 1]) x++; else y++; }
-    const out = new Map(), own = new Array(mlen), times = {}; let lastW = -1, pend = [];
-    // the word x takes the new words ys (with any new words that came before the first word kept the same)
-    const give = (x, ys) => { ys = pend.concat(ys); pend = []; const i = ws[x].i; let at = 0; ys.forEach((y) => { own[y] = [i, at]; at += toks[y].t.length + 1; }); out.set(i, ys.map((y) => toks[y].t).join(" ")); lastW = x; };
+    // own[y]: the old word that takes new word y ([place, 0]), or ["+"] when y is added beside the old words
+    const out = new Map(), own = new Array(mlen), times = {}, ins = []; let lastW = -1, pend = [];
+    const give = (x, y) => {
+      const i = ws[x].i;
+      if (pend.length) { ins.push({ i, side: -1, ys: pend }); pend.forEach((q) => (own[q] = ["+"])); pend = []; }
+      own[y] = [i, 0]; out.set(i, toks[y].t); lastW = x;
+    };
     const run = (x0, x1, y0, y1) => {
       const O = x1 - x0, M = y1 - y0, ys = Array.from({ length: M }, (_, k) => y0 + k); if (!O && !M) return;
-      if (O && M && O === M) { ys.forEach((y, k) => give(x0 + k, [y])); return; }
-      if (O && M) { give(x0, ys); for (let x = x0 + 1; x < x1; x++) out.set(ws[x].i, ""); if (O > 1) times[ws[x0].i] = [WT(ws[x0].i)[0], WT(ws[x1 - 1].i)[1]]; return; }
+      if (O && M && O === M) { ys.forEach((y, k) => give(x0 + k, y)); return; }
+      if (O && M) {  // the run's time shared by the new words' letters: the old words take them in order, the rest struck or added after
+        const T = spread(WT(ws[x0].i)[0], WT(ws[x1 - 1].i)[1], ys.map((y) => toks[y].t)), c = Math.min(O, M);
+        for (let k = 0; k < c; k++) { give(x0 + k, ys[k]); times[ws[x0 + k].i] = T[k]; }
+        for (let x = x0 + c; x < x1; x++) out.set(ws[x].i, "");
+        if (M > O) { ins.push({ i: ws[x1 - 1].i, side: 1, ys: ys.slice(c), T: T.slice(c) }); ys.slice(c).forEach((y) => (own[y] = ["+"])); }
+        return;
+      }
       if (O) { for (let x = x0; x < x1; x++) out.set(ws[x].i, ""); return; }
-      // new words and no old ones: they join the word before, or, at the start, the next word kept
+      // new words and no old ones: added after the word before, or, at the start, before the next word kept
       if (lastW < 0) { pend = pend.concat(ys); return; }
-      const i = ws[lastW].i, cur = out.get(i); let at = cur.length + 1; ys.forEach((y) => { own[y] = [i, at]; at += toks[y].t.length + 1; }); out.set(i, [cur, ...ys.map((y) => toks[y].t)].join(" "));
+      ins.push({ i: ws[lastW].i, side: 1, ys }); ys.forEach((y) => (own[y] = ["+"]));
     };
-    let x0 = 0, y0 = 0; for (const [x, y] of pairs) { run(x0, x, y0, y); give(x, [y]); x0 = x + 1; y0 = y + 1; } run(x0, n, y0, mlen);
+    let x0 = 0, y0 = 0; for (const [x, y] of pairs) { run(x0, x, y0, y); give(x, y); x0 = x + 1; y0 = y + 1; } run(x0, n, y0, mlen);
+    if (pend.length) { ins.push({ i: ws[n - 1].i, side: 1, ys: pend }); pend.forEach((q) => (own[q] = ["+"])); pend = []; }
     // where the cursor goes: the end of what was typed, in the word that took it
-    let want = null; for (let y = 0; y < mlen; y++) { const T = toks[y]; if (cAt >= T.a && cAt <= T.b && own[y]) { want = { i: own[y][0], o: own[y][1] + cAt - T.a }; break; } if (cAt > T.b && own[y]) want = { i: own[y][0], o: own[y][1] + T.t.length }; }
-    if (!want) want = S.a;
-    const changedN = [...out].filter(([i, v]) => v !== txt(i) || !live(i)).length, struck = [...out.values()].filter((v) => v === "").length;
-    edit(changedN === 1 && !struck ? `corrected · ${[...out].find(([i, v]) => v !== txt(i))[1]}` : `retyped · ${plural(ws.length, "word")}${struck ? ` · ${struck} struck` : ""}`, () => {
+    let wy = null; for (let y = 0; y < mlen; y++) { const T = toks[y]; if (cAt >= T.a && cAt <= T.b && own[y]) { wy = { y, o: cAt - T.a }; break; } if (cAt > T.b && own[y]) wy = { y, o: T.t.length }; }
+    const want0 = wy && own[wy.y][0] !== "+" ? { i: own[wy.y][0], o: own[wy.y][1] + wy.o } : S.a;
+    const changedN = [...out].filter(([i, v]) => v !== txt(i) || !live(i)).length, struck = [...out.values()].filter((v) => v === "").length, nIns = ins.reduce((a, x) => a + x.ys.length, 0);
+    const label = nIns && !changedN ? `added · “${ins.map((x) => x.ys.map((y) => toks[y].t).join(" ")).join(" … ")}”`
+      : changedN === 1 && !struck && !nIns ? `corrected · ${[...out].find(([i, v]) => v !== txt(i))[1]}`
+      : `retyped · ${plural(ws.length, "word")}${struck ? ` · ${struck} struck` : ""}${nIns ? ` · ${nIns} added` : ""}`;
+    edit(label, () => {
       const pa = Object.assign({}, P.punctAdd || {}); cover(S).forEach((c) => { if (c.mk && (c.i !== l.i || S.b.m)) delete pa[c.i]; });
       out.forEach((v, i) => { fixOf(i, v); if (v) TX.arrive.add(i); });
-      const tm = Object.keys(times).length ? Object.assign({}, P.times || {}, times) : P.times;
-      return { punctAdd: pa, times: tm };
-    }, { a: want, b: want, c: true });
+      const tm = Object.assign({}, P.times || {}); Object.entries(times).forEach(([i, se]) => setTime(+i, se, tm));
+      const list = ins.map((x) => {
+        let T = x.T; const tk = x.ys.map((y) => toks[y].t);
+        if (!T) { const pl = placeAround(x.i, x.side < 0 ? tk : [], x.side > 0 ? tk : [], txt(x.i)); if (pl.self) setTime(x.i, pl.self, tm); T = x.side < 0 ? pl.pre : pl.post; }
+        return { i: x.i, side: x.side, items: x.ys.map((y, q) => ({ w: toks[y].t, s: T[q][0], e: T[q][1], ref: y })) };
+      });
+      P = Object.assign({}, P, { punctAdd: pa, times: tm });
+      if (!list.length) return {};
+      const r = withAdds(list), m = reorder(P.adds, r.B), patch = reshape(r.B); r.at.forEach((k) => TX.arrive.add(k));
+      if (wy) { const o = own[wy.y]; TX.selWant = o[0] === "+" ? { a: { i: r.at.get(wy.y), o: wy.o }, b: { i: r.at.get(wy.y), o: wy.o }, c: true } : { a: { i: m[o[0]], o: wy.o }, b: { i: m[o[0]], o: wy.o }, c: true }; }
+      return patch;
+    }, { a: want0, b: want0, c: true });
   }
   if (EDIT) {
     const box = $("#txc");
@@ -836,6 +1048,23 @@
     const pa = Object.assign({}, P.punctAdd || {}, SUG);
     look({ punctAdd: pa }, `punctuation · ${plural(n, "mark")} added`); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); });
   }
+  /* the marks suggested after the held words only (measured against the whole recording's pauses), whether or not the
+     suggestions are shown */
+  let SUGC = null;  // the suggestions while they are not shown, until the next change (every change makes a new P)
+  function sugIn(ids) { if (!SUG && !(SUGC && SUGC.P === P)) SUGC = { P, v: suggest() }; const all = SUG || SUGC.v, set = new Set(ids), out = {}; for (const k in all) if (set.has(+k)) out[k] = all[k]; return out; }
+  function acceptIn(ids) {
+    const S = sugIn(ids), n = Object.keys(S).length; if (!n) { toast("no marks suggested in these words"); return false; }
+    if (EDIT && !TX.selWant) TX.selWant = selModel();
+    look({ punctAdd: Object.assign({}, P.punctAdd || {}, S) }, `punctuation · ${plural(n, "mark")} added in the selection`); renderAll(); changed(); whenBuilt(() => { renderAll(); changed(); });
+    return true;
+  }
+  /* the row's "add all": while words are held, it adds the suggestions in them only */
+  function tvAll() {
+    const t = $("#txtv [data-tv=all]"); if (!t) return;
+    const ids = !$("#txsel").hidden && TX.held.length ? TX.held : [], k = ids.length ? Object.keys(sugIn(ids)).length : 0, n = SUG ? Object.keys(SUG).length : 0;
+    if (ids.length) { t.dataset.scope = "sel"; t.textContent = k ? `add ${k} in selection` : "none in selection"; t.disabled = !k; t.dataset.tip = "add in selection\n\nThe faint marks in the selected words go in, as one step; the rest stay suggested."; }
+    else { delete t.dataset.scope; t.textContent = n ? `add all ${n}` : "none left"; t.disabled = !n; t.dataset.tip = "add all\n\nEvery faint mark goes in, as one step. With words selected: only the marks in them."; }
+  }
 
   // ---------- the transcript's own row: paragraph or lines, markup, follow, punctuation suggestions, smoothed pauses
   function tvUI() {
@@ -847,9 +1076,9 @@
       + tb(`class="xtg" data-tv="markup" aria-pressed="${MK()}"`, "markup", "markup\n\nWhat lies behind the words: corrections and their history, struck and cut words, themes, glossary terms, stretches, pauses, times, and every caption's extent. Off: the words of the video, as plain text.")
       + tb(`class="xtg" data-tv="follow" aria-pressed="${!!prefs.follow}"`, "follow", "follow\n\nThe transcript keeps the playing word in sight. Scrolling away holds it until the arrow brings the word back.")
       + tb(`class="xtg" data-tv="punct" aria-pressed="${!!prefs.punct}"`, "punctuation", "punctuation\n\nSuggests marks from the voice itself: the length of each pause against your own, the voice falling or lifting, a word drawn out or said again. Faint until a tap adds one.")
-      + (prefs.punct ? tb(`class="lnk" data-tv="all"${n ? "" : " disabled"}`, n ? `add all ${n}` : "none left", "add all\n\nEvery faint mark goes in, as one step.") : "")
+      + (prefs.punct ? tb(`class="lnk" data-tv="all"${n ? "" : " disabled"}`, n ? `add all ${n}` : "none left", "add all\n\nEvery faint mark goes in, as one step. With words selected: only the marks in them.") : "")
       + tb(`class="xtg" data-tv="squeeze" aria-pressed="${!!+P.squeeze}"`, "smooth pauses", "smooth pauses\n\nEvery pause over a second is shortened in proportion: 3 s plays as 1.1 s, 6 s as 1.2 s, 20 s as 1.7 s. Off: as recorded.")).replace(/\\n\\n/g, "&#10;&#10;");
-    followUI();
+    followUI(); tvAll();
   }
   /* the transcript starts under the row, however many lines the row takes (two on a phone) */
   if (window.ResizeObserver) new ResizeObserver(() => { const hh = $("#txtv").offsetHeight; $("#txlog").style.top = hh ? hh + "px" : ""; }).observe($("#txtv"));
@@ -859,7 +1088,7 @@
     if (t.dataset.tv === "markup") { prefs.markup = !MK(); savePrefs(); const top = topWord(); renderAll(); if (top >= 0) scrollToWord(top); }
     else if (t.dataset.tv === "follow") { prefs.follow = !prefs.follow; savePrefs(); TX.userScroll = 0; followUI(); nowMark(true); }
     else if (t.dataset.tv === "punct") { prefs.punct = !prefs.punct; savePrefs(); renderAll(); }
-    else if (t.dataset.tv === "all") acceptAll();
+    else if (t.dataset.tv === "all") { if (t.dataset.scope === "sel" && TX.held.length) acceptIn(TX.held); else acceptAll(); }
     else if (t.dataset.tv === "squeeze") squeezeSet(!+P.squeeze);
   });
   /* the first word in sight, and back to it (a change of layout, or the page coming back after the sign-in is renewed) */
@@ -1148,8 +1377,17 @@
     keep: RI(`<path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M2.8 2.2v2.6h2.6"/>`),
     timing: RI(`<circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.6v2.9l2 1.3M6.5 1.5h3"/>`),
     join: RI(`<path d="M5.2 2.8H2.8v10.4h2.4M10.8 2.8h2.4v10.4h-2.4"/><path d="M5.8 8h4.4"/>`),
+    add: RI(`<path d="M8 3.4v9.2M3.4 8h9.2"/>`),
+    punct: RI(`<circle cx="4.6" cy="11.4" r="1.25" fill="currentColor" stroke="none"/><path d="M10.4 9.8a1.25 1.25 0 1 1 1.4 1.3c0 1.3-.7 2.2-1.9 2.7"/><path d="M10.4 3.2v3.4"/>`),
     more: RI(`<circle cx="3.4" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.6" cy="8" r="1.15" fill="currentColor" stroke="none"/>`),
   };
+  /* new words after word i: on a computer the cursor goes to its end with a space held, so the next letters are a new word; on a
+     phone the word's field opens with a space after it */
+  function addAfter(i) {
+    if (!exists(i)) return;
+    if (EDIT) { wordCaret(i); requestAnimationFrame(() => { if (padSpace(i)) toast(`type the new words · after “${txt(i)}”`); }); return; }
+    editOpen(i, null, "add"); toast(`type the new words · after “${txt(i)}”`);
+  }
   function slimRow(ids, redraw) {
     const ws = words(ids), one = ids.length === 1, row = h("div", { class: "srow", role: "toolbar", "aria-label": one ? "The word" : "The selected words" });
     const E = P.edits || {}, every = (f) => ws.length > 0 && ws.every(f), anyOn = ids.some((i) => live(i)), anyCut = ids.some(isCut);
@@ -1160,6 +1398,7 @@
     const sep = () => row.append(h("i", { class: "sep", "aria-hidden": "true" }));
     b("play", "play", `play\n\nFrom ${one ? "the word" : "the first of these words"}. The space bar does the same.`, SIC.play, () => playFrom(ids[0]));
     if (!EDIT && one) b("correct", "correct", "correct\n\nType the word as it should read.", SIC.edit, () => editOpen(ids[0], null, "end"));
+    b("add", "add words", `add words\n\nNew words after “${txt(ids[ids.length - 1])}”, where Claude heard none: they take the pause after it, or share its time.${EDIT ? " Shift and space at the end of a word does the same." : ""}`, SIC.add, () => addAfter(ids[ids.length - 1]));
     const { pal, font } = lookPal(sp1 ? sp1.look : P);
     b("look", "look", sp1 ? `look · ${sp1.name}\n\nThese words play in another look. A tap shows the looks.` : "look\n\nThese words in another look, then back to the default.", `<span class="ic-aa" style="background:${pal.bg};color:${pal.ink};font-family:'${font}'" aria-hidden="true">Aa</span>`, () => redraw("look"), !!sp1);
     if (!one) { const jn = !joinNeed(ids).length;
@@ -1172,6 +1411,8 @@
     if (anyCut) b("keep", "keep", "keep\n\nCut: a tap puts their sound back in the video.", SIC.keep, () => { cutDrop(WT(ids[0])[0], WT(ids[ids.length - 1])[1]); closeSel(true); }, true);
     else b("cut", "cut", "cut\n\nTheir sound out of the video, and the pause after them.", SIC.cut, () => { cutWords(ids); closeSel(true); });
     b("timing", "timing", "timing\n\nThe word over its sound: move it, or stretch its edges. Holding a word and dragging does the same.", SIC.timing, () => { const i = ids[0]; closeSel(true); if (TXI.timing) TXI.timing.open(i, true); });
+    { const sg = sugIn(ids), ks = Object.keys(sg).map(Number).sort((x, y) => x - y);
+      if (ks.length) b("punct", "punctuation", `punctuation · ${plural(ks.length, "mark")}\n\nWhat the voice suggests in ${one ? "this word" : "these words"} goes in, as one step: ${ks.slice(0, 4).map((k) => `“${txt(k)}${sg[k]}”`).join(" ")}${ks.length > 4 ? " …" : ""}`, SIC.punct, () => { if (acceptIn(ids)) redraw(TX.selMode); }); }
     sep();
     b("more", "more", "more\n\nQuieter, the video's marks, copy" + (one ? ", and the word's record: its time, what it was, its glossary term." : "."), SIC.more, () => redraw("all"));
     return row;
@@ -1181,6 +1422,7 @@
     const I = info(i), kids = [], m = (...k) => kids.push(h("div", { class: "m" }, ...k)), again = () => requestAnimationFrame(() => openSel([i], null, TX.selMode || "all"));
     if (I.moved) { const back = h("button", { class: "lnk", type: "button" }, "back"); back.onclick = () => { timeSet({ [i]: null }, `timing back · ${txt(i)}`); again(); }; m("moved · Claude had it at ", h("b", {}, tc(I.b.s)), " · ", back); }
     if (I.cut) { const c = VC.cutAt(P.cuts, (I.s + I.e) / 2), keep = h("button", { class: "lnk", type: "button" }, "keep it"); keep.onclick = () => { cutDrop(c[0], c[1]); again(); }; m(`cut out of the video · ${(c[1] - c[0]).toFixed(1)} s · `, keep); }
+    if (I.b.added) m("added here · Claude did not hear it");
     if (I.rm) m("struck · out of the captions");
     else if (I.fx) { const hb = h("button", { class: "lnk", type: "button" }, "history"); hb.onclick = () => openHist(i); m("was ", h("b", {}, `“${I.orig}”`), " · ", hb); }
     if (I.fl) m("a filler · hidden in the captions unless fillers are shown");
@@ -1394,7 +1636,8 @@
       const v = inp.value, m = /^(.*?)([.,;:!?…—–"'”’)\]]*)$/su.exec(v), head = m ? m[1] : v, tail = m ? m[2] : "";
       inp.value = where === "start" ? seed + v : head + seed + tail; const at = where === "start" ? seed.length : head.length + seed.length;
       fit(); inp.focus({ preventScroll: true }); inp.setSelectionRange(at, at);
-    } else if (where === "end" || typeof where === "number") { fit(); inp.focus({ preventScroll: true }); const at = where === "end" ? inp.value.length : clamp(where, 0, inp.value.length); inp.setSelectionRange(at, at); }
+    } else if (where === "add") { inp.value = inp.value + " "; fit(); inp.focus({ preventScroll: true }); const at = inp.value.length; inp.setSelectionRange(at, at); }
+    else if (where === "end" || typeof where === "number") { fit(); inp.focus({ preventScroll: true }); const at = where === "end" ? inp.value.length : clamp(where, 0, inp.value.length); inp.setSelectionRange(at, at); }
     else { fit(); inp.focus({ preventScroll: true }); inp.select(); }
     inp.addEventListener("input", fit); el.classList.add("xeding"); jumpTo(i);
   }
@@ -1446,6 +1689,7 @@
 
   // the theme cards that the held words carry light up: solid when all of them do, dashed when some do
   function heldUI() {
+    tvAll();
     const ids = !$("#txsel").hidden && TX.held.length ? TX.held : TX.pin >= 0 ? [TX.pin] : [], ws = words(ids), cnt = new Map();
     ws.forEach((i) => { const n = thName(i); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); });
     $$("#txth .xtc").forEach((c) => { const k = cnt.get(c.dataset.n) || 0; c.classList.toggle("as-all", !!ws.length && k === ws.length); c.classList.toggle("as-some", k > 0 && k < ws.length); });
@@ -2198,5 +2442,5 @@
   Object.assign(TXI, { h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
     renderAll, loudness, closeSel, openInsp, toView, wordCaret, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },
-    hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw, CUTS, squeezeSet });
+    hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw, CUTS, squeezeSet, addAt, isAdd });
 })();

@@ -167,7 +167,7 @@
       if (!X.exists(i)) continue; const [s, e] = X.WT(i); if (s > WD.b) break; if (e < WD.a) continue; seen.add(i);
       let el = WD.el.get(i); if (!el) { el = h("div", { class: "tw", "data-i": i }, h("span", { class: "tx" }), h("i", { class: "h a", "aria-hidden": "true" }), h("i", { class: "h b", "aria-hidden": "true" })); WD.el.set(i, el); wdBox.append(el); }
       const I = X.info(i); el.firstChild.textContent = I.text || I.orig; put(el, s, e);
-      el.classList.toggle("moved", I.moved); el.classList.toggle("cut", I.cut); el.classList.toggle("st", I.rm); el.classList.toggle("hov", i === TL.hov);
+      el.classList.toggle("moved", I.moved); el.classList.toggle("cut", I.cut); el.classList.toggle("st", I.rm); el.classList.toggle("hov", i === TL.hov); el.classList.toggle("ad", !!I.b.added);
       lit(el, i === TL.wi);
     }
     for (const [i, el] of WD.el) if (!seen.has(i)) { el.remove(); WD.el.delete(i); }
@@ -248,15 +248,30 @@
     const S0 = TL.sel; if (!S0 || S0[1] - S0[0] < 0.02) { sel.hidden = true; flt.hidden = true; return; }
     sel.hidden = false; sel.style.left = S0[0] * TL.pps + "px"; sel.style.width = Math.max(2, (S0[1] - S0[0]) * TL.pps) + "px";
     if (TL.drag && TL.drag.kind === "sel") { flt.hidden = true; return; }
+    if (TL.adding && flt.querySelector(".tladd")) { flt.hidden = false; return; }  // words being typed in: the field stays
     const L = (S0[1] - S0[0]).toFixed(1) + " s", b = (label, fn, acc, tip) => { const x = h("button", { class: "tile" + (acc ? " acc" : ""), type: "button", "data-tip": tip || null }, label); x.onclick = fn; return x; };
     if (TL.cutK != null) flt.replaceChildren(b(`keep · ${L}`, () => { const c = (P.cuts || [])[TL.cutK]; clear(); if (c) X.cutDrop(c[0], c[1], `kept · ${(c[1] - c[0]).toFixed(1)} s`); }, true, "keep\n\nPuts this stretch back in the video."),
       b("hear the join", () => { X.seek(Math.max(0, S0[0] - 2)); au.play().catch(() => {}); TL.stop = S0[1] + 2; }), b("×", clear));
     else flt.replaceChildren(b(`cut · ${L}`, () => { const [a, c] = S0; clear(); X.cutAdd(a, c, `cut · ${L}`); }, true, "cut\n\nLeaves this stretch out of the video, sound and all."),
-      b("play", () => { X.seek(S0[0]); au.play().catch(() => {}); TL.stop = S0[1]; }), b("×", clear));
+      b("play", () => { X.seek(S0[0]); au.play().catch(() => {}); TL.stop = S0[1]; }),
+      b("+ words", () => addField(S0), false, "add words\n\nWords said in this stretch that the transcript does not have: typed here, they go into the transcript in their place, sharing the stretch."), b("×", clear));
     flt.hidden = false; placeFloat();
   }
+  /* words typed in for the marked stretch: enter adds them (X.addAt), escape goes back */
+  function addField(S0) {
+    const inp = h("input", { class: "tladd", type: "text", "aria-label": "Words said in this stretch", placeholder: "words said here", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" });
+    const back = () => { TL.adding = false; drawSel(); };
+    const go = () => {
+      const v = inp.value.trim(); if (!v) { back(); return; } const [a, c] = S0; TL.adding = false; clear();
+      const at = X.addAt(a, c, v); if (at && at.length && X.jumpTo) X.jumpTo(at[0]);
+    };
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); } });
+    const ok = h("button", { class: "tile acc", type: "button" }, "add"), no = h("button", { class: "tile", type: "button", "aria-label": "back" }, "×");
+    ok.onclick = go; no.onclick = back; ok.addEventListener("pointerdown", (e) => e.preventDefault());
+    TL.adding = true; flt.replaceChildren(inp, ok, no); flt.hidden = false; inp.focus({ preventScroll: true });
+  }
   function placeFloat() {}  // the marked stretch's buttons sit in the timeline's bar, clear of the ruler
-  function clear() { TL.sel = null; TL.cutK = null; drawSel(); $$z(".cutb.on").forEach((c) => c.classList.remove("on")); if (TL.wi >= 0) { TL.wi = -1; WD.el.forEach((el) => lit(el, false)); } }
+  function clear() { TL.sel = null; TL.cutK = null; TL.adding = false; drawSel(); $$z(".cutb.on").forEach((c) => c.classList.remove("on")); if (TL.wi >= 0) { TL.wi = -1; WD.el.forEach((el) => lit(el, false)); } }
 
   // ---------- pointers: one handler for the sound, the blocks and their edges
   tlin.addEventListener("pointerdown", (e) => {

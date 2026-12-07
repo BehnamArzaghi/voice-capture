@@ -33,7 +33,8 @@ Drive layout (inside "Voice Notes Inbox"):
   Listening copies/ID.m4a     small copy that Notion's audio player fetches (folder shared by link)
   Listening copies/ID.light.m4a, ID.full.m4a   noise-reduced copies; description {snr, rec, level}; the studio's Sound switch plays them
                               (over 3 MB they go up as byte parts ID.full.m4a.p1of3 ..., which the studio joins)
-  Studio/ID.edits.json        written by the app: {base, params, fixes, render, glossary, thumb, deckReq}
+  Studio/ID.edits.json        written by the app: {base, params, fixes, render, glossary, thumb, deckReq}; params.adds holds
+                              words added in the studio ({place: {id, w, s, e}}), put in before fixes are read
   Studio/media/               pictures and clips placed on Via Voce slides (clips over 9 MB also as NAME.p1ofN byte parts)
   Via Voce assets/            a library of public-domain images and clips for slides (optional)
   Studio/ID.thumbnail.png     the studio's thumbnail, when saved to Drive from the Thumbnail tab
@@ -181,16 +182,22 @@ def cmd_join(a):
 
 
 def cmd_apply(a):
-    """Word corrections from the studio: index -> new text ("" removes). Re-time with forced alignment, bump rev, remap indices."""
+    """Word corrections from the studio: index -> new text ("" removes), and words added in the studio (params.adds, put in
+    their places first, as the studio shows them, so the indices are the studio's). Re-time with forced alignment, bump rev,
+    remap indices."""
     d = a.dir
     E = json.load(open(a.edits))
     cap = json.load(open(f"{d}/captions.json"))
     if (E.get("base") or 1) != cap.get("rev", 1):
         sys.exit(f"edits were made on rev {E.get('base')} but captions are rev {cap.get('rev')}; open the studio once to refresh")
     fixes = {int(k): v for k, v in (E.get("fixes") or {}).items()}
-    if not fixes:
+    adds = (E.get("params") or {}).get("adds") or {}
+    if not fixes and not adds:
         print(json.dumps({"changed": False})); return
-    old = cap["data"]["words"]
+    sys.path.insert(0, HERE)
+    import vc
+    old = vc.expand(cap["data"], adds)["words"]
+    added = [i for i, w in enumerate(old) if w.get("added") and i not in fixes]
     toks, src = [], []  # new token list and, for each, the old index it came from (-1 = inserted)
     for i, w in enumerate(old):
         if i in fixes:
@@ -204,8 +211,9 @@ def cmd_apply(a):
     data = json.load(open(f"{d}/data.json"))
     remap = {str(o): n for n, o in enumerate(src) if o >= 0}
     # only names and rare words go to the transcriber; emoji, punctuation, case changes and everyday words would skew it
-    old_words = {old[i]["w"].strip(".,;:!?\"'()").lower() for i in fixes if 0 <= i < len(old)}
-    new_terms = sorted({t for t in (x.strip(".,;:!?\"'()…") for i in fixes for x in fixes[i].split())
+    old_words = {old[i]["w"].strip(".,;:!?\"'()").lower() for i in fixes if 0 <= i < len(old) and not old[i].get("added")}
+    typed = [fixes[i] for i in fixes] + [old[i]["w"] for i in added]
+    new_terms = sorted({t for t in (x.strip(".,;:!?\"'()…") for v in typed for x in v.split())
                         if vocab_worthy(t) and t.lower() not in old_words})
     if a.vocab:
         have = set(vocab_prompt(a.vocab).rstrip(".").split(", ")) if vocab_prompt(a.vocab) else set()
@@ -218,7 +226,7 @@ def cmd_apply(a):
     write_captions(d, meta, data)
     verb, clean = texts(data["words"])
     open(f"{d}/verbatim.txt", "w").write(verb); open(f"{d}/clean.txt", "w").write(clean)
-    print(json.dumps({"changed": True, "rev": meta["rev"], "fixes": len(fixes), "new_terms": new_terms,
+    print(json.dumps({"changed": True, "rev": meta["rev"], "fixes": len(fixes), "added": len(added), "new_terms": new_terms,
                       "captions_ref": ref(f"{d}/captions.json"), "description": describe(meta)}, indent=1))
 
 
@@ -383,6 +391,8 @@ def cmd_render(a):
     # corrections made in the studio go into the video as the studio shows them, whether or not `apply` has re-timed them yet
     cap_rev = json.load(open(f"{d}/captions.json")).get("rev", 1)
     fixes = (E.get("fixes") or {}) if (E.get("base") or 1) >= cap_rev else {}
+    if (E.get("base") or 1) < cap_rev and params.get("adds"):  # `apply` has put the added words into the captions themselves
+        params = {k: v for k, v in params.items() if k != "adds"}
     json.dump(dict(params, fixes=fixes) if fixes else params, open(f"{d}/params.json", "w"))
     if os.path.exists(f"{d}/data.json"):  # the work copy follows the captions' Via Voce draft
         cap0, D = json.load(open(f"{d}/captions.json")), json.load(open(f"{d}/data.json"))

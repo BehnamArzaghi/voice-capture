@@ -37,6 +37,7 @@
     // live energy (0 = off): how typed letters keep answering the voice after they land
     linger: 0, ripple: 0, sway: 0, shimmer: 0, glow: 0,
     fillers: "hide", edits: {}, thEdits: {}, thOff: [],
+    adds: {},  // words added in the studio: {place: {id, w, s, e}}, place = the word's index once they are in (expand)
     denoise: "auto",  // the recording's sound: "auto" (the recommended level), "off", "light" or "full" (noise-reduced copies)
     cards: 0,  // 1 = a small card with a glossary term's definition at its first appearance (verified terms)
     marks: {},  // per word: "strike" | "accent" | "tag" (also typed inline: ~~just~~, ^myth^, [DIG HERE])
@@ -91,6 +92,7 @@
     out.edits = Object.assign({}, p.edits || {}); out.thEdits = Object.assign({}, p.thEdits || {});
     out.thOff = Array.isArray(p.thOff) ? p.thOff.slice() : [];
     out.marks = Object.assign({}, p.marks || {});
+    out.adds = normAdds(p.adds);
     if (Array.isArray(p.deck)) out.deck = JSON.parse(JSON.stringify(p.deck));
     out.spans = Array.isArray(p.spans) ? p.spans.map((x) => Object.assign({}, x)) : [];
     out.times = normTimes(p.times);
@@ -147,6 +149,50 @@
   const cutLength = (cuts) => (cuts || []).reduce((a, c) => a + c[1] - c[0], 0);
   /* recording time -> video time (a moment inside a cut lands where the cut is joined) */
   function outTime(t, cuts) { let o = t; for (const c of cuts || []) { if (t >= c[1]) o -= c[1] - c[0]; else { if (t > c[0]) o -= t - c[0]; break; } } return o; }
+  /* words added in the studio (P.adds): {place: {id, w, s, e}}, keyed by the place each takes among all the words once they are in */
+  function normAdds(a) {
+    const out = {};
+    for (const [k, v] of Object.entries(a || {})) {
+      const i = +k, w = v && String(v.w || "").replace(/\s+/g, " ").trim();
+      if (!Number.isInteger(i) || i < 0 || !w) continue;
+      const s = Math.max(0, +v.s || 0), e = Math.max(s + 0.04, +v.e || 0);
+      out[i] = { id: String(v.id || "a" + i), w, s: r3(s), e: r3(e) };
+    }
+    return out;
+  }
+  /* every word's identity in order once the added words are in: "b<n>" for Claude's n-th word, "a<id>" for an added one. An added
+     word's key is its place; past the end they follow in order */
+  function order(n0, adds) {
+    const keys = Object.keys(adds || {}).map(Number).filter((k) => Number.isInteger(k) && k >= 0).sort((a, b) => a - b), out = [];
+    let b = 0, q = 0; const n = n0 + keys.length;
+    for (let k = 0; k < n; k++) {
+      if ((q < keys.length && keys[q] === k) || b >= n0) { const a = adds[keys[q++]]; out.push("a" + (a && a.id != null ? a.id : keys[q - 1])); }
+      else out.push("b" + b++);
+    }
+    return out;
+  }
+  /* Claude's words with the added ones in their places: an added word is a word like any other (no letter timing, so its letters
+     share its time by the sound), each pause around it measured again, and the glossary terms' places moved along */
+  function expand(data, adds) {
+    const keys = Object.keys(adds || {}).filter((k) => Number.isInteger(+k) && +k >= 0);
+    if (!data || !Array.isArray(data.words) || !keys.length) return data;
+    const W = data.words, ids = order(W.length, adds), byId = {}, pos = new Array(W.length), words = [];
+    for (const k of keys) { const a = adds[k]; byId["a" + (a && a.id != null ? a.id : k)] = a; }
+    ids.forEach((x, k) => {
+      if (x[0] === "b") { const b = +x.slice(1); pos[b] = k; words.push(W[b]); return; }
+      const a = byId[x] || {}, s = Math.max(0, +a.s || 0), e = Math.max(s + 0.04, +a.e || 0);
+      words.push({ w: " " + String(a.w || "").replace(/\s+/g, " ").trim(), s: r3(s), e: r3(e), p: 1, added: String(a.id != null ? a.id : k) });
+    });
+    for (let k = 0; k < words.length; k++) {
+      const prev = words[k - 1], d = words[k];
+      if (!(d.added || (prev && prev.added))) continue;
+      const g = prev ? r3(Math.max(0, d.s - prev.e)) : r3(d.s);
+      if (g !== d.gap) words[k] = Object.assign({}, d, { gap: g });
+    }
+    const terms = (data.terms || []).map((t) => Object.assign({}, t, { occ: (t.occ || []).map(([a, n]) => {
+      const x = pos[a], y = pos[a + n - 1]; return x == null || y == null ? null : [x, y - x + 1]; }).filter(Boolean) }));
+    return Object.assign({}, data, { words, terms });
+  }
   /* video time -> recording time */
   function srcTime(T, cuts) { let t = T; for (const c of cuts || []) { if (t >= c[0]) t += c[1] - c[0]; else break; } return t; }
   /* the words where they now sit: moved words take their new start and end (their letters keep their places in proportion), and
@@ -304,7 +350,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts", "squeeze", "breaks", "punctAdd"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -1092,7 +1138,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);
