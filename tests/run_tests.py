@@ -1657,7 +1657,45 @@ async def t_adds(p, base):
         await b.close()
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds}
+async def t_tidy(p, base):
+    """Claude's punctuation proposal (captions data.tidy) is merged into the hand marks once, as one step that undo takes back;
+    the saved tidyAt keeps it from coming back; data.paras sets the paragraphs past its start"""
+    d = tempfile.mkdtemp(); cap = json.load(open(H.FX["captions"])); n = len(cap["data"]["words"])
+    a = 20; punct = {str(i): "" for i in range(a, n)}; punct[str(a + 5)] = "."; punct[str(a + 9)] = ","
+    cap["data"]["tidy"] = {"at": 1000, "from": a, "punct": punct}; cap["data"]["paras"] = {"from": a, "at": [a + 6, a + 30]}
+    capf = os.path.join(d, "caps.json"); json.dump(cap, open(capf, "w"))
+    ed = os.path.join(d, "edits.json"); json.dump({"v": 1, "base": 1, "params": {"preset": "Typewriter", "punctAdd": {"3": ",", str(a + 2): ".", str(a + 3): ","}}}, open(ed, "w"))
+    old = (H.CAPS, H.EDITS); H.CAPS, H.EDITS = capf, ed
+    try:
+        b, pg, errs = await H.page(p, 1440, 900, False)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(500)
+        pa = await pg.evaluate("window.__studio.P.punctAdd")
+        C(pa.get("3") == "," and pa.get(str(a + 2)) == "" and pa.get(str(a + 5)) == "." and pa.get(str(a + 9)) == ",", "tidy: Claude's marks replace the hand marks past its start, and leave the ones before", pa)
+        bl = await pg.evaluate("window.__tx.blocks().map(B => B.ids[0])")
+        C((a + 6) in bl and (a + 30) in bl and not any(a < x < a + 6 or a + 6 < x < a + 30 for x in bl), "tidy: Claude's paragraph starts are the transcript's paragraphs past its start", bl)
+        await pg.screenshot(path=f"{H.OUT}/tidy_desk.png")
+        await pg.click("#txundo"); await pg.wait_for_timeout(300)
+        pa2 = await pg.evaluate("window.__studio.P.punctAdd")
+        C(pa2.get(str(a + 2)) == "." and pa2.get(str(a + 5)) is None, "tidy: one undo takes the whole proposal back", pa2)
+        H.SAVES.clear(); await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(500)
+        saved = [x for x in H.SAVES if '"tidyAt":1000' in x]
+        C(bool(saved), "tidy: the edits keep a note that the proposal was merged")
+        body = saved[-1]; body = body[body.index("{"): body.rindex("}") + 1] if not body.lstrip().startswith("{") else body
+        try: doc = json.loads(body)
+        except Exception: doc = json.loads(body[body.index('{"v"'):body.rindex("}") + 1])
+        json.dump(doc, open(ed, "w")); await b.close()
+        b, pg, errs2 = await H.page(p, 1440, 900, False)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(500)
+        pa3 = await pg.evaluate("window.__studio.P.punctAdd")
+        C(pa3.get(str(a + 2)) == "." and pa3.get(str(a + 5)) is None, "tidy: after an undo and a reload, the proposal stays out", pa3)
+        C(not errs and not errs2, "tidy: no page errors", errs + errs2); await b.close()
+    finally:
+        H.CAPS, H.EDITS = old
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "tidy": t_tidy}
 
 
 async def main(names):

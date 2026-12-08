@@ -146,12 +146,14 @@
   function makeBlocks() {
     BLK = []; BLKOF = new Int32Array(N()).fill(-1); let cur = null, prevE = null, prevT = "";
     const para = prefs.flow === "para", st = phraseStarts(), BR = P.breaks || {};
+    const PR = CAP && CAP.data && CAP.data.paras, PRs = PR && Array.isArray(PR.at) ? new Set(PR.at) : null;  // Claude's paragraph starts (captions data.paras)
     for (let i = 0; i < N(); i++) {
       if (!exists(i)) continue;
       const w = base.words[i], t = WT(i), gap = prevE == null ? 0 : t[0] - prevE, endP = /[.?!…]["”’)]*$/.test(prevT);
       const n = cur ? cur.ids.length : 0;
       const may = BR[i] !== 0 && BR[i] !== -1 && (!st || st.has(i));
-      const brk = !cur || (para ? may && (n >= 260 || (gap >= 6 && n >= 6) || (gap >= 3 && (n >= 30 || (endP && n >= 12))) || (gap >= 1.5 && endP && n >= 45) || (gap >= 0.5 && n >= 150))
+      const own = para && PRs && i >= PR.from;  // past where Claude set the paragraphs, only those (and the hand joins) decide
+      const brk = !cur || (own ? (PRs.has(i) && BR[i] !== 0 && BR[i] !== -1) || n >= 400 : para ? may && (n >= 260 || (gap >= 6 && n >= 6) || (gap >= 3 && (n >= 30 || (endP && n >= 12))) || (gap >= 1.5 && endP && n >= 45) || (gap >= 0.5 && n >= 150))
         : st ? st.has(i) && n > 0 : gap > 1.2 || (endP && gap > 0.35) || (n >= 70 && endP) || n >= 120);
       if (brk) { cur = { k: BLK.length, s: t[0], ids: [], before: prevE == null ? 0 : gap }; BLK.push(cur); }
       cur.ids.push(i); BLKOF[i] = cur.k; prevE = t[1]; prevT = (i in fixes ? fixes[i] : w.w).trim() + ((P.punctAdd || {})[i] || "");
@@ -2353,6 +2355,14 @@
   });
   addEventListener("resize", () => { panels(); if (!TX.open) return; layout(); mmDraw(); drawScrub(); selDraw(); });
   function renderAll() { if (!TX.open) return; makeBlocks(); renderLog(); renderTags(); }
+  /* Claude's punctuation proposal (captions data.tidy: {at, from, punct: {index: mark | ""}}): merged once into P.punctAdd as one
+     step, so one undo takes it back; tidyAt (saved in the edits) keeps it from coming back after that */
+  function applyTidy() {
+    const T = CAP && CAP.data && CAP.data.tidy; if (!T || !T.punct || (+tidyAt || 0) >= T.at) return;
+    tidyAt = T.at; const n = Object.keys(T.punct).length;
+    look({ punctAdd: Object.assign({}, P.punctAdd || {}, T.punct) }, `Claude's punctuation from ${fmt(info(T.from).s)} on`);
+    renderAll(); toast(`Claude's punctuation and paragraphs from ${fmt(info(T.from).s)} on are in (${n} words) · undo takes the punctuation back`, 6500);
+  }
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
@@ -2361,6 +2371,7 @@
     setView(TX.view);
     $("#txplay").textContent = au.paused ? "play" : "pause";
     renderAll(); undoUI(); renderUI(); picDraw(true); nowMark(true);
+    applyTidy();
     if (!raf) raf = requestAnimationFrame(tick);
     try { const u = new URL(location.href); u.searchParams.set("view", "transcript"); history.replaceState(null, "", u); } catch (e) {}
   }
