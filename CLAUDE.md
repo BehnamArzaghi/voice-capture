@@ -28,6 +28,7 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `sw.js` | Service worker, network first with revalidation. **Run `python3 tools/bump.py` whenever a shipped file changes**: it raises `CACHE` (vc-shell-vN) and the `?v=N` on every local script and stylesheet in `index.html` and `studio.html`, so phones holding older files fetch the new ones |
 | `tools/notes.py` | Pipeline commands: prepare, apply, retime, clean, glossary, tag, publish, render, thumb (see its docstring) |
 | `tools/vc.py` | Analysis, alignment and rendering (headless Chrome running `engine.js`) |
+| `tools/evaluate.py` | Scores the pipeline (word errors, word timing) on recordings kept outside the repo in `EVAL_DIR` |
 | `tools/notion_batch.py` | Many Notion updates in one command (needs `NOTION_TOKEN`; desktop runs) |
 | `tests/` | Browser tests (Playwright) and pipeline checks, on a synthetic recording |
 
@@ -40,6 +41,10 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - The tests serve the repo locally and stand in for Google Drive with local files. They need Playwright for Python and a Chrome or Chromium: `python3 tools/notes.py setup` installs them, or `pip install playwright && playwright install chromium`.
 - Look at the screenshots for anything visual. Check both a phone viewport (390×844) and a desktop one (1440×900).
 - Personal data (real captions, audio, transcripts) never goes in the repo, which is public. To try a real recording, point the `CAPS`, `AUDIO` and `AID` environment variables at files outside it.
+
+## Measure timing and transcription changes
+- A change to the speech engine, the aligner or the timing rules is judged on real recordings: `EVAL_DIR=<folder outside the repo> python3 tools/evaluate.py run --label "what changed"`. `evaluate.py add` puts a studio-corrected recording in the set; `evaluate.py compare A.json B.json` shows which word times moved between two versions.
+- The work folder keeps each stage's output: `asr.raw.json` (the engine's words before any timing repair), `words.whisper.json` (after the timing check), `words.json` (after alignment), `timing_report.json`. Speech engines sit behind `vc.ENGINES` (`VC_ENGINE` picks one).
 
 ## Commit and push
 - Push straight to `main`; GitHub Pages deploys in about a minute. In Claude's cloud workspace, use `git -c push.negotiate=true push origin HEAD:main`.
@@ -111,7 +116,7 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Re-minding's own transitions were not consulted for this; the set above is drawn from the style card's motifs.
 
 ## Data contracts (keep backward compatible)
-- `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, data}`. `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.
+- `Captions/<audio id>.captions.json`: `{audioId, title, rev, duration, notion, listen, video, remap, timing, data}`. `timing` (optional) says which engine and aligner made the word times, how many words the aligner placed, and the stretches it could not place (`left`) or check (`check`). `data` holds `words` (w, s, e, p, fl, fn, th, emph, pitch, ...), `env`, `themes`, `themeColors` and `terms`. Raise `rev` only when the words change (`notes.py apply`), and store an index remap when it does.
 - Claude's prose tidying, in the captions (same rev; Claude cannot rewrite the studio's edits file, which the app created): `data.tidy = {at, from, punct: {index: mark | ""}}`, a mark (or none) for every word from `from` on, merged once into `P.punctAdd` when the studio opens (`applyTidy`, one undo step, then `tidyAt` in the edits); `data.paras = {from, at: [index, ...]}`, the paragraph starts of the prose layout from `from` on (`makeBlocks`; a hand join still wins). Words' own trailing marks in that stretch are moved into the proposal, and capitals at sentence starts dropped (the studio capitalizes after . ? !).
 - `Captions/library.json`: `{items: {id: {rev, title, duration, notion, videoId, videoAt, srtId, noise, themes}}}`. `themes`: up to five `[name, Notion colour, words]`, most words first (`notes.py publish`). The Library reads this, and also each file's Drive description (older runs); whichever is newer wins.
 - `Studio/names.json`: `{v: 1, items: {id: {title, at}}}`, names given in the Library. The Library and the studio show them over `title`; the pipeline never writes it.

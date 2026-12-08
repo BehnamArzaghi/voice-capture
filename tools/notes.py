@@ -25,7 +25,7 @@
 
 Drive layout (inside "Voice Notes Inbox"):
   <recordings>.m4a            the phone app's uploads (Parts/ holds <=9 MB pieces of long ones)
-  Captions/ID.captions.json   written here: {v, audioId, title, recordedAt, duration, rev, listen, video, remap, data}
+  Captions/ID.captions.json   written here: {v, audioId, title, recordedAt, duration, rev, listen, video, remap, timing, data}
   Captions/ID.mp4, ID.srt     rendered on request
   Captions/vocabulary.txt     names and terms for the transcriber (grows from corrections)
   Captions/library.json       {items: {ID: {rev, title, duration, notion, videoId, videoAt, srtId, themes}}}: what the Library shows
@@ -120,6 +120,21 @@ def write_captions(d, meta, data):
     return cap
 
 
+def timing_summary(d, prev=None):
+    """What the timing stage reports about its own output, kept in captions.json as "timing": which engine and aligner made
+    it, how many words the aligner placed, the stretches (s) it could not place ("left", still on the engine's timing) and the
+    ones the timing check could not settle ("check"). PREV (the captions' earlier "timing") supplies the engine after a re-time."""
+    p = f"{d}/timing_report.json"
+    if not os.path.exists(p):
+        return prev
+    r = json.load(open(p)); al = r.get("align") or {}; asr = r.get("asr") or {}; by = al.get("by") or {}
+    eng = f"{asr['engine']}/{asr['model']}" if asr.get("engine") else (prev or {}).get("engine")
+    t = {"engine": eng, "aligner": "+".join(x for x in (by.get("aligner"), by.get("g2p")) if x) or None, "code": by.get("code") or asr.get("code"),
+         "at": by.get("at") or asr.get("at"), "words": al.get("words"), "aligned": al.get("aligned"),
+         "left": [x[:2] for x in al.get("left", [])][:60], "check": r.get("check", [])[:60], "g2p": len(al.get("g2p") or {})}
+    return {k: v for k, v in t.items() if v is not None}
+
+
 def describe(meta):
     """Short JSON for the Drive file description of ID.captions.json; the app's Library reads it without downloading.
     Carries notion / videoId / srtId once they are set (notes.py set ... notion=URL videoId=ID srtId=ID)."""
@@ -162,7 +177,7 @@ def cmd_prepare(a):
     fits = listening_copy(a.audio, f"{d}/listen.m4a", dur)
     noise, cfiles = make_clean_copies(a.audio, d, a.id, dur, [w for w in words if not w.get("fl")])
     meta = {"audioId": a.id, "title": a.title, "recordedAt": a.recorded, "duration": dur, "rev": 1, "listen": None, "video": None, "remap": None,
-            "noise": {"snr": noise["snr"], "rec": noise["rec"]}}
+            "noise": {"snr": noise["snr"], "rec": noise["rec"]}, "timing": timing_summary(d)}
     write_captions(d, meta, data)
     out = {"dir": d, "words": len(words), "fillers": sum(1 for w in words if w.get("fl")), "clean_words": len(clean.split()),
            "duration_min": round(dur / 60, 2), "minutes_taken": round((time.time() - t0) / 60, 1),
@@ -223,6 +238,7 @@ def cmd_apply(a):
                 f.write("\n" + "\n".join(add))
     meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
     meta.update(rev=cap.get("rev", 1) + 1, remap={"from": cap.get("rev", 1), "map": remap}, appliedAt=E.get("updatedAt"))
+    meta["timing"] = timing_summary(d, cap.get("timing"))
     write_captions(d, meta, data)
     verb, clean = texts(data["words"])
     open(f"{d}/verbatim.txt", "w").write(verb); open(f"{d}/clean.txt", "w").write(clean)
@@ -469,6 +485,7 @@ def cmd_retime(a):
     shifts = sorted(abs(n["s"] - o["s"]) for n, o in zip(data["words"], old))
     meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
     meta["retimedAt"] = int(time.time() * 1000)
+    meta["timing"] = timing_summary(d, cap.get("timing"))
     write_captions(d, meta, data)
     rep = json.load(open(f"{d}/timing_report.json")) if os.path.exists(f"{d}/timing_report.json") else {}
     print(json.dumps({"dir": d, "words": len(old), "moved_over_1s": sum(1 for x in shifts if x > 1), "max_shift_s": round(shifts[-1], 1),

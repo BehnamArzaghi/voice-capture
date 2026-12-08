@@ -262,5 +262,31 @@ C(o.returncode == 0 and ec.get("rev") == cap.get("rev") and len(ed["words"]) == 
   and [w.get("th") for w in ed["words"]] == [w.get("th") for w in cap["data"]["words"]] and ec.get("edgesAt"),
   "edges: notes.py edges re-checks old captions; words, rev, tags and terms stay", o.stderr[-400:])
 
+# timing: placements inside a pause-spanning stretch stand, pronunciations, the report in captions.json, the evaluation scores
+C(vc._off_anchor(84.66, 82.52, 84.88) == 0 and abs(vc._off_anchor(10.0, 12.0, 13.0) - 2.0) < 1e-9 and abs(vc._off_anchor(15.5, 12.0, 13.0) - 2.5) < 1e-9,
+  "timing: a placement inside the stretch the engine gave the word agrees with it; outside, the distance to the stretch counts")
+C(not vc._misplaced((84.66, 84.97), 82.52, 84.88, "just") and vc._misplaced((234.97, 237.85), 233.5, 241.3, "that") and vc._misplaced((10.0, 10.3), 12.0, 13.0, "it"),
+  "timing: a placement late in a pause-spanning stretch stands unless it is longer than the word can take")
+C(vc._dict_words("GPT4") == ["gpt", "four"] and vc._dict_words("it's") == ["it's"] and vc._dict_words("mind-body") == ["mind", "body"],
+  "timing: digits inside a word are said as digits", vc._dict_words("GPT4"))
+C(all(ph.isalpha() and ph.isupper() for ph in vc._g2p("heidegger").split()) and vc.G2P_USED.get("heidegger") in ("g2p_en", "rules"),
+  "timing: a word outside the dictionary gets a pronunciation, and the report says how", vc.G2P_USED)
+tr = tempfile.mkdtemp()
+json.dump({"asr": {"engine": "faster-whisper", "model": "small-int8", "code": "abc", "at": 1}, "check": [[3.0, 4.5]],
+           "align": {"by": {"aligner": "pocketsphinx", "g2p": "g2p_en", "code": "abc", "at": 2}, "words": 10, "aligned": 9, "left": [[1.0, 1.4, 1]], "g2p": {"x": "g2p_en"}}},
+          open(os.path.join(tr, "timing_report.json"), "w"))
+ts = notes.timing_summary(tr)
+C(ts == {"engine": "faster-whisper/small-int8", "aligner": "pocketsphinx+g2p_en", "code": "abc", "at": 2, "words": 10, "aligned": 9,
+         "left": [[1.0, 1.4]], "check": [[3.0, 4.5]], "g2p": 1}, "timing: captions.json carries what made the timing and what it could not place", ts)
+C(notes.timing_summary(tempfile.mkdtemp(), {"engine": "e"}) == {"engine": "e"}, "timing: without a new report the earlier summary stays")
+import evaluate  # noqa: E402
+C(evaluate.edit_distance("a b c".split(), "a x b c d".split()) == 2 and evaluate.edit_distance([], ["a"]) == 1 and evaluate.edit_distance("a b".split(), "b a".split()) == 2,
+  "evaluate: word errors are the Levenshtein distance")
+ref = [{"w": " One", "s": 0.0, "e": 0.3}, {"w": " um", "s": 0.4, "e": 0.6, "fl": True}, {"w": " two,", "s": 1.0, "e": 1.3, "hand": True}, {"w": " three", "s": 2.0, "e": 2.4}]
+hyp = [{"w": " one", "s": 0.03, "e": 0.3}, {"w": " two", "s": 1.2, "e": 1.4}, {"w": " tree", "s": 2.0, "e": 2.4}]
+sc = evaluate.score(hyp, ref)
+C(sc["words"] == 3 and abs(sc["wer"] - 1 / 3) < 1e-3 and sc["onset"]["n"] == 2 and sc["onset"]["within50"] == 0.5 and sc["hand"] == {"n": 1, "median_ms": 200, "p90_ms": 200,
+  "within50": 0.0, "within100": 0.0, "over500": 0}, "evaluate: word errors skip fillers and punctuation; hand-timed words are scored on their own", sc)
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)

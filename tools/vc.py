@@ -27,7 +27,7 @@ NPM_SHA512 = [
 MODEL_SHA256 = "ca732cb1379efc49417d028465f543d83a39de2c61f3027678de103dc404ce73"
 SR = 16000
 HOP = 160  # 10 ms analysis frames
-ALIGN_TOL = 1.2  # s: a forced-alignment placement further than this from its checked timing is rejected (see fix)
+ALIGN_TOL = 1.2  # s: a forced-alignment placement further than this from its checked timing is rejected (see fix, _off_anchor)
 
 
 FONT_SHA = "cc5661d43cd4f9aad5567033a8e15ca28dc35c86"
@@ -86,6 +86,19 @@ def setup_fonts_and_browser():
         import pocketsphinx  # noqa
     except ImportError:
         sh([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pocketsphinx>=5.1"])
+    try:  # pronunciations for names and terms the aligner's dictionary lacks; without it the letter rules stand in
+        import g2p_en  # noqa
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "g2p_en"])
+    try:
+        import nltk
+        for pkg, where in (("averaged_perceptron_tagger", "taggers"), ("averaged_perceptron_tagger_eng", "taggers"), ("cmudict", "corpora")):
+            try:
+                nltk.data.find(f"{where}/{pkg}")
+            except LookupError:
+                nltk.download(pkg, quiet=True)
+    except Exception:
+        pass
     try:
         import playwright  # noqa
     except ImportError:
@@ -393,50 +406,97 @@ def noise_level(x, words=None, sr=SR):
 
 
 # ---------------------------------------------------------------- transcribe
+_CODE = []
+
+
+def provenance(stage, **kw):
+    """What produced a stage's output: the stage, the code revision, the time, and whatever the stage adds (engine, model, settings)."""
+    if not _CODE:
+        r = subprocess.run(["git", "-C", HERE, "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+        _CODE.append(r.stdout.strip() or None)
+    return dict(stage=stage, code=_CODE[0], at=int(time.time() * 1000), **kw)
+
+
+class WhisperEngine:
+    """faster-whisper small (int8, CPU). A speech-to-text engine gives words as {w, s, e, p}; the aligner sets the final times.
+    Whisper's own word times can slide across long pauses (DRIFTS), so this engine also offers the two extra passes the timing
+    check needs: timing_words (silences cut out) and listen (one short window). An engine without drift needs neither."""
+    name, model, DRIFTS = "faster-whisper", "small-int8", True
+    # a filler-style prompt makes Whisper write um/uh, so their sound gets its own timestamps instead of stretching neighbours
+    FILLERS = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, um,"
+
+    def __init__(self):
+        from faster_whisper import WhisperModel
+        self.m = WhisperModel(MODEL_DIR, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 2)
+
+    def words(self, audio, lang=None, prompt=None, quality="accurate"):
+        """(words, language, settings). PROMPT carries the person's vocabulary (names, terms) so they are spelled right."""
+        dur, t0 = len(audio) / SR, time.time()
+        if quality == "fast":  # quick draft: greedy, skips silences, no carried context (can drop words)
+            kw = dict(beam_size=1, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500}, condition_on_previous_text=False)
+        else:  # accurate (default): beam search over the whole recording, context carried between segments;
+            # on a 6-min memo this recovered phrases the fast settings dropped (a silence-skipping option dropped a word, so it is off)
+            kw = dict(beam_size=5, vad_filter=False, condition_on_previous_text=True)
+        segs, info = self.m.transcribe(audio, language=lang, initial_prompt=self.FILLERS + (" " + prompt if prompt else ""),
+                                       hotwords="Um, uh, hmm" + (" " + prompt if prompt else ""), word_timestamps=True, **kw)
+        words, last = [], 0
+        for s in segs:
+            for w in s.words or []:
+                words.append({"w": w.word, "s": round(w.start, 3), "e": round(w.end, 3), "p": round(w.probability, 3)})
+            if s.end - last > 30 or s.end >= dur - 1:
+                last = s.end
+                el = time.time() - t0
+                log(f"transcribe {100*s.end/dur:5.1f}%  ({el/60:.1f} min elapsed, ~{el*(dur/max(s.end,1)-1)/60:.1f} min left)")
+        return words, info.language, dict(kw, quality=quality, vocabulary=len(prompt.split(", ")) if prompt else 0)
+
+    def timing_words(self, audio, lang=None):
+        """A quick second transcription with silences cut out (VAD). Each stretch of speech is timed on its own, so its timestamps
+        cannot drift through a long pause the way a whole-recording pass can (seen: up to 20 s on a 36-min walk). Used for timing only."""
+        segs, _ = self.m.transcribe(audio, language=lang, beam_size=1, condition_on_previous_text=False, word_timestamps=True,
+                                    vad_filter=True, vad_parameters={"min_silence_duration_ms": 700, "speech_pad_ms": 300})
+        return [{"w": w.word, "s": round(w.start, 3), "e": round(w.end, 3)} for s in segs for w in (s.words or [])]
+
+    def listen(self, audio, lang=None):
+        """Words of one short window (too short to drift or to skip a pause), timed from the window's start."""
+        segs, _ = self.m.transcribe(audio, language=lang, beam_size=5, word_timestamps=True, condition_on_previous_text=False,
+                                    vad_filter=False)
+        return [{"w": w.word, "s": w.start, "e": w.end} for s in segs for w in (s.words or [])]
+
+
+ENGINES = {"whisper": WhisperEngine}  # VC_ENGINE picks one; every engine has name, model, DRIFTS and words()
+_ENGINE = {}
+
+
+def engine(name=None):
+    name = name or os.environ.get("VC_ENGINE", "whisper")
+    if name not in _ENGINE:
+        _ENGINE[name] = ENGINES[name]()
+    return _ENGINE[name]
+
+
 def transcribe(out, lang=None, prompt=None, quality="accurate"):
-    from faster_whisper import WhisperModel
     audio = load16(out)
     dur = len(audio) / SR
-    model = WhisperModel(MODEL_DIR, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 2)
+    eng = engine()
     t0 = time.time()
-    # a filler-style prompt makes Whisper write um/uh, so their sound gets its own timestamps instead of stretching neighbours;
-    # PROMPT carries the person's vocabulary (names, terms) so they are spelled right
-    fp = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, um,"
-    hot = "Um, uh, hmm" + (" " + prompt if prompt else "")
-    if quality == "fast":  # quick draft: greedy, skips silences, no carried context (can drop words)
-        kw = dict(beam_size=1, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500}, condition_on_previous_text=False)
-    else:  # accurate (default): beam search over the whole recording, context carried between segments;
-        # on a 6-min memo this recovered phrases the fast settings dropped (a silence-skipping option dropped a word, so it is off)
-        kw = dict(beam_size=5, vad_filter=False, condition_on_previous_text=True)
-    segs, info = model.transcribe(audio, language=lang, initial_prompt=fp + (" " + prompt if prompt else ""), hotwords=hot,
-                                  word_timestamps=True, **kw)
-    words, last = [], 0
-    for s in segs:
-        for w in s.words or []:
-            words.append({"w": w.word, "s": round(w.start, 3), "e": round(w.end, 3), "p": round(w.probability, 3)})
-        if s.end - last > 30 or s.end >= dur - 1:
-            last = s.end
-            el = time.time() - t0
-            log(f"transcribe {100*s.end/dur:5.1f}%  ({el/60:.1f} min elapsed, ~{el*(dur/max(s.end,1)-1)/60:.1f} min left)")
-    log(f"transcribed {len(words)} words, language={info.language}, {(time.time()-t0)/60:.1f} min")
-    if quality != "fast":  # the whole-recording pass can slide its timestamps across long pauses; pin them to a pass that skips silence
-        prop, moved = reanchor(words, anchor_pass(audio, info.language, model))
-        words, rep = arbitrate(words, prop, moved, audio, model, info.language)
-        json.dump(rep, open(f"{out}/timing_report.json", "w"))
-    json.dump({"duration": dur, "lang": info.language, "words": words}, open(f"{out}/words.json", "w"))
+    words, lang, settings = eng.words(audio, lang, prompt, quality)
+    log(f"transcribed {len(words)} words, language={lang}, {(time.time()-t0)/60:.1f} min")
+    by = provenance("asr", engine=eng.name, model=eng.model, settings=settings)
+    # the engine's output as it came, before any timing repair: what a later engine or aligner is compared against
+    json.dump({"by": by, "duration": dur, "lang": lang, "words": words}, open(f"{out}/asr.raw.json", "w"))
+    rep = {}
+    if quality != "fast" and eng.DRIFTS:  # pin the whole-recording pass's timestamps to a pass that skips silence
+        prop, moved = reanchor(words, anchor_pass(audio, lang, eng))
+        words, rep = arbitrate(words, prop, moved, audio, eng, lang)
+    json.dump(dict(rep, asr=by), open(f"{out}/timing_report.json", "w"))
+    json.dump({"duration": dur, "lang": lang, "words": words}, open(f"{out}/words.json", "w"))
     shutil.copy(f"{out}/words.json", f"{out}/words.whisper.json")  # anchors for later fixes
 
 
-def anchor_pass(audio, lang=None, model=None):
-    """A quick second transcription with silences cut out (VAD). Each stretch of speech is timed on its own, so its timestamps
-    cannot drift through a long pause the way a whole-recording pass can (seen: up to 20 s on a 36-min walk). Used for timing only."""
-    if model is None:
-        from faster_whisper import WhisperModel
-        model = WhisperModel(MODEL_DIR, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 2)
+def anchor_pass(audio, lang=None, eng=None):
+    """The engine's silence-skipping timing pass (see WhisperEngine.timing_words)."""
     t0 = time.time()
-    segs, _ = model.transcribe(audio, language=lang, beam_size=1, condition_on_previous_text=False, word_timestamps=True,
-                               vad_filter=True, vad_parameters={"min_silence_duration_ms": 700, "speech_pad_ms": 300})
-    ref = [{"w": w.word, "s": round(w.start, 3), "e": round(w.end, 3)} for s in segs for w in (s.words or [])]
+    ref = (eng or engine()).timing_words(audio, lang)
     log(f"timing pass: {len(ref)} words, {(time.time()-t0)/60:.1f} min")
     return ref
 
@@ -525,7 +585,7 @@ def _acoustic_fit(x, toks, t0, t1, dec):
     return sum(a.score for a in ws) / fr if len(ws) == len(words) and fr else None
 
 
-def arbitrate(words, prop, moved, x, model, lang=None, tol=0.8):
+def arbitrate(words, prop, moved, x, eng, lang=None, tol=0.8):
     """Decide, stretch by stretch, whether the timing pass's proposal (PROP) or the original timing (WORDS) is right.
     Cheapest evidence first: (1) physical rules, (2) a fresh transcription of just that window, (3) the forced aligner's
     acoustic fit at both positions. When nothing is confident the original stays and the stretch is reported for a check."""
@@ -567,9 +627,7 @@ def arbitrate(words, prop, moved, x, model, lang=None, tol=0.8):
         if not verdict:
             w0, w1 = max(0.0, min(os_, ps) - 2), min(dur, max(oe, pe) + 2)
             if w1 - w0 <= 60:
-                segs, _ = model.transcribe(x[int(w0 * SR):int(w1 * SR)], language=lang, beam_size=5, word_timestamps=True,
-                                           condition_on_previous_text=False, vad_filter=False)
-                loc = [{"w": w.word, "s": w0 + w.start, "e": w0 + w.end} for sg in segs for w in (sg.words or [])]
+                loc = [{"w": w["w"], "s": w0 + w["s"], "e": w0 + w["e"]} for w in eng.listen(x[int(w0 * SR):int(w1 * SR)], lang)]
                 sm = difflib.SequenceMatcher(a=[_norm(words[k]["w"]) for k in range(i, j)], b=[_norm(w["w"]) for w in loc], autojunk=False)
                 pairs = [(i + a + q, b + q) for a, b, size in sm.get_matching_blocks() for q in range(size)]
                 if len(pairs) >= max(3, 0.3 * m):
@@ -632,11 +690,10 @@ def retime(out):
         themes = json.load(open(f"{out}/data.json")).get("themes")
     toks = [w["w"].strip() for w in J["words"]]
     base = [{"w": w["w"], "s": w["s"], "e": w["e"], "p": w.get("p", 1)} for w in J["words"]]
-    from faster_whisper import WhisperModel
-    model = WhisperModel(MODEL_DIR, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 2)
+    eng = engine("whisper")  # the check needs an engine with a timing pass, whichever one wrote the words
     x = load16(out)
-    prop, moved = reanchor(base, anchor_pass(x, J.get("lang"), model))
-    anchored, rep = arbitrate(base, prop, moved, x, model, J.get("lang"))
+    prop, moved = reanchor(base, anchor_pass(x, J.get("lang"), eng))
+    anchored, rep = arbitrate(base, prop, moved, x, eng, J.get("lang"))
     json.dump(rep, open(f"{out}/timing_report.json", "w"))
     json.dump(dict(J, words=anchored), open(f"{out}/words.whisper.json", "w"))
     clean = open(f"{out}/clean.txt").read() if os.path.exists(f"{out}/clean.txt") else None
@@ -940,7 +997,39 @@ _G1 = {"a": "AE", "e": "EH", "i": "IH", "o": "AA", "u": "AH", "b": "B", "d": "D"
 _DIG = "zero one two three four five six seven eight nine".split()
 
 
+_G2P_NET = []
+
+
+def _g2p_net():
+    if not _G2P_NET:
+        try:
+            from g2p_en import G2p
+            _G2P_NET.append(G2p())
+        except Exception:  # not installed, or its data could not be fetched
+            _G2P_NET.append(None)
+    return _G2P_NET[0]
+
+
+G2P_USED = {}  # word -> "g2p_en" or "rules": pronunciations made for words the aligner's dictionary lacks (goes in the timing report)
+
+
 def _g2p(w):
+    """Pronunciation (CMU phones) for a word the aligner's dictionary lacks: g2p_en's trained model (Park & Kim, 2019) when it
+    is installed, else the letter rules below."""
+    letters = re.sub(r"[^a-z]", "", w)
+    if _g2p_net() and letters:
+        try:
+            ph = [re.sub(r"\d", "", p) for p in _g2p_net().predict(letters)]
+            if ph and all(re.fullmatch(r"[A-Z]+", p) for p in ph):
+                G2P_USED[w] = "g2p_en"
+                return " ".join(ph)
+        except Exception:
+            pass
+    G2P_USED[w] = "rules"
+    return _g2p_rules(w)
+
+
+def _g2p_rules(w):
     w = re.sub(r"(.)\1+", r"\1", w)
     if len(w) > 3 and w.endswith("e") and w[-2] not in "aeiou":
         w = w[:-1]
@@ -958,8 +1047,6 @@ def _g2p(w):
                 out.append("JH" if i + 1 < len(w) and w[i + 1] in "eiy" and i > 0 else "G")
             elif c == "y":
                 out.append("Y" if i == 0 else "IY")
-            elif c.isdigit():
-                out.append(_DIG[int(c)].upper())  # replaced below
             else:
                 out.append(_G1.get(c, ""))
             i += 1
@@ -974,10 +1061,11 @@ def _dict_words(tok):
         part = re.sub(r"[^a-z0-9']", "", part).strip("'")
         if not part:
             continue
-        if part.isdigit():
-            out += [_DIG[int(c)] for c in part]
-        else:
-            out.append(part)
+        for run in re.findall(r"\d+|[a-z']+", part):  # "gpt4" is said as "gpt" "four"
+            if run.isdigit():
+                out += [_DIG[int(c)] for c in run]
+            elif run.strip("'"):
+                out.append(run.strip("'"))
     return out
 
 
@@ -1129,6 +1217,23 @@ def _clean_forms(tokens, clean_text):
     return {k: v for k, v in wh.items() if v != tokens[k]}
 
 
+def _off_anchor(start, a_s, a_e):
+    """How far (s) a placement's start lies outside the stretch the engine gave the word. The engine starts the first word after
+    a pause where the last word ended, so its stretch spans the pause and the word is really said at its end: a placement
+    anywhere inside the stretch agrees with it (measuring from the stretch's start threw away 10 correct placements in a
+    4-minute note and left one word 2.3 s early)."""
+    return max(a_s - start, start - a_e, 0.0)
+
+
+def _misplaced(v, a_s, a_e, tok):
+    """Is the aligner's placement V (start, end) of a word too far from the stretch the engine gave it? Outside the stretch by
+    more than ALIGN_TOL, or deep inside a pause-spanning stretch but longer than the word can take (a 4-letter word over 2.9 s:
+    the aligner swallowed something else in the pause)."""
+    if _off_anchor(v[0], a_s, a_e) > ALIGN_TOL:
+        return True
+    return v[0] - a_s > ALIGN_TOL and v[1] - v[0] > 0.35 + 0.12 * len(_norm(tok))
+
+
 def fix(out, text, clean=None):
     """Replace the transcript with TEXT (verbatim, fillers kept). Word and filler timings come from forced alignment against the audio,
     anchored by Whisper's words; fillers are flagged so captions can hide them. CLEAN (optional) supplies display text with fillers removed."""
@@ -1163,7 +1268,7 @@ def fix(out, text, clean=None):
     # Anchors are now checked against a silence-skipping pass (see reanchor), so a placement far from its anchor is the aligner's error.
     far = 0
     for k in range(n):
-        if al[k] and anchored[k] and abs(al[k][0] - anc_s[k]) > ALIGN_TOL:
+        if al[k] and anchored[k] and _misplaced(al[k], anc_s[k], anc_e[k], toks[k]):
             al[k] = None; far += 1
     if far:  # align those stretches again on their own, in the window their checked timing gives
         x16, k, again = load16(out), 0, 0
@@ -1183,7 +1288,7 @@ def fix(out, text, clean=None):
                 except Exception:
                     sub = [None] * (j - k)
                 for q, v in enumerate(sub):
-                    if v and abs(v[0] + t0 - anc_s[k + q]) <= ALIGN_TOL:
+                    if v and not _misplaced((v[0] + t0, v[1] + t0), anc_s[k + q], anc_e[k + q], toks[k + q]):
                         al[k + q] = (v[0] + t0, v[1] + t0); again += 1
             k = j
         log(f"{far} words the aligner put over {ALIGN_TOL:g} s from their checked timing; {again} re-aligned on their own, the rest keep that timing")
@@ -1208,6 +1313,12 @@ def fix(out, text, clean=None):
     for r0, r1 in runs:
         for k in range(n):
             if not (anchored[k] and al[k]) or is_filler(toks[k]):
+                continue
+            # a word placed late in a stretch that spans a pause (see _off_anchor) keeps the aligner's placement: the stretch
+            # says nothing about where in it the word is, and the other sound in the pause is a breath or a filler left out
+            if al[k][0] - anc_s[k] > ALIGN_TOL:
+                continue
+            if r1 - r0 > 2 * (0.35 + 0.12 * len(_norm(toks[k]))):  # twice what the word can take: that sound is not this word
                 continue
             if min(anc_e[k], r1) - max(anc_s[k], r0) >= 0.5 * (r1 - r0) and not (al[k][0] < r1 and al[k][1] > r0):
                 pe = next((al[q][1] for q in range(k - 1, -1, -1) if al[q]), 0.0)
@@ -1250,6 +1361,22 @@ def fix(out, text, clean=None):
     J["words"] = res
     json.dump(J, open(f"{out}/words.json", "w"))
     log(f"transcript updated: {n} words ({sum(1 for w in res if w.get('fl'))} fillers), {n_al} placed by forced alignment")
+    # what the aligner could not place stays on the engine's timing: report those stretches, and the pronunciations made up
+    left, k = [], 0
+    while k < n:
+        if al[k]:
+            k += 1; continue
+        j = k
+        while j < n and not al[j]:
+            j += 1
+        left.append([res[k]["s"], res[j - 1]["e"], j - k]); k = j
+    said = {dw for t in toks for dw in _dict_words(t)}
+    rp = f"{out}/timing_report.json"
+    rep = json.load(open(rp)) if os.path.exists(rp) else {}
+    rep["align"] = {"by": provenance("align", aligner="pocketsphinx", g2p="g2p_en" if _g2p_net() else "rules"),
+                    "words": n, "aligned": n_al, "far": far, "rescued": rescued, "left": left,
+                    "g2p": {w: s for w, s in sorted(G2P_USED.items()) if w in said}}
+    json.dump(rep, open(rp, "w"))
     analyze(out)
 
 
