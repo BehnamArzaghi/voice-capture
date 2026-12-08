@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=45"></script>
-<link rel="stylesheet" href="arzaghi.css?v=45">
-<link rel="stylesheet" href="app.css?v=45">
-<link rel="stylesheet" href="transcript.css?v=45">
+<script src="arzaghi.js?v=46"></script>
+<link rel="stylesheet" href="arzaghi.css?v=46">
+<link rel="stylesheet" href="app.css?v=46">
+<link rel="stylesheet" href="transcript.css?v=46">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,11 +319,11 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=45"></script>
-<script src="shared.js?v=45"></script>
-<script src="engine.js?v=45"></script>
-<script src="viavoce.tokens.js?v=45"></script>
-<script src="viavoce.js?v=45"></script>
+<script src="config.js?v=46"></script>
+<script src="shared.js?v=46"></script>
+<script src="engine.js?v=46"></script>
+<script src="viavoce.tokens.js?v=46"></script>
+<script src="viavoce.js?v=46"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -511,7 +511,7 @@ function rebuild() {
     thumbNote();
     const cbs = onBuilt; onBuilt = []; cbs.forEach((f) => f());
     if (window.__vcPreview) return;  // a look shown while the pointer rests on a choice: drawn, never kept
-    try { localStorage.setItem("vc2-params", JSON.stringify(recipe())); } catch (e) {}
+    try { const r = recipe(); KEEP.forEach((k) => delete r[k]); localStorage.setItem("vc2-params", JSON.stringify(r)); } catch (e) {}  // the last look, for a recording opened for the first time
     if (ready) saveEdits();
   }, 70);
 }
@@ -1351,6 +1351,17 @@ function applyFixes() {
 function escH(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function block(html) { $("blocker").innerHTML = html; $("blocker").style.display = "block"; document.querySelector(".wrap").style.display = "none"; document.querySelector(".footer").style.display = "none"; }
 // Claude bumps "rev" each time it rewrites the captions (after applying corrections); word-index edits made before are carried over by its remap
+// true when a recording's edits cannot be its own: a word number past its last word, or a time past its end
+function foreignEdits(p) {
+  const W = (base0 && base0.words) || [], n = W.length + Object.keys(p.adds || {}).length, dur = +(base0 && base0.duration) || (W.length ? W[W.length - 1].e : 0);
+  const past = (o) => Object.keys(o || {}).some((k) => +k >= n);
+  if (["edits", "thEdits", "marks", "times", "breaks", "punctAdd"].some((k) => past(p[k]))) return true;
+  if ((p.spans || []).some((s) => s && s.b >= n)) return true;
+  if (!dur) return false;
+  if (Object.values(p.times || {}).some((t) => t && t[0] > dur + 1)) return true;
+  if ((p.cuts || []).some((c) => c && c[0] > dur + 1)) return true;
+  return Array.isArray(p.deck) && p.deck.some((s) => s && s.startMs > dur * 1000 + 1000);
+}
 function remapKeys(obj, map) { const o = {}; for (const [k, v] of Object.entries(obj || {})) { const n = map[k]; if (n != null && n >= 0) o[n] = v; } return o; }
 async function boot() {
   if (!AID) return block(`No recording chosen. <a href="./#library">Open the Library</a>.`);
@@ -1410,7 +1421,13 @@ async function boot() {
       whenBuilt(() => { toast("Edits kept on this device while signed out are back, and saved.", 4200); });
       setTimeout(() => saveEdits(true), 400);
     } else if (L) dropLocal(Infinity);
-    if (!p) { try { p = JSON.parse(localStorage.getItem("vc2-params") || "null"); if (p) delete p.adds; } catch (e) {} }  // the last look, never another recording's words
+    // edits that point past this recording's words or its end are another recording's (the last look once carried them along): they go
+    if (p && foreignEdits(p)) {
+      KEEP.forEach((k) => { if (k !== "denoise" && k !== "adds") delete p[k]; });
+      whenBuilt(() => { toast("Edits from another recording were on this one. They are removed.", 5200); });
+      setTimeout(() => saveEdits(true), 400);
+    }
+    if (!p) { try { p = JSON.parse(localStorage.getItem("vc2-params") || "null"); if (p) KEEP.forEach((k) => delete p[k]); } catch (e) {} }  // the last look only: nothing that belongs to another recording
     if (p) P = VC.params(p);
     hist = []; fut = []; syncUI();
     applyFixes(); renderLabel(); rebuild(); whenBuilt(renderWords);
@@ -1443,11 +1460,11 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=45"></script>
-<script src="studio-stage.js?v=45"></script>
-<script src="transcript.js?v=45"></script>
-<script src="deck.js?v=45"></script>
-<script src="timeline.js?v=45"></script>
-<script src="timing.js?v=45"></script>
+<script src="ui.js?v=46"></script>
+<script src="studio-stage.js?v=46"></script>
+<script src="transcript.js?v=46"></script>
+<script src="deck.js?v=46"></script>
+<script src="timeline.js?v=46"></script>
+<script src="timing.js?v=46"></script>
 </body>
 </html>

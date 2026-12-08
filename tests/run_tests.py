@@ -1385,6 +1385,24 @@ async def t_lines(p, base):
     kp = await pg.evaluate("[window.__studio.fixes['3'], (window.__studio.P.breaks || {})['7']]")
     C(kp == ["kept", 1] and any('"kept"' in x for x in H.SAVES), "sign-in: edits kept on the device come back and are saved", [kp, len(H.SAVES)])
     await b.close()
+    # a recording opened for the first time takes the last look, and nothing that belonged to the recording before it
+    b, pg, errs = await H.page(p, 1440, 900)
+    await pg.context.add_init_script("localStorage.setItem('vc2-params', JSON.stringify({preset: 'Typewriter', times: {'4': [5.2, 5.6]}, cuts: [[1, 2]], breaks: {'3': 1}, punctAdd: {'2': ','}, edits: {'1': 'strong'}, thEdits: {'1': 'x'}, marks: {'1': 'accent'}}))")
+    await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+    await pg.wait_for_timeout(600)
+    fl = await pg.evaluate("(() => { const P = window.__studio.P, n = (k) => Array.isArray(P[k]) ? P[k].length : Object.keys(P[k] || {}).length; return [P.preset, ['times', 'cuts', 'breaks', 'punctAdd', 'edits', 'thEdits', 'marks'].map(n)]; })()")
+    C(fl == ["Typewriter", [0] * 7], "first open: the last look carries over, another recording's edits do not", fl)
+    await b.close()
+    # edits that point past the recording's last word are another recording's: cleared on open, and saved so
+    b, pg, errs = await H.page(p, 1440, 900)
+    await pg.context.add_init_script(f"localStorage.setItem('vc2-pending:{H.AID}', JSON.stringify({{v: 1, audioId: '{H.AID}', base: 1, updatedAt: Date.now(), params: {{preset: 'Typewriter', denoise: 'off', times: {{'4': [5.2, 5.6]}}, breaks: {{'7': 1}}, punctAdd: {{'99999': '.'}}}}, fixes: {{}}}}))")
+    H.SAVES.clear(); await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+    await pg.wait_for_timeout(1500)
+    fr = await pg.evaluate("(() => { const P = window.__studio.P, n = (k) => Object.keys(P[k] || {}).length; return [P.preset, P.denoise, n('times'), n('breaks'), n('punctAdd')]; })()")
+    C(fr == ["Typewriter", "off", 0, 0, 0] and H.SAVES and '99999' not in H.SAVES[-1], "foreign edits: cleared on open, the look and sound level kept, saved", [fr, len(H.SAVES)])
+    await b.close()
     # near the end of Google's hour the studio renews the sign-in through the Library and comes back to the same recording
     b, pg, errs = await H.page(p, 1440, 900)
     ctx = pg.context
