@@ -1888,7 +1888,40 @@ async def t_full(p, base):
         await b.close()
 
 
-GROUPS = {"selstyle": t_selstyle, "full": t_full, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+async def t_audio(p, base):
+    """The sound section: the voice's presets (processed through Web Audio, mixed by "processed"), the evening's level on the Sunset
+    ground, and a YouTube player for his own listening kept on this device"""
+    for name, w, hh, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, hh, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open", timeout=30000); await pg.wait_for_timeout(400)
+        if mob: await pg.tap("#txswap"); await pg.wait_for_timeout(300); await pg.tap("#txtagsb"); await pg.wait_for_timeout(300)
+        await pg.evaluate("document.querySelectorAll('#txctl details').forEach(d => d.open = d.dataset.sec === 'sound')"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("[...document.querySelectorAll('#txctl [data-k=voiceFx]')].map(e => e.dataset.v).join()") == "clean,warm,close,radio,room,hall,field", f"audio {name}: the voice's presets")
+        C(await pg.evaluate("!window.VSND.ctx && document.querySelector('#txctl [data-k=voiceAmt]').offsetParent === null"), f"audio {name}: the voice stays as recorded, and processed is hidden, until a preset is chosen")
+        c = pg.locator("#txctl [data-k=voiceFx][data-v=hall]"); await c.scroll_into_view_if_needed(); await c.click(); await pg.wait_for_timeout(500)
+        C(await pg.evaluate("[window.__studio.P.voiceFx, !!VSND.ctx, document.querySelector('#txctl [data-k=voiceAmt]').offsetParent !== null]") == ["hall", True, True], f"audio {name}: a preset routes the voice through its processing, and processed shows")
+        await pg.evaluate("au.currentTime = 2; au.play()"); await pg.wait_for_timeout(700)
+        C(await pg.evaluate("!au.paused && VSND.ctx.state === 'running'"), f"audio {name}: the voice plays through the processing"); await pg.evaluate("au.pause()")
+        await pg.evaluate("document.getElementById('txundo').click()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("window.__studio.P.voiceFx") == "clean", f"audio {name}: one undo gives the voice back as recorded")
+        inp = pg.locator("#txctl .xmusic input"); await inp.scroll_into_view_if_needed(); await inp.fill("https://www.youtube.com/watch?v=EUer-Tto1ZA")
+        await pg.evaluate("document.querySelector('#txctl .xmusic input').dispatchEvent(new Event('change'))"); await pg.wait_for_timeout(400)
+        src = await pg.evaluate("(document.querySelector('#txctl .xmusic iframe') || {}).src || ''")
+        C("youtube-nocookie.com/embed/EUer-Tto1ZA" in src and "enablejsapi=1" in src, f"audio {name}: a YouTube link plays in its own embedded player", src[:80])
+        C(await pg.evaluate("JSON.parse(localStorage.getItem('vc-tx') || '{}').music.url") == "https://www.youtube.com/watch?v=EUer-Tto1ZA", f"audio {name}: the music is kept on this device")
+        C(await pg.evaluate("!('music' in window.__studio.P) && !JSON.stringify(recipe()).includes('EUer')"), f"audio {name}: the music never goes into the look or the recording")
+        if not mob:
+            await pg.evaluate("document.querySelector('#txctl [data-k=sun][data-v=\"1\"]').click()"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("document.querySelector('#txctl [data-k=sunAmb]').offsetParent !== null && !!document.querySelector('#txctl .xcredit a[href*=klankbeeld]')"), "audio desk: on the Sunset ground the evening's level shows, with its credit")
+            await pg.evaluate("au.currentTime = 1; au.play()"); await pg.wait_for_timeout(900)
+            bd = await pg.evaluate("VSND.beds().filter(Boolean).map(b => b.id)"); await pg.evaluate("au.pause()")
+            C(238734 in bd or 240108 in bd, "audio desk: playing at gold starts the beds of the hour", bd)
+        C(not errs, f"audio {name}: no page errors", errs[:3])
+        await b.close()
+
+
+GROUPS = {"selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

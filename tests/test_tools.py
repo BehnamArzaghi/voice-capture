@@ -337,6 +337,35 @@ except Exception as e:
     sv = "no node: " + str(e)[:80]
 C(sv == ["Doto", 2, None, True, True, "block"], "styles: styled words keep their place in the caption, in their own face and size; caption keys in a style are ignored", sv)
 
+
+# the voice's presets and the evening's beds: the studio (engine.js) and the render (vc.py) hold the same tables; the render's mix
+# keeps the video's length, processes the voice, and lays the beds under it (stand-in beds here: the real ones come from Freesound)
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); console.log(JSON.stringify([Object.fromEntries(Object.entries(VC.VOICE_FX).map(([k, f]) => [k, Object.fromEntries(Object.entries(f).filter(([x]) => x !== 'name' && x !== 'note'))])), VC.BEDS.map((b) => [b.id, b.u, b.gain]), VC.bedWeights(0.39)]))",
+                         os.path.join(HERE, "..", "engine.js")], capture_output=True, text=True, timeout=30)
+    ev = json.loads(js.stdout)
+except Exception:
+    ev = "no node"
+if ev != "no node":
+    C(ev[0] == vc.VOICE_FX and ev[1] == [list(b) for b in vc.BEDS] and [round(x, 6) for x in ev[2]] == [round(x, 6) for x in vc.bed_weights(0.39)],
+      "sound: the studio and the render hold the same voice presets and beds")
+sw = tempfile.mkdtemp(); sv0 = f"{sw}/voice.flac"
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", FX["audio"], "-ac", "1", "-ar", "48000", sv0], check=True)
+_sd = vc.SOUND_DIR; vc.SOUND_DIR = f"{sw}/beds"; os.makedirs(vc.SOUND_DIR)
+for k, (bid, _, _) in enumerate(vc.BEDS):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"anoisesrc=d=20:c=pink:a=0.1:seed={k + 1}", "-ac", "2", f"{vc.SOUND_DIR}/{bid}.mp3"], check=True)
+_d = cap["data"]["duration"]
+def _probe(f):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=channels", "-of", "csv=p=0", f], capture_output=True, text=True).stdout.split()
+    return int(r[0]), float(r[1])
+m1 = vc.sound_mix(sw, {"voiceFx": "hall"}, cap["data"], [], _d, sv0); m2 = vc.sound_mix(sw, {"sun": 1, "sunAmb": 0.5, "voiceFx": "radio"}, cap["data"], [], _d, sv0)
+m0 = vc.sound_mix(sw, {"voiceFx": "clean"}, cap["data"], [], _d, sv0)
+C(m0 == sv0 and m1 != sv0 and m2 not in (sv0, m1) and _probe(m1)[0] == 2 and abs(_probe(m2)[1] - _d) < 0.1,
+  "sound: a render keeps the voice as recorded when clean, processes it otherwise, and lays the evening under it at the video's length", [_probe(m1), _probe(m2)])
+_pts = vc.hour_points(cap["data"], {"sunKeys": [[20, 1]]})
+C(abs(vc.hour_at(_pts, 20) - 1) < 1e-9 and vc.hour_at(_pts, cap["data"]["words"][0]["s"]) == 0 and vc.hour_at(_pts, 60) == 1, "sound: the render reads the hour through the keys, as the studio does", _pts)
+vc.SOUND_DIR = _sd
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 

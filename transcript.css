@@ -891,3 +891,12 @@ html[data-idiom="game"] #txscope { border-radius: 0; }
   #tx[data-full="1"][data-view="video"] #txvid{flex:1!important}
   #tx[data-full="1"][data-view="video"] #txvbox{height:auto;flex:1}
 }
+
+/* the sound section: music for his own listening (a YouTube player), the evening's credit */
+#tx .xmusic{display:flex;flex-direction:column;gap:8px;margin:4px 0 10px}
+#tx .xmusic input{width:100%;box-sizing:border-box;padding:7px 9px;border:var(--stroke-hair) solid var(--neutral);border-radius:var(--radius);background:var(--field);color:var(--on-field);font:13px/1.2 var(--font-ui)}
+#tx .xmusic .xyt:empty{display:none}
+#tx .xmusic .xyt{position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--radius);overflow:hidden;background:#000;min-width:200px}
+#tx .xmusic iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#tx .xcredit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+[data-idiom="game"] #tx .xmusic .xyt,[data-idiom="game"] #tx .xmusic input{border-radius:0}

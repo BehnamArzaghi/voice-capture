@@ -1481,6 +1481,192 @@ def cut_audio(src, cuts, total, dest):
     return dest
 
 
+
+# ---------------------------------------------------------------- sound around the voice (the render's side of sound.js)
+# The voice's presets: the same table as engine.js VOICE_FX (tested through Node). Keys: hp, lp (Hz), low, high [Hz, dB] shelves,
+# peak [Hz, dB, octaves], drive (0..1), comp [threshold dB, ratio], rev [seconds, wet], gain (dB).
+VOICE_FX = {
+    "clean": {},
+    "warm": {"hp": 70, "low": [200, 3], "high": [6000, -2.5], "comp": [-22, 3]},
+    "close": {"hp": 80, "low": [150, 2.5], "peak": [4000, 3, 0.8], "comp": [-26, 5]},
+    "radio": {"hp": 320, "lp": 3400, "peak": [1500, 5, 1], "drive": 0.35, "comp": [-24, 4]},
+    "room": {"hp": 60, "rev": [0.7, 0.2]},
+    "hall": {"hp": 60, "rev": [2.8, 0.32]},
+    "field": {"hp": 120, "lp": 5500, "high": [4000, -4], "rev": [1.6, 0.38], "gain": -3},
+}
+# The evening's beds (engine.js BEDS): klankbeeld's field recordings on freesound.org, Attribution 4.0; files in sounds/klankbeeld/
+BEDS = [(240108, 0.0, 0.9), (238734, 0.28, 1.0), (189324, 0.5, 1.0), (639744, 0.74, 1.1), (690282, 1.0, 1.2)]
+SOUND_DIR = os.path.join(os.path.dirname(ENGINE), "sounds", "klankbeeld")
+
+
+def _mulberry(seed):
+    a = seed & 0xFFFFFFFF
+    def nxt():
+        nonlocal a
+        a = (a + 0x6D2B79F5) & 0xFFFFFFFF
+        t = a
+        t = ((t ^ (t >> 15)) * (1 | t)) & 0xFFFFFFFF
+        t = (t + (((t ^ (t >> 7)) * (61 | t)) & 0xFFFFFFFF) ^ t) & 0xFFFFFFFF
+        return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296
+    return nxt
+
+
+def reverb_ir(sec, dest, sr=48000):
+    """The reverb's impulse as sound.js makes it: seeded noise (7 left, 8 right), a one-pole smoothing that opens toward the tail,
+    falling 60 dB over its length; written as a 32-bit float WAV for ffmpeg's afir."""
+    import wave
+    n = max(1, int(round(sr * sec))); ch = []
+    for c in range(2):
+        r = _mulberry(7 + c); lp = 0.0; d = np.empty(n, np.float32)
+        x = np.array([r() * 2 - 1 for _ in range(n)], np.float64); k = np.arange(n) / n; coef = 0.9 - 0.6 * k
+        for i in range(n):
+            lp += (x[i] - lp) * coef[i]; d[i] = lp
+        ch.append(d * np.exp(-6.9 * k).astype(np.float32))
+    st = np.stack(ch, 1); st /= max(1e-9, np.sqrt((st ** 2).sum(0)).max())   # unit energy, as a normalized ConvolverNode
+    pcm = (np.clip(st, -1, 1) * 32767).astype("<i2")
+    with wave.open(dest, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr); w.writeframes(pcm.tobytes())
+    return dest
+
+
+def voice_graph(P, ir=None):
+    """An ffmpeg filter graph from [0:a] (the voice) to [vx]: the preset's processing mixed with the dry voice by voiceAmt.
+    Returns (graph, needs_ir_seconds or None); None when the voice stays as recorded."""
+    fx = (P or {}).get("voiceFx") or "clean"; F = VOICE_FX.get(fx) or {}
+    if not F:
+        return None, None
+    amt = min(1.0, max(0.0, float((P or {}).get("voiceAmt", 1) if (P or {}).get("voiceAmt") is not None else 1)))
+    f = []
+    if F.get("hp"): f.append(f"highpass=f={F['hp']}")
+    if F.get("lp"): f.append(f"lowpass=f={F['lp']}")
+    if F.get("low"): f.append(f"bass=f={F['low'][0]}:g={F['low'][1]}")
+    if F.get("high"): f.append(f"treble=f={F['high'][0]}:g={F['high'][1]}")
+    if F.get("peak"): f.append(f"equalizer=f={F['peak'][0]}:t=o:w={F['peak'][2]}:g={F['peak'][1]}")
+    if F.get("drive"):   # tanh(k x) / tanh(k), as sound.js's wave shaper
+        k = 1 + F["drive"] * 6; f.append(f"volume={k:.3f},asoftclip=type=tanh,volume={1 / math.tanh(k):.4f}")
+    if F.get("comp"): f.append(f"acompressor=threshold={F['comp'][0]}dB:ratio={F['comp'][1]}:attack=10:release=150:knee=2")
+    chain = ",".join(f) or "anull"
+    g = 10 ** ((F.get("gain") or 0) / 20) * amt
+    parts = [f"[0:a]aformat=channel_layouts=stereo,asplit=2[vd][vw]", f"[vw]{chain}[vp]"]
+    if F.get("rev"):
+        sec, wet = F["rev"]
+        parts += [f"[vp]asplit=2[vp1][vp2]", f"[vp2][2:a]afir=dry=0:wet=10:gtype=none[vr]",
+                  f"[vp1]volume={1 - wet * 0.5:.4f}[vpd]", f"[vr]volume={wet:.4f}[vrw]", "[vpd][vrw]amix=inputs=2:normalize=0[vq]"]
+        last = "vq"
+    else:
+        last = "vp"
+    parts += [f"[vd]volume={1 - amt:.4f}[vdd]", f"[{last}]volume={g:.4f}[vqq]", "[vdd][vqq]amix=inputs=2:normalize=0[vx]"]
+    return ";".join(parts), (F["rev"][0] if F.get("rev") else None)
+
+
+def hour_points(data, P):
+    """sunset.js hourPoints: gold at the first word, night at the end, through P.sunKeys."""
+    W = data.get("words") or []; a = float(W[0]["s"]) if W else 0.0; b = max(a + 1, float(data.get("duration") or (W[-1]["e"] if W else 1)))
+    K = sorted([(float(k[0]), min(1.0, max(0.0, float(k[1])))) for k in ((P or {}).get("sunKeys") or []) if isinstance(k, (list, tuple)) and len(k) >= 2])
+    pts = ([] if any(k[0] <= a + 0.5 for k in K) else [(a, 0.0)]) + K + ([] if any(k[0] >= b - 0.5 for k in K) else [(b, 1.0)])
+    return pts
+
+
+def hour_at(pts, t):
+    if t <= pts[0][0]:
+        return pts[0][1]
+    for (t0, u0), (t1, u1) in zip(pts, pts[1:]):
+        if t <= t1:
+            return u1 if t1 <= t0 else u0 + (u1 - u0) * (t - t0) / (t1 - t0)
+    return pts[-1][1]
+
+
+def bed_weights(u):
+    u = min(1.0, max(0.0, u)); out = []
+    for i, (_, bu, _) in enumerate(BEDS):
+        a = BEDS[i - 1][1] if i else -1.0; c = BEDS[i + 1][1] if i < len(BEDS) - 1 else 2.0
+        out.append(0.0 if (u <= a or u >= c) else (u - a) / (bu - a) if u <= bu else (c - u) / (c - bu))
+    return out
+
+
+def src_time(T, cuts):
+    """Video time -> recording time (engine.js srcTime)."""
+    t = T
+    for a, b in cuts:
+        if t >= a:
+            t += b - a
+        else:
+            break
+    return t
+
+
+def ambience(out, P, data, cuts, total, dest, sr=24000):
+    """The evening's sound for a render: each bed (the first 4 minutes of its file, looped with a 2 s crossfade) weighted by the
+    hour at each moment of the video and lowered a little while the voice is loud, as sound.js plays it. None when no bed file
+    is there (sounds/klankbeeld/<id>.mp3; tools/fetch_sounds.py) or the level is 0."""
+    import wave
+    lv = float((P or {}).get("sunAmb") if (P or {}).get("sunAmb") is not None else 0.45)
+    if not (P or {}).get("sun") or lv <= 0:
+        return None
+    files = [os.path.join(SOUND_DIR, f"{i}.mp3") for i, _, _ in BEDS]
+    if not any(os.path.exists(f) for f in files):
+        log("evening's sound: no bed files in sounds/klankbeeld (tools/fetch_sounds.py); the video has the voice only")
+        return None
+    beds = []
+    for (bid, _, gain), f in zip(BEDS, files):
+        if not os.path.exists(f):
+            beds.append(None); continue
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-t", "240", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True, check=True).stdout
+        x = np.frombuffer(raw, np.float32).reshape(-1, 2).copy(); xf = int(2 * sr)
+        if len(x) > 3 * xf:   # a seamless loop: the tail fades into the head
+            r = np.linspace(0, 1, xf, dtype=np.float32)[:, None]; x[:xf] = x[:xf] * r + x[-xf:] * (1 - r); x = x[:-xf]
+        off = int((bid % 97) / 97 * max(0, len(x) - 30 * sr)) if len(x) > 30 * sr else 0
+        beds.append((x, gain, off))
+    env = (data.get("env") or {}); hz = env.get("hz") or 50
+    try:
+        loud = np.frombuffer(base64.b64decode(env.get("loud") or ""), np.uint8).astype(np.float32) / 255
+    except Exception:
+        loud = np.zeros(0, np.float32)
+    pts = hour_points(data, P); n = int(total * sr); blk = sr // 20; duck = 1.0
+    with wave.open(dest, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+        g0 = None
+        for s0 in range(0, n, blk):
+            m = min(blk, n - s0); T = (s0 + m) / sr; t = src_time(T, cuts)
+            l = float(loud[min(len(loud) - 1, int(t * hz))]) if len(loud) else 0.0
+            duck += ((1 - 0.4 * min(1.0, l * 1.6)) - duck) * 0.25
+            W = bed_weights(hour_at(pts, t)); g1 = np.array([W[i] * lv * (b[1] if b else 0) * duck * 0.8 for i, b in enumerate(beds)], np.float32)
+            if g0 is None: g0 = g1
+            ramp = np.linspace(0, 1, m, endpoint=False, dtype=np.float32)[:, None]; acc = np.zeros((m, 2), np.float32)
+            for i, b in enumerate(beds):
+                if not b or (g0[i] < 1e-4 and g1[i] < 1e-4): continue
+                x, _, off = b; idx = (np.arange(s0, s0 + m) + off) % len(x)
+                acc += x[idx] * (g0[i] + (g1[i] - g0[i]) * ramp)
+            g0 = g1
+            w.writeframes((np.clip(acc, -1, 1) * 32767).astype("<i2").tobytes())
+    return dest
+
+
+def sound_mix(out, P, data, cuts, total, sound):
+    """The video's sound: the voice (already without its cuts) through its preset, with the evening's sound under it."""
+    graph, irs = voice_graph(P); amb_key = (P or {}).get("sun") and float((P or {}).get("sunAmb") if (P or {}).get("sunAmb") is not None else 0.45) > 0
+    if not graph and not amb_key:
+        return sound
+    key = hashlib.md5((json.dumps({k: (P or {}).get(k) for k in ("voiceFx", "voiceAmt", "sun", "sunAmb", "sunKeys")}, sort_keys=True) + json.dumps(cuts)
+                       + sound + str(os.path.getmtime(sound)) + "".join(str(os.path.getmtime(os.path.join(SOUND_DIR, f"{b[0]}.mp3"))) for b in BEDS if os.path.exists(os.path.join(SOUND_DIR, f"{b[0]}.mp3")))).encode()).hexdigest()[:8]
+    dest = f"{out}/sound_mix_{key}.flac"
+    if os.path.exists(dest):
+        return dest
+    amb = ambience(out, P, data, cuts, total, f"{out}/ambience_{key}.wav") if amb_key else None
+    if not graph and not amb:
+        return sound
+    ins = ["-i", sound]; ir = None
+    if graph and irs:
+        ir = reverb_ir(irs, f"{out}/ir_{irs:.2f}.wav")
+    if not graph:
+        graph = "[0:a]aformat=channel_layouts=stereo[vx]"
+    ins += ["-i", amb if amb else sound]
+    if ir:
+        ins += ["-i", ir]
+    fc = graph + (";[1:a]aresample=48000,aformat=channel_layouts=stereo[am];[vx][am]amix=inputs=2:normalize=0,alimiter=limit=0.97[o]" if amb else ";[vx]alimiter=limit=0.97[o]")
+    sh(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", fc, "-map", "[o]", "-ar", "48000", "-c:a", "flac", dest])
+    return dest
+
 def _add_keys(adds):
     out = []
     for k in (adds or {}):
@@ -1898,6 +2084,7 @@ def render(out, params=None, start=0.0, dur=None, dest=None, fps=30, abr="128k",
         ck = hashlib.md5((json.dumps(cuts) + sound + str(os.path.getmtime(sound))).encode()).hexdigest()[:8]
         dest_a = f"{out}/sound_cut_{ck}.flac"
         sound = dest_a if os.path.exists(dest_a) else cut_audio(sound, cuts, data["duration"], dest_a)
+    sound = sound_mix(out, P, data, cuts, total, sound)   # the voice's preset and the evening's sound, when the look has them
     sh(["ffmpeg", "-v", "error", "-y", "-r", str(fps), "-f", "h264", "-i", allp, "-ss", str(start), "-t", str(dur),
         "-i", sound, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-bsf:v", f"h264_metadata=tick_rate={2 * fps}",
         "-c:a", "aac", "-b:a", abr, "-ar", "48000",

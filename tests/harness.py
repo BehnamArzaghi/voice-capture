@@ -148,6 +148,9 @@ async def page(p, w, h, mobile=False):
     for pat in ("https://www.googleapis.com/**", "https://fonts.googleapis.com/**", "https://fonts.gstatic.com/**"):
         await ctx.route(pat, drive)
     await ctx.route("https://raw.githubusercontent.com/google/fonts/**", font_file)
+    # outside services the studio reaches for (Freesound's previews, YouTube's player): empty answers, so nothing waits on the network
+    for pat in ("https://cdn.freesound.org/**", "https://www.youtube-nocookie.com/**"):
+        await ctx.route(pat, lambda route: route.fulfill(status=404, body="", headers={"Access-Control-Allow-Origin": "*"}) if "freesound" in route.request.url else route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>player</title>"))
     pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("console", lambda m: errs.append("console: " + m.text) if m.type == "error" and "ERR_FAILED" not in m.text and "404" not in m.text else None)

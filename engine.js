@@ -56,6 +56,9 @@
     // nearest seed heads cross in front of the words, "front" = nothing does
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunWordTex: 0,  // how far the scene's grain, flow, boil and colour steps act on the captions (0 = crisp words)
+    sunAmb: 0.45,  // the evening's sound (klankbeeld's field recordings, one bed per phase, following the hour): its level, 0 = none
+    voiceFx: "clean",  // the voice's processing: a key of VOICE_FX
+    voiceAmt: 1,  // how much of the processed voice against the voice as recorded (0..1)
     sunLetters: "drawn",  // how the letters are made in the field: drawn (the browser's text), stamped, sown, cel, ember
     sunCouple: 0,  // the words in the field: they stir the grass and mist as the cursor does, and the gusts and the cursor move them (0 = apart)
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
@@ -374,11 +377,36 @@
       .forEach((x) => { if (x.a > end) { out.push(x); end = x.b; } });
     return out;
   }
+  /* the voice's processing, shared by the studio (sound.js, Web Audio) and the render (vc.py voice_chain, ffmpeg): high and low
+     pass (Hz), low and high shelves [Hz, dB], a peak [Hz, dB, octaves], soft drive (0..1), compression [threshold dB, ratio],
+     a reverb [seconds, wet 0..1] from a seeded impulse (the same noise in both), and a gain in dB */
+  const VOICE_FX = {
+    clean: { name: "clean", note: "The voice as recorded." },
+    warm: { name: "warm", note: "Fuller low end, softer top, gently levelled.", hp: 70, low: [200, 3], high: [6000, -2.5], comp: [-22, 3] },
+    close: { name: "close", note: "Near the ear: presence, body and firm levelling.", hp: 80, low: [150, 2.5], peak: [4000, 3, 0.8], comp: [-26, 5] },
+    radio: { name: "radio", note: "A narrow band with a little grit, like a small speaker.", hp: 320, lp: 3400, peak: [1500, 5, 1], drive: 0.35, comp: [-24, 4] },
+    room: { name: "room", note: "A small room around the voice.", hp: 60, rev: [0.7, 0.2] },
+    hall: { name: "hall", note: "A long, high space.", hp: 60, rev: [2.8, 0.32] },
+    field: { name: "field", note: "Across the meadow: duller, further, with the evening's air around it.", hp: 120, lp: 5500, high: [4000, -4], rev: [1.6, 0.38], gain: -3 },
+  };
+  /* the evening's sound: field recordings by klankbeeld (freesound.org/people/klankbeeld, Attribution 4.0), one bed per phase of the
+     sunset (u: the hour it belongs to), crossfaded as the hour moves; files in sounds/klankbeeld/<id>.mp3, or the Freesound preview */
+  const BEDS = [
+    { id: 240108, u: 0, gain: 0.9, title: "meadow-land summer ambience NL 140603_0262", note: "afternoon meadow, birds in the trees, buzzing insects" },
+    { id: 238734, u: 0.28, gain: 1, title: "meadow near city NL Moerputten 140525_0254", note: "a reserve just before sunset, birdsong everywhere" },
+    { id: 189324, u: 0.5, gain: 1, title: null, note: "evening songs at a field's edge, Cromvoirt" },
+    { id: 639744, u: 0.74, gain: 1.1, title: null, note: "a quiet polder on a summer evening, insects and crickets, Hedikhuizen" },
+    { id: 690282, u: 1, gain: 1.2, title: "village field night 1051PM 220811_0495", note: "far crickets, light wind in the corn" },
+  ];
+  const bedUrl = (b, q = "hq") => `https://cdn.freesound.org/previews/${Math.floor(b.id / 1000)}/${b.id}_1648170-${q}.mp3`;
+  /* each bed's weight at hour u: a tent between its neighbours' hours (the weights sum to 1) */
+  function bedWeights(u) { u = clamp(u, 0, 1); return BEDS.map((b, i) => { const a = i ? BEDS[i - 1].u : -1, c = i < BEDS.length - 1 ? BEDS[i + 1].u : 2;
+    return u <= b.u ? (u <= a ? 0 : (u - a) / (b.u - a)) : u >= c ? 0 : (c - u) / (c - b.u); }); }
   /* styled words (P.styles: [{id, a, b, set}]): words a..b keep their place in the captions but are drawn with the keys in set
      (type, colour, size, voice, motion); the caption's own keys (where it sits, how much shows, the ground) stay the look's.
      Ranges never overlap; the first one wins. */
   const CAPTION_KEYS = ["placement", "align", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
-  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
+  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
   const wordKey = (k) => !CAPTION_KEYS.includes(k) && !WHOLE_KEYS.includes(k) && !k.startsWith("sun") && !PER_RECORDING.includes(k) && k[0] !== "_";
   function normStyles(list, n) {
     const out = []; let end = -1;
@@ -1199,7 +1227,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { VOICE_FX, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

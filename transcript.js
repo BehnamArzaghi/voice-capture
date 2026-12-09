@@ -2283,8 +2283,18 @@
       energyBlock(),
       ctlOpts("phrases", "phrasing", [["pause", "pauses", "A new phrase at each pause."], ["syntax", "syntax", "A new phrase at each sentence."]]),
       fxGrid(ms("pauseBreak"), ms("hold"))));
-    host.append(sec("sound", "sound", "Noise reduction for the video; the studio plays the matching copy.",
-      ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."]])));
+    { const sc = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
+        set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
+      const fxs = Object.entries(VC.VOICE_FX).map(([k, f]) => [k, f.name, f.note]), sunOn = () => +P.sun === 1;
+      const credit = h("p", { class: "xhint xcredit" }, "The evening's sound: field recordings by ", h("a", { href: "https://freesound.org/people/klankbeeld/", target: "_blank", rel: "noopener" }, "klankbeeld"),
+        " on freesound.org (Attribution 4.0), one for each phase of the sunset.");
+      host.append(sec("sound", "sound", "Noise reduction for the video (the studio plays the matching copy), the voice's processing, the evening's sound on the Sunset ground, and music for your own listening.",
+        ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."]]),
+        ctlOpts("voice", "voiceFx", fxs),
+        onlyIf(fxGrid(sc("voiceAmt", "processed", "How much of the processed voice against the voice as recorded.", 0, 1, 0.05)), () => (P.voiceFx || "clean") !== "clean"),
+        onlyIf(fxGrid(sc("sunAmb", "evening", "The level of the evening's sound: a meadow in the afternoon, birdsong before sunset, crickets at dusk, the field at night, following the hour. A little lower while the voice speaks.", 0, 1, 0.05)), sunOn),
+        onlyIf(credit, sunOn),
+        h("div", { class: "xrow" }, h("span", { class: "k" }, "music")), window.VSND ? VSND.musicPanel() : null)); }
     const VT = window.VVTokens;
     if (VT) { const on = () => +P.stage === 1;
       host.append(sec("stage", "stage", "Via Voce's stage around the captions: slides, ground, idiom and grain.",
@@ -2637,7 +2647,7 @@
     }; wait(); }
   window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
     topWord, scrollToWord, wordCaret, selectWord, selModel, setSel, applyAll, editOpen, openHist, histOf, suggest: () => suggest(), phraseStarts, glued, jState };
-  Object.assign(TXI, { h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
+  Object.assign(TXI, { fxCard, h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
     renderAll, loudness, closeSel, openInsp, toView, wordCaret, cutsSet, cutAdd, cutDrop, cutWords, timeSet, changed, get INK() { return INK; },
     hover, jumpTo, wdStart, wdApply, wdLabel, snapWord, snapRow, voiced, soundOf, nbw, CUTS, squeezeSet, addAt, isAdd });
