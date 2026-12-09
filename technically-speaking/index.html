@@ -2403,6 +2403,7 @@ function celItems(c, o) {
   const k = o.k || 1, shift = c.w * .26 * (o.dir === undefined ? -1 : o.dir), j = BOIL && !o.room ? BOIL / (SCL * k) * .7 : 0;
   const ch = { r: 'rgba(255,0,0,', g: 'rgba(0,255,0,', b: 'rgba(0,0,255,' };
   c.items.forEach((it, i) => {
+    if (o.only && !o.only(it)) return;
     const pth = WARP && it.d ? warpPath(it) : it.path;
     gA.save(); gD.save();
     if (j) { const dx = hash(i * 7 + 1, bseed) * j, dy = hash(i * 7 + 2, bseed) * j; gA.translate(dx, dy); gD.translate(dx, dy); }
@@ -2459,18 +2460,39 @@ function celArm(name, x1, y1, x2, y2, w1, w2, ch, off) {
   gA.restore(); gD.restore(); return true;
 }
 // A whole room, drawn across the frame in place of the procedural one.
-function roomCel(n) {
+// only: draw just the shapes it accepts, over what is there (used to put a window's bars back in front of something behind the glass)
+function roomCel(n, only) {
   const key = Object.keys(CELS).find(k => new RegExp('^scene' + n + '[a-c]?_.*room$').test(k)); if (!key) return false;
   const c = CELS[key], b = BOIL; BOIL = 0;
   for (const g of [gA, gD]) { g.save(); g.scale(W / c.w, H / c.h); }
-  gA.fillStyle = '#000'; gA.fillRect(0, 0, c.w, c.h); gD.globalCompositeOperation = 'source-over'; gD.fillStyle = '#000'; gD.fillRect(0, 0, c.w, c.h);
-  celItems(c, { room: 1, k: W / c.w });
+  if (!only) { gA.fillStyle = '#000'; gA.fillRect(0, 0, c.w, c.h); gD.globalCompositeOperation = 'source-over'; gD.fillStyle = '#000'; gD.fillRect(0, 0, c.w, c.h); }
+  celItems(c, { room: 1, k: W / c.w, only });
   gA.restore(); gD.restore(); BOIL = b; return true;
 }
 function bootCels() {
   for (const [f, t] of Object.entries(window.BAKED_CELS || {})) addCel(f, t, false);
   try { for (const [f, t] of Object.entries(JSON.parse(localStorage.getItem('uts.cels') || '{}'))) addCel(f, t); } catch (e) {}
   SKIN = matCol('skin', SKIN);                                         // leftover drawn shapes take the traced skin tone
+}
+
+// Lift out of a room drawing every closed shape lying wholly inside a box (the drawing's own units), once: the painted moon,
+// its shade and the hole it left in the sky, so the moon can be drawn live in its place.
+function roomStrip(n, box) {
+  const key = Object.keys(CELS).find(k => new RegExp('^scene' + n + '[a-c]?_.*room$').test(k)), c = key && CELS[key]; if (!c || c._strip) return; c._strip = 1;
+  for (const it of c.items) { if (!it.d) continue;
+    const subs = it.d.match(/M[^M]*/g) || [], keep = subs.filter(sp => { const v = (sp.match(/-?[\d.]+/g) || []).map(Number); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (let i = 0; i + 1 < v.length; i += 2) { x0 = Math.min(x0, v[i]); x1 = Math.max(x1, v[i]); y0 = Math.min(y0, v[i + 1]); y1 = Math.max(y1, v[i + 1]); }
+      return !(x0 >= box[0] && y0 >= box[1] && x1 <= box[2] && y1 <= box[3]); });
+    if (keep.length !== subs.length) { it.d = keep.join(''); it.cmd = null; const p = new Path2D(); p.addPath(new Path2D(it.d), new DOMMatrix([it.m.a, it.m.b, it.m.c, it.m.d, it.m.e, it.m.f])); it.path = p; } }
+}
+// Where the moon is in its cycle, from the date: 0 new, .25 first quarter, .5 full, .75 last quarter. The mean cycle (29.530588853 days)
+// counted from the new moon of 6 January 2000, 18:14 UTC; real new moons fall within about half a day of it. ?moon=0.3 in the address sets it by hand.
+const MOON = { ph: 0, at: -1e9 };
+function moonPhase() {
+  const now = Date.now(); if (now - MOON.at < 60000) return MOON.ph; MOON.at = now;
+  let q = null; try { q = new URLSearchParams(location.search).get('moon'); } catch (e) {}
+  const f = q !== null && q !== '' && !isNaN(+q) ? +q : (now / 86400000 - 10962.7597) / 29.530588853;
+  return MOON.ph = ((f % 1) + 1) % 1;
 }
 
 /* ============================================================
@@ -2481,7 +2503,7 @@ function bootCels() {
    halves (fit the rotations; solve the positions), a few rounds a frame, starting from the frame before.
    Every point of every path then rides inside its grid square.
    ============================================================ */
-const ARAP = {};
+const ARAP = {}; let ARAPF = 0;                                       // drawn frames, so a solve knows whether the last one is fresh enough to start from
 let WARP = null;                                                       // set while a deformed cel is being drawn
 // A path's commands, in the cel's own coordinates (the tracer writes only M, L, C, Z)
 function pathCmds(d, m) {
@@ -2524,7 +2546,7 @@ function arapMesh(name) {
 // Move the handles (targets in the cel's own coordinates) and settle the grid. Returns the corners' new positions.
 function arapSolve(M, T) {
   const { rest, n, nb, free, fi, m, L, EPS } = M, keys = Object.keys(M.H).filter(k => T[k]);
-  const cold = !M.v || M.at < FR - 2, v = cold ? Float64Array.from(rest) : M.v, ang = new Float64Array(n), bx = new Float64Array(m), by = new Float64Array(m);
+  const cold = !M.v || M.at < ARAPF - 2, v = cold ? Float64Array.from(rest) : M.v, ang = new Float64Array(n), bx = new Float64Array(m), by = new Float64Array(m);
   const round = f => {
     for (const k of keys) { const h = M.H[k]; v[2 * h.v] = lerp(h.q[0], T[k][0], f) + h.off[0]; v[2 * h.v + 1] = lerp(h.q[1], T[k][1], f) + h.off[1]; }
     for (let i = 0; i < n; i++) { let sn = 0, cs = 0; for (const [j, w] of nb[i]) { const rx = rest[2 * i] - rest[2 * j], ry = rest[2 * i + 1] - rest[2 * j + 1], dx = v[2 * i] - v[2 * j], dy = v[2 * i + 1] - v[2 * j + 1]; sn += w * (rx * dy - ry * dx); cs += w * (rx * dx + ry * dy); } ang[i] = Math.atan2(sn, cs); }
@@ -2539,7 +2561,7 @@ function arapSolve(M, T) {
   };
   if (cold) for (let s = 1; s <= 6; s++) for (let k = 0; k < 3; k++) round(s / 6);      // from the drawn shape, in stages
   for (let k = 0; k < 4; k++) round(1);
-  M.v = v; M.at = FR; return v;
+  M.v = v; M.at = ARAPF; return v;
 }
 // Where a point of the drawing goes: it keeps its place inside its grid square (the nearest square in use, if its own is not).
 function arapPoint(M, v, x, y, out, o) {
@@ -3031,7 +3053,8 @@ const SCENES = {
       M.sat = (M.sat || 1) * (1 + .45 * hold + .5 * Math.min(1.4, money)); M.clar = 1; M.liquid = mv('liquid') + 1.5 * hit; M.warmth = mv('warmth') * (1 + .3 * hold);
     }
     const b0 = BOIL;
-    if (!roomCel(4)) {
+    roomStrip(4, [123, 11, 147, 34]); const rc4 = roomCel(4);
+    if (!rc4) {
       backdrop('#3a3644', .7, ['#4a4458', '#2a2632', '#403a4c'], 41);
       BOIL = 0;
       emis(rect(860, 70, 540, 580), '#2b3f6c', .3); emis(ell(1262, 188, 46, 46, 12), '#e3ebff', .6);
@@ -3039,20 +3062,34 @@ const SCENES = {
     }
     BOIL = b0;
     // the moon: cloud crosses it and the room dims; its light drifts, and the panes lie on the floor and slide with it
-    const MX = 1080, MY = 188, c1x = lerp(1620, 820, (st.c / 15) % 1), c2x = lerp(1620, 820, ((st.c + 6.5) / 24) % 1);
-    const cover = Math.min(1, Math.exp(-Math.pow((c1x - MX) / 130, 2)) + .6 * Math.exp(-Math.pow((c2x - MX) / 90, 2))), clear = 1 - .6 * cover;
+    // It is drawn live: its shape is tonight's (from the date), and it sinks through the window over about two minutes, behind the bars.
+    const ph = moonPhase(), mlit = (1 - Math.cos(TAU * ph)) / 2, mk_ = lerp(.45, 1, mlit), drop = 236 * (1 - Math.pow(1 - clamp(st.t / 110), 2));
+    const MX = 1085 + drop * .1, MY = 186 + drop, MR = 44, c1x = lerp(1620, 820, (st.c / 15) % 1), c2x = lerp(1620, 820, ((st.c + 6.5) / 24) % 1), CY = 188;
+    const cover = Math.min(1, Math.exp(-Math.pow((c1x - MX) / 130, 2)) + .6 * Math.exp(-Math.pow((c2x - MX) / 90, 2))) * (1 - ss(40, 120, drop)), clear = 1 - .6 * cover;
+    if (rc4) { const bb = BOIL; BOIL = 0;
+      fill(ell(MX, MY, MR, MR, 18), '#3a3c52', .62, .5);                                              // the dark of the moon, a little lighter than the sky
+      if (mlit > .012) { const wax = ph < .5, c = Math.cos(TAU * (wax ? ph : 1 - ph)), sx = wax ? 1 : -1, tl = -.4, ct = Math.cos(tl), sn = Math.sin(tl), q = [];
+        const put = (x, y, twice) => { const X_ = MX + (x * ct - y * sn), Y_ = MY + (x * sn + y * ct); q.push(X_, Y_); if (twice) q.push(X_, Y_); };
+        for (let k = 0; k <= 10; k++) { const a = -Math.PI / 2 + Math.PI * k / 10; put(sx * MR * Math.cos(a), MR * Math.sin(a), k === 0 || k === 10); }          // the lit limb
+        for (let k = 1; k < 10; k++) { const a = Math.PI / 2 - Math.PI * k / 10; put(sx * MR * c * Math.cos(a), MR * Math.sin(a)); }                              // the terminator
+        emis(q, '#f1e9c5', .8); }
+      BOIL = bb;
+      for (const g of [gA, gD]) { g.save(); g.beginPath(); g.rect(MX - MR - 8, MY - MR - 8, 2 * MR + 16, 2 * MR + 16); g.clip(); }
+      roomCel(4, it => !/^room4-[bdk]$/.test(it.mat || ''));                                        // the bars, the wall and the far hills go back in front of it
+      for (const g of [gA, gD]) g.restore();
+    }
     const drift = Math.sin(st.c * .19) * .7 + Math.sin(st.c * .43 + 1.2) * .3;
     for (const g of [gA, gD]) { g.save(); g.beginPath(); g.rect(940, 66, 548, 578); g.clip(); }
     gD.globalCompositeOperation = 'source-over';
-    for (const [cx, cy, k] of [[c1x, MY + 6, 1], [c2x, MY - 34, .62]]) for (let i = 0; i < 5; i++) {
+    for (const [cx, cy, k] of [[c1x, CY + 6, 1], [c2x, CY - 34, .62]]) for (let i = 0; i < 5; i++) {
       const q = mk(ell(cx + (i - 2) * 62 * k, cy + Math.sin(i * 2.4 + st.c * .3) * 16 * k, (88 - Math.abs(i - 2) * 14) * k, (38 - Math.abs(i - 2) * 5) * k, 12), 1);
       gA.globalAlpha = .5; gA.fillStyle = '#1d2436'; gA.fill(q); gD.globalAlpha = .6; gD.fillStyle = dcol(.08, .3, 0); gD.fill(q);
     }
     for (const g of [gA, gD]) { g.globalAlpha = 1; g.restore(); }
-    const fx0 = 650 + drift * 80, FP = (u, v) => [fx0 + u * 400 - v * (250 + drift * 60), 742 + v * 150];
+    const fx0 = 650 + drift * 80 - drop * .3, FP = (u, v) => [fx0 + u * 400 - v * (250 + drift * 60 + drop * .5), 742 + v * 150];    // a lower moon throws the panes farther in
     for (const [u0, u1] of [[0, .46], [.54, 1]]) for (const [v0, v1] of [[0, .44], [.56, 1]]) {
       const q = [].concat(FP(u0, v0), FP(u0, v0), FP(u1, v0), FP(u1, v0), FP(u1, v1), FP(u1, v1), FP(u0, v1), FP(u0, v1));   // corners doubled: straight edges
-      lit(q, 'g', .55 * clear); lit(q, 'b', .07 * clear);
+      lit(q, 'g', .55 * clear * mk_); lit(q, 'b', .07 * clear * mk_);
     }
     gD.globalCompositeOperation = 'source-over';
     const SC = .47 * (1 + .04 * hit), NX = 470, NY = 330 + br - 6 * hit;
@@ -3079,8 +3116,8 @@ const SCENES = {
     }
     const zs = Math.min(1.2, ([0, .1, .15, .2, .52][nz_] * (nz_ < 4 ? 1 : 1 - ss(80.95, 82.1, au))) * MK + .05 * hit);
     return { ember: EW, L1: [-140, 470, 640, 1, .66, .36, 1.05 * (1 + .3 * hit)],
-      L2: [lerp(MX + drift * 70, HW[0] + 40, hold), lerp(MY + 60 + drift * 24, HW[1] - 30, hold), lerp(700 * (.86 + .14 * clear), 430, hold), lerp(.5, 1, hold), lerp(.66, .74, hold), lerp(1, .22, hold), lerp(2.3 * clear * (1 + .05 * Math.sin(st.c * 1.7)), 1.9, hold) * (1 + .1 * hold + .75 * hit)],
-      halo2: lerp(.55 * clear, .35, hold),
+      L2: [lerp(MX + drift * 70, HW[0] + 40, hold), lerp(MY + 60 + drift * 24, HW[1] - 30, hold), lerp(700 * (.86 + .14 * clear), 430, hold), lerp(.5, 1, hold), lerp(.66, .74, hold), lerp(1, .22, hold), lerp(2.3 * clear * mk_ * (1 + .05 * Math.sin(st.c * 1.7)), 1.9, hold) * (1 + .1 * hold + .75 * hit)],
+      halo2: lerp(.55 * clear * lerp(.15, 1, mlit), .35, hold),
       halo: 0, smoke: .9 + .5 * hit, plume: [.3, -.95], box: [1130, 372, .86 * (1 + .14 * hold + .2 * money)], swc: [1130, 360],
       cam: { c: [lerp(HW[0], 800, .25), lerp(HW[1], 450, .2)], z: 1 + zs }, shake: [(hr(Math.floor(st.c * 24), 7) - .5) * 26 * money, (hr(Math.floor(st.c * 24), 8) - .5) * 18 * money],
       veil: hold > 0 ? .3 * hold + .6 * Math.min(1, hit) : 0, hue: hold > 0 ? [[.3, .15, .02], [1, .7, .14], [1, .96, .62]] : null, kind: hold > 0 ? 4 : undefined };
@@ -3105,9 +3142,13 @@ const SCENES = {
     X(BX, BY, 0, SC, SC, () => {
       const [L, Rr] = shPts('torso_back', [[-236, 194], [236, 194]]);
       pose('arm_hang', L[0], L[1], { flip: true, rot: .05, ch: 'g', dir: 1 });                     // the other arm hangs
-      // the raised arm is farther from the lens than his back: its tip rides the circle and its shoulder end slides under the coat
+      // the raised arm is farther from the lens than his back: its tip rides the circle
       const e = loc(ex, ey), tv = celU('arm_back_raised', 'tip') || [472, -113];
-      pose('arm_back_raised', e[0], e[1], { at: 'tip', rot: Math.atan2(e[1] - Rr[1], e[0] - Rr[0]) - Math.atan2(tv[1], tv[0]), ch: 'r', dir: 1, note: 'behind the body' });
+      const AO = { rot: Math.atan2(e[1] - Rr[1], e[0] - Rr[0]) - Math.atan2(tv[1], tv[0]), ch: 'r', dir: 1, note: 'behind the body' };
+      // its shoulder stays where the coat's shoulder is; the drawing bends at the elbow to carry the hand, which keeps its own shape
+      const P0 = pose('arm_back_raised', Rr[0], Rr[1], Object.assign({ dry: 1 }, AO));
+      if (P0.none || !P0.tip || !P0.hand || !arapMesh('arm_back_raised')) pose('arm_back_raised', e[0], e[1], Object.assign({ at: 'tip' }, AO));
+      else pose('arm_back_raised', Rr[0], Rr[1], Object.assign({ warp: { sh: [Rr[0], Rr[1]], tip: e, hand: [e[0] + P0.hand[0] - P0.tip[0], e[1] + P0.hand[1] - P0.tip[1]] } }, AO));
       rigHeadBack(0, 52);                                                                          // the collar covers the neck
       rigTorso('back', { drop: 52 });
     });
@@ -3780,6 +3821,7 @@ function paint(R, o) {
 /* ---------- one held frame ---------- */
 let lastR = null;
 function drawFrame() {
+  ARAPF++;
   glideTick();
   FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
   for (const g of [gA, gD]) g.setTransform(RW / W, 0, 0, RH / H, 0, 0);
