@@ -1806,7 +1806,52 @@ async def t_sunset(p, base):
         H.CAPS = old
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+async def t_selstyle(p, base):
+    """Words held in the transcript: the left panel changes only them. Type, colour and size style them in their place in the
+    caption (P.styles); layout makes them a caption of their own (a stretch); "as the rest" and undo take it back"""
+    for name, w, hh, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, hh, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(400)
+        if mob: await pg.tap("#txswap")
+        else: await pg.keyboard.press("2")
+        await pg.wait_for_timeout(500)
+        await pg.evaluate("document.querySelectorAll('#txctl details').forEach(d => d.open = ['type','format','colour'].includes(d.dataset.sec))")
+        C(await pg.evaluate("document.getElementById('txscope').hidden"), f"selstyle {name}: with nothing held the panel is the whole video's")
+        await pg.evaluate("(() => { au.currentTime = data.words[12].s + .2; __tx.openSel([12, 13], document.querySelector('#txc [data-i=\"12\"]').getBoundingClientRect()); })()")
+        await pg.wait_for_timeout(500)
+        C(not await pg.evaluate("document.getElementById('txscope').hidden"), f"selstyle {name}: held words put a banner over the panel")
+        if mob: await pg.tap("#txtagsb"); await pg.wait_for_timeout(500)
+        font0 = await pg.evaluate("window.__studio.P.font")
+        fo = pg.locator("#txctl .fo[data-v='Grenze Gotisch']"); await fo.scroll_into_view_if_needed(); await fo.click(); await pg.wait_for_timeout(500)
+        st = await pg.evaluate("[window.__studio.P.font, window.__studio.P.styles.map(x => [x.a, x.b, x.set.font]), !document.getElementById('txsel').hidden]")
+        C(st == [font0, [[12, 13, "Grenze Gotisch"]], True], f"selstyle {name}: a face picked while words are held styles only them, and they stay held", st)
+        ph = await pg.evaluate("(() => { const ph = scene.phrases.find(p => p.words.some(w => w.i === 12)); const f = (i) => (ph.words.find(w => w.i === i) || {}).fam || null; return [f(11), f(12), f(13), ph.words.some(w => w.i === 14)]; })()")
+        C(ph == [None, "Grenze Gotisch", "Grenze Gotisch", True], f"selstyle {name}: the styled words keep their place in the caption, in their own face", ph)
+        C(await pg.evaluate("[document.querySelector('#txctl .fo[aria-pressed=true]').dataset.v, document.querySelector('#txctl .fnm').textContent.split(' ·')[0]]") == ["Grenze Gotisch", "Grenze Gotisch"],
+          f"selstyle {name}: the panel shows the held words' look")
+        pal = pg.locator("#txctl .pal[data-v='Cobalt']"); await pal.scroll_into_view_if_needed(); await pal.click(); await pg.wait_for_timeout(400)
+        cl = await pg.evaluate("(() => { const ws = scene.words; const c = (i) => ws.find(w => w.i === i).color; return [c(12) === c(11), window.__studio.P.palette, window.__studio.P.styles[0].set.palette]; })()")
+        C(cl[0] is False and cl[2] == "Cobalt" and cl[1] != "Cobalt", f"selstyle {name}: a colour for the held words changes their ink only", cl)
+        await pg.evaluate("document.getElementById('txundo').click()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("JSON.stringify(window.__studio.P.styles.map(x => x.set))") == '[{"font":"Grenze Gotisch"}]', f"selstyle {name}: one undo takes back one change")
+        if not mob:
+            lay = pg.locator("#txctl [data-k=placement][data-v=editorial]"); await lay.scroll_into_view_if_needed(); await lay.click(); await pg.wait_for_timeout(500)
+            sp = await pg.evaluate("[window.__studio.P.placement, (window.__studio.P.spans || []).map(x => [x.a, x.b, VC.params(x.look).placement, VC.params(x.look).font]), window.__studio.P.styles.length]")
+            C(sp[0] != "editorial" and sp[1] == [[12, 13, "editorial", "Grenze Gotisch"]] and sp[2] == 0, f"selstyle desk: a layout for the held words makes them a caption of their own, in their style", sp)
+            await pg.evaluate("document.getElementById('txundo').click()"); await pg.wait_for_timeout(300)
+            await pg.click("#txscope [data-a=plain]"); await pg.wait_for_timeout(300)
+            C(await pg.evaluate("window.__studio.P.styles.length") == 0, "selstyle desk: as the rest takes the held words' style away")
+            await pg.click("#txscope [data-a=whole]"); await pg.wait_for_timeout(400)
+            C(await pg.evaluate("document.getElementById('txscope').hidden"), "selstyle desk: whole video lets the words go and gives the panel back")
+            fo = pg.locator("#txctl .fo[data-v='Doto']"); await fo.click(); await pg.wait_for_timeout(300)
+            C(await pg.evaluate("window.__studio.P.font") == "Doto", "selstyle desk: with nothing held a face is the whole video's again")
+        await pg.screenshot(path=f"{H.OUT}/selstyle_{name}.png")
+        C(not errs, f"selstyle {name}: no page errors", errs[:3])
+        await b.close()
+
+
+GROUPS = {"selstyle": t_selstyle, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

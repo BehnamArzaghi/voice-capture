@@ -324,6 +324,19 @@ if gh != "no node":
     want = {k: (v if isinstance(v, str) else [list(x) for x in v]) for k, v in vc.FONT_FILES.items()}
     C(gh == want, "fonts: the engine and the renderer name the same font files", sorted(set(gh) ^ set(want)))
 
+
+# styled words (P.styles): drawn in their place in the caption with their own face and size; the render reads the same key
+try:
+    js = subprocess.run(["node", "-e", """const VC = require(process.argv[1]); const D = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8')).data;
+      const m = (t, f, w, em) => t.length * em * 0.5; const P = { preset: 'Typewriter', styles: [{ id: 'x', a: 3, b: 4, set: { font: 'Doto', size: 2 * VC.params({ preset: 'Typewriter' }).size, placement: 'page' } }] };
+      const sc = VC.buildScene(D, P, m), w = (i) => sc.words.find((x) => x.i === i), ph = sc.phrases.find((x) => x.words.some((y) => y.i === 3));
+      console.log(JSON.stringify([w(3).fam, w(3).k, w(2).fam || null, w(3).chars[0].size / w(2).chars[0].size > 1.6, ph.words.some((y) => y.i === 2) || ph.words.some((y) => y.i === 5), sc.P.placement]));""",
+                         os.path.join(HERE, "..", "engine.js"), FX["captions"]], capture_output=True, text=True, timeout=30)
+    sv = json.loads(js.stdout)
+except Exception as e:
+    sv = "no node: " + str(e)[:80]
+C(sv == ["Doto", 2, None, True, True, "block"], "styles: styled words keep their place in the caption, in their own face and size; caption keys in a style are ignored", sv)
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 

@@ -62,6 +62,7 @@
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
     spans: [],
+    styles: [],  // styled words: [{id, a, b, set}], words a..b drawn in line with the look keys in set (per recording)
     // word timing moved in the studio: {word index: [start, end]} in seconds. Per recording.
     times: {},
     // cuts: stretches of the recording left out of the video, [[from, to], ...] in seconds of the recording. Per recording.
@@ -371,8 +372,21 @@
       .forEach((x) => { if (x.a > end) { out.push(x); end = x.b; } });
     return out;
   }
+  /* styled words (P.styles: [{id, a, b, set}]): words a..b keep their place in the captions but are drawn with the keys in set
+     (type, colour, size, voice, motion); the caption's own keys (where it sits, how much shows, the ground) stay the look's.
+     Ranges never overlap; the first one wins. */
+  const CAPTION_KEYS = ["placement", "align", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
+  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
+  const wordKey = (k) => !CAPTION_KEYS.includes(k) && !WHOLE_KEYS.includes(k) && !k.startsWith("sun") && !PER_RECORDING.includes(k) && k[0] !== "_";
+  function normStyles(list, n) {
+    const out = []; let end = -1;
+    (Array.isArray(list) ? list : []).map((x) => Object.assign({}, x, { a: Math.max(0, Math.floor(+x.a)), b: Math.min(n - 1, Math.floor(+x.b)) }))
+      .filter((x) => x.a <= x.b && x.set && typeof x.set === "object").sort((x, y) => x.a - y.a)
+      .forEach((x) => { if (x.a > end) { out.push(x); end = x.b; } });
+    return out;
+  }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -393,6 +407,16 @@
     Object.values(P.thEdits || {}).forEach((v) => { if (typeof v === "string" && v && !themes.includes(v)) { themes.push(v); tcolors.push(null); } });
     const tcol = themePalette(pal, themes, tcolors);
     const thOff = new Set(P.thOff || []);
+    // styled words: each range's look (the scene's with the range's own keys over it), its palette and theme colours
+    const QOf = new Array(data.words.length).fill(null);
+    normStyles(P.styles, data.words.length).forEach((st) => {
+      const set = {}; for (const [k, v] of Object.entries(st.set)) if (wordKey(k) && v !== undefined && v !== null) set[k] = v;
+      if (!Object.keys(set).length) return;
+      const Q = Object.assign({}, P, set); Q._k = clamp((+Q.size || P.size) / P.size, 0.2, 5);
+      Q._F = FONTS[Q.font] || F; Q._pal = set.palette ? (+P.sun ? onPicture(PALETTES[Q.palette] || pal) : PALETTES[Q.palette] || pal) : pal;
+      Q._tcol = set.palette ? themePalette(Q._pal, themes, tcolors) : null; Q._thr = Q.emphasis > 0 ? 2.4 - 1.7 * Q.emphasis : Infinity;
+      for (let q = st.a; q <= st.b; q++) QOf[q] = Q;
+    });
     // receding words: as close to the background as possible while keeping >= 3.4:1 contrast
     let neutral = pal.ink;
     for (let k = 0.05; k <= 0.75; k += 0.05) { const c = mix(pal.ink, pal.bg, k); if (contrast(c, pal.bg) >= 3.4) neutral = c; else break; }
@@ -407,12 +431,15 @@
     const placement = P.placement;
     const align = placement === "editorial" || placement === "ticker" ? "left" : placement === "page" ? P.align : P.align;
     const maxLines = placement === "ticker" ? 1 : P.maxLines;
-    const wOf = (a, w) => {
-      let x = P.weight + P.weightAmt * (a - 0.55) * (wmax - wmin) * 1.1;
-      if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= P.recede * 90;
-      return Math.round(clamp(x, wmin, wmax) / 10) * 10;
+    const wOf = (a, w, Q = P) => {
+      const [w0, w1] = Q === P ? [wmin, wmax] : Q._F.w;
+      let x = Q.weight + Q.weightAmt * (a - 0.55) * (w1 - w0) * 1.1;
+      if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= Q.recede * 90;
+      return Math.round(clamp(x, w0, w1) / 10) * 10;
     };
-    const sOf = (a, w) => 1 + P.sizeAmt * (a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? P.recede * 0.06 : 0);
+    const sOf = (a, w, Q = P) => 1 + Q.sizeAmt * (a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? Q.recede * 0.06 : 0);
+    const neutralOf = (Q) => { if (Q === P || !Q._pal || Q._pal === pal) return neutral; if (Q._neu) return Q._neu; let c = Q._pal.ink;
+      for (let k = 0.05; k <= 0.75; k += 0.05) { const m = mix(Q._pal.ink, pal.bg, k); if (contrast(m, pal.bg) >= 3.4) c = m; else break; } return (Q._neu = c); };
     const words = [], onsets = [];  // onsets: every letter's onset in order (running max), to find the letter being spoken
     // fillers (um, uh...) flagged in the data: hidden ones leave the layout entirely and neighbours take their cleaned text (wh)
     const hideF = P.fillers !== "show";
@@ -428,6 +455,7 @@
       if (d.fl && hideF) return;
       if (spans.length && runK[runOf[i]] !== seg) return;
       if (cuts.length && cutAt(cuts, (d.s + d.e) / 2)) return;  // cut out of the video, with its sound
+      const Q = QOf[i] || P, qp = Q === P ? pal : Q._pal, qt = (Q !== P && Q._tcol) || tcol;
       let src = hideF && d.wh != null ? d.wh : d.w;
       const mk = markOf(src); let mark = P.marks[i] || mk.mark; src = mk.text;
       if (mark === "none") mark = null;
@@ -436,31 +464,32 @@
       if (capNext && P.textCase === "as-is") src = src.replace(/^(\s*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase());
       if (pa && src.trim()) src = src.replace(/\s+$/, "") + pa;
       const hy = /\p{L}[-‐‑]$/u.test(src.trim());  // a hyphen at the end joins the next word, with no space between
-      let text = displayText(mark === "tag" ? src.toUpperCase() : src, P); if (!text) return;
+      let text = displayText(mark === "tag" ? src.toUpperCase() : src, Q); if (!text) return;
       if (hy && !/[-‐‑]$/.test(text)) text += "-";
       capNext = !!pa && /[.?!]$/.test(pa);
-      const raw = src.trim(), off = P.punct ? 0 : raw.length - raw.replace(/^[^\p{L}\p{N}']+/u, "").length;
+      const raw = src.trim(), off = Q.punct ? 0 : raw.length - raw.replace(/^[^\p{L}\p{N}']+/u, "").length;
       const ed = P.edits[i];
       // pauses count a hidden filler as speech (phrasing matches the shown version); sentence breaks use the visible gap
       const vgap = Math.max(0, d.s - lastE); lastE = d.e;
       const pw = words[words.length - 1], bj = B[i];
       const glue = !!(pw && pw.run === runOf[i] && (bj === -1 || (bj == null && (pw.hy || /^[-‐‑]\p{L}/u.test(text)))));
       const w = { i, text, raw, s: d.s, e: d.e, gap: d.gap || 0, vgap, hy, glue, fn: (!!d.fn || !!d.fl) && ed !== "emph" && ed !== "normal", th: d.th, fl: !!d.fl,
-        emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= thr), quiet: ed === "quiet",
+        emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= (Q === P ? thr : Q._thr)), quiet: ed === "quiet",
         pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p, mark, run: runOf[i] };
       // a marked word may speak in another voice: accent = the italic of P.accentFont, tag = P.tagFont
-      if (mark === "accent") { w.fam = P.accentFont || P.font; w.style = (FONTS[w.fam] || {}).italic !== false ? "italic " : ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
-      else if (mark === "tag") { w.fam = P.tagFont || P.font; w.style = ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      if (mark === "accent") { w.fam = Q.accentFont || Q.font; w.style = (FONTS[w.fam] || {}).italic !== false ? "italic " : ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      else if (mark === "tag") { w.fam = Q.tagFont || Q.font; w.style = ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      if (Q !== P) { w.Q = Q; w.k = Q._k; if (!w.fam) w.fam = Q.font; }
       const te = themeIndex((P.thEdits || {})[i], themes);
       if (te !== undefined) { w.th = te; if (te != null) w.fn = false; }
-      let color = pal.ink;
+      let color = qp.ink;
       if (w.th != null && thOff.has(themes[w.th])) w.th = null;
-      if (w.th != null && P.semantic > 0) color = mix(pal.ink, tcol[w.th % tcol.length], P.semantic);
-      else if (w.emph && P.semantic <= 0) color = mix(pal.ink, pal.accent, 0.75);
-      if (w.fn || w.quiet) color = mix(color, neutral, P.recede || (w.quiet ? 0.8 : 0));
-      if (mark === "accent") { color = P.accentColor || pal.accent; w.fn = false; }
+      if (w.th != null && Q.semantic > 0) color = mix(qp.ink, qt[w.th % qt.length], Q.semantic);
+      else if (w.emph && Q.semantic <= 0) color = mix(qp.ink, qp.accent, 0.75);
+      if (w.fn || w.quiet) color = mix(color, neutralOf(Q), Q.recede || (w.quiet ? 0.8 : 0));
+      if (mark === "accent") { color = Q.accentColor || qp.accent; w.fn = false; }
       w.color = color;
-      const em = S, sp = P.stretch * Math.max(0, clamp(w.stretch, -1, 2.5)) * 0.045 * em;
+      const em = S * (w.k || 1), sp = Q.stretch * Math.max(0, clamp(w.stretch, -1, 2.5)) * 0.045 * em;
       const chars = [...text];
       const lo = d.lo || [], lc = d.lc || "", la = d.la || [], lp = d.lp || [], sy = d.sy || [0];
       const shift = off, gl = lo.length ? null : guessLetters(d, chars, env);  // no letter timing (a studio correction): from the sound
@@ -471,7 +500,7 @@
         while (sIdx + 1 < sy.length && sy[sIdx + 1] <= kk) sIdx++;
         const onset = d.s + (g ? g[0] : lo.length ? lo[kk] / 1000 : 0);
         const sOn = d.s + (lo.length ? lo[clamp(sy[sIdx], 0, lo.length - 1)] / 1000 : 0);
-        const wt = w.fixW || wOf(a, w), sc = w.fixW ? 1 : sOf(a, w), size = em * sc;
+        const wt = w.fixW || wOf(a, w, Q), sc = w.fixW ? 1 : sOf(a, w, Q), size = em * sc;
         const cw = measure(c, w.fam || P.font, (w.style || "") + wt, size);
         const ch = { c, x, cw, a, wt, size, onset, sOn, cls: lc[kk] || "V", pit: g ? g[2] : lp.length && lp[kk] ? (lp[kk] - 128) / 8 : null };
         x += cw + sp;
@@ -570,20 +599,21 @@
           });
           const sm = filled.map((v, k) => (filled[Math.max(0, k - 1)] + 2 * v + filled[Math.min(n - 1, k + 1)]) / 4);
           const mean = sm.reduce((x, y) => x + y, 0) / n;
-          w.chars.forEach((c, k) => { c.dy = -clamp(((mean - ref) + 0.6 * clamp(sm[k] - mean, -3, 3)) * pitchPx, -0.55 * S, 0.55 * S); });
+          const pp = w.Q ? w.Q.lift * S * w.k * 0.07 : pitchPx, sk = S * (w.k || 1);
+          w.chars.forEach((c, k) => { c.dy = -clamp(((mean - ref) + 0.6 * clamp(sm[k] - mean, -3, 3)) * pp, -0.55 * sk, 0.55 * sk); });
         }
-        w.rot = clamp(P.tilt * w.slope * 0.5, -9, 9); w.ref = ref;
+        w.rot = clamp((w.Q || P).tilt * w.slope * 0.5, -9, 9); w.ref = ref;
       });
     };
     const median = (arr) => { const a = arr.filter((v) => v != null).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
-    const pitchLH = P.lineHeight * S;
+    const pitchLH = P.lineHeight * S, pitchLH0 = pitchLH;
     if (placement === "page") {
       lines.forEach((L) => { L.ref = median(L.words.flatMap((w) => w.chars.map((c) => c.pit))); placeLine(L, 0, L.ref); });
     } else {
       phrases.forEach((ph, k) => {
         ph.start = ph.words[0].s; ph.end = ph.words[ph.words.length - 1].e;
         ph.ref = median(ph.words.flatMap((w) => w.chars.map((c) => c.pit)));
-        const n = ph.lines.length;
+        const n = ph.lines.length, pitchLH = pitchLH0 * Math.max(1, ...ph.words.map((w) => w.k || 1));   // larger styled words take more room
         let top;
         if (placement === "ticker") top = vertical ? box.y1 - pitchLH : H * 0.74;
         else if (placement === "editorial") top = vertical ? box.y0 + (box.y1 - box.y0) * 0.18 : H * clamp(P.position - 0.14, 0.1, 0.6);
@@ -643,16 +673,16 @@
 
   // ---------- drawing
   function charState(c, w, t, scene) {
-    const P = scene.P;
+    const P = w.Q || scene.P, SS = scene.S * (w.k || 1);   // a styled word moves by its own look, at its own size
     const ta = P.unit === "letter" ? c.onset : P.unit === "syllable" ? c.sOn : w.s;
     let alpha = 1, dy = 0, sc = 1, blur = 0;
     if (t < ta) { if (P.ghost <= 0) return null; alpha = P.ghost; }
     else if (P.entrance !== "instant" && P.entrance !== "none") {
       const p = (t - ta) / Math.max(0.02, P.enterMs / 1000), e = ease(p);
       if (P.entrance === "fade") alpha = P.ghost + (1 - P.ghost) * e;
-      else if (P.entrance === "rise") { alpha = P.ghost + (1 - P.ghost) * e; dy = (1 - e) * 0.22 * scene.S; }
+      else if (P.entrance === "rise") { alpha = P.ghost + (1 - P.ghost) * e; dy = (1 - e) * 0.22 * SS; }
       else if (P.entrance === "scale") { alpha = P.ghost + (1 - P.ghost) * Math.min(1, e * 1.6); sc = 0.55 + 0.45 * e; }
-      else if (P.entrance === "blur") { alpha = P.ghost + (1 - P.ghost) * e; blur = (1 - e) * 0.12 * scene.S; }
+      else if (P.entrance === "blur") { alpha = P.ghost + (1 - P.ghost) * e; blur = (1 - e) * 0.12 * SS; }
     }
     // loudness driving weight/size
     let a = c.a;
@@ -677,12 +707,12 @@
       if (P.ripple > 0) a += P.ripple * 1.2 * (wave - 0.35) * reach;
       if (P.sway > 0 && w.ref != null) {  // sway: typed letters keep riding the current melody (last voiced pitch within 0.25 s)
         let v = null; for (let q = 0; q < 6 && v == null; q++) v = pitchAt(scene.env, tw - q * 0.05);
-        if (v != null) dy -= P.sway * clamp(v - w.ref, -5, 5) * scene.S * 0.11 * (0.4 + 0.6 * reach);
+        if (v != null) dy -= P.sway * clamp(v - w.ref, -5, 5) * SS * 0.11 * (0.4 + 0.6 * reach);
       }
       if (P.shimmer > 0) {  // shimmer: a tremor whose size follows the energy of the voice
         const e = P.shimmer * clamp(wave * 1.3 - 0.15, 0, 1) * (0.35 + 0.65 * reach), g = c.gi;
-        dx = e * scene.S * 0.055 * (Math.sin(t * 11.3 + g * 1.7) * 0.6 + Math.sin(t * 23.1 + g * 2.9) * 0.4);
-        dy += e * scene.S * 0.055 * (Math.sin(t * 13.7 + g * 2.3) * 0.6 + Math.sin(t * 19.9 + g * 0.7) * 0.4);
+        dx = e * SS * 0.055 * (Math.sin(t * 11.3 + g * 1.7) * 0.6 + Math.sin(t * 23.1 + g * 2.9) * 0.4);
+        dy += e * SS * 0.055 * (Math.sin(t * 13.7 + g * 2.3) * 0.6 + Math.sin(t * 19.9 + g * 0.7) * 0.4);
         rot = e * 9 * Math.sin(t * 9.1 + g * 3.1);
       }
       if (P.glow > 0) heat = P.glow * clamp((wave - 0.45) / 0.35, 0, 1) * (0.25 + 0.75 * reach);
@@ -690,13 +720,13 @@
     return { alpha, dy, dx, rot, sc, blur, a: clamp(a, 0, 1.3), heat };
   }
   function weightFor(a, w, scene) {
-    const P = scene.P, [wmin, wmax] = (FONTS[P.font] || FONTS.Inter).w;
+    const P = w.Q || scene.P, [wmin, wmax] = (FONTS[P.font] || FONTS.Inter).w;
     let x = P.weight + P.weightAmt * (a - 0.55) * (wmax - wmin) * 1.1;
     if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= P.recede * 90;
     return Math.round(clamp(x, wmin, wmax) / 10) * 10;
   }
   function drawWord(ctx, w, t, scene, y0, fade, boxes, over) {
-    const P = scene.P, S = scene.S;
+    const P = w.Q || scene.P, S = scene.S * (w.k || 1);
     const cx = w.x + w.width / 2, cy = y0 + w.base - S * 0.3;
     let drew = false;
     // over: a stage's say on this word right now ({color, hide}); scene.fx draws behind it (pill) and returns that say
@@ -715,7 +745,7 @@
       const f = `${sty}${wt} ${size.toFixed(1)}px "${fam}"`; if (f !== lastFont) { ctx.font = f; lastFont = f; }
       ctx.globalAlpha = st.alpha * fade;
       if (st.blur > 0.4 && typeof ctx.filter === "string") ctx.filter = `blur(${st.blur.toFixed(1)}px)`; else if (ctx.filter && ctx.filter !== "none") ctx.filter = "none";
-      if (P.glow > 0) ctx.fillStyle = st.heat > 0.01 ? mix(color, scene.pal.accent, st.heat) : color;
+      if (P.glow > 0) ctx.fillStyle = st.heat > 0.01 ? mix(color, (w.Q ? w.Q._pal : scene.pal).accent, st.heat) : color;
       const px = w.x + c.x + c.cw / 2 + st.dx, py = y0 + w.base + c.dy + st.dy;
       if (Math.abs(st.rot) > 0.05) { ctx.save(); ctx.translate(px, py); ctx.rotate((st.rot * Math.PI) / 180); ctx.fillText(c.c, 0, 0); ctx.restore(); }
       else ctx.fillText(c.c, px, py);
@@ -1167,7 +1197,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

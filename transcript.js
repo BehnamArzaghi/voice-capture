@@ -59,6 +59,7 @@
   <div class="body">
     <aside class="side" id="txtags" aria-label="Looks" data-tip-side="right">
       <details open id="txspansd" hidden><summary>stretches</summary><div id="txspans"></div></details>
+      <div id="txscope" hidden></div>
       <div id="txctl"></div>
     </aside>
     <div class="xgrip" id="txgl" data-p="tags"><button class="xtab" id="txtagsb" type="button" aria-controls="txtags">${ICON.fold}<span>looks</span></button></div>
@@ -349,7 +350,8 @@
     const m = reorder(P.adds, B), out = {};
     fixes = remapObj(fixes, m); if (typeof fixLog === "object" && fixLog) fixLog = remapObj(fixLog, m);
     AK.forEach((k) => (out[k] = remapObj(P[k], m)));
-    out.spans = (P.spans || []).map((sp) => { let a = sp.a, b = sp.b; while (a <= b && !(m[a] >= 0)) a++; while (b >= a && !(m[b] >= 0)) b--; return a <= b ? Object.assign({}, sp, { a: m[a], b: m[b] }) : null; }).filter(Boolean);
+    const ranges = (L) => (L || []).map((sp) => { let a = sp.a, b = sp.b; while (a <= b && !(m[a] >= 0)) a++; while (b >= a && !(m[b] >= 0)) b--; return a <= b ? Object.assign({}, sp, { a: m[a], b: m[b] }) : null; }).filter(Boolean);
+    out.spans = ranges(P.spans); out.styles = ranges(P.styles);
     remapUi(m, spl);
     out.adds = B; P = Object.assign({}, P, out);
     return out;
@@ -499,7 +501,8 @@
   }
   /* a change to the look (a card, an option, a slider): undoable like any edit; a slider's drag is one step */
   function look(patch, label, key) {
-    tsEnd(); const before = snap(); setP(patch, false); undoStep(label, before, snap(), key);
+    tsEnd(); const before = snap(), n = scopeIds().length, pp = scoped(patch);
+    setP(pp, false); undoStep(n && pp !== patch ? `${label} · ${plural(n, "word")}` : label, before, snap(), key && n ? key + ":sel" : key);
   }
   function undoStep(label, before, after, key) {
     if (after === before) return;
@@ -1574,6 +1577,71 @@
     const list = SPANS().map((sp, j) => (j === k ? Object.assign({}, sp, patch) : sp));
     look({ spans: list }, label, key); renderAll();
   }
+  // ---------- the selection's own look: with words held, the left panel changes only those words. Type, colour, size, voice and
+  // motion style them in line (P.styles: [{id, a, b, set}], drawn by engine.js in their place in the caption); where the caption
+  // sits and how much it holds (VC.CAPTION_KEYS) make them a caption of their own, a stretch in the look they have with that change;
+  // the shape, the ground, the stage and everything kept per recording stay the whole video's. ----------
+  const curFont = () => { const ids = scopeIds(); return ids.length ? viewAt(ids[0]).font : P.font; };   // the face the panel shows: the held words', or the look's
+  function scopeIds() { if (TX.scopeOff || $("#txsel").hidden || !TX.held.length) return []; return words(TX.held); }
+  const STRIP = (r) => { const o = Object.assign({}, r); (VC.PER_RECORDING || []).forEach((k) => delete o[k]); delete o.styles; return o; };
+  /* the look word i is drawn in before its own styling: its stretch's, or the recording's (B: P, or the look kept under a preview) */
+  function lookAt(i, B) {
+    const sp = VC.normSpans(B.spans, N()).find((x) => i >= x.a && i <= x.b);
+    if (!sp) return B; const o = VC.params(sp.look); (VC.PER_RECORDING || []).forEach((k) => { if (B[k] !== undefined) o[k] = B[k]; }); return o;
+  }
+  function recipeAt(i, B) { const sp = VC.normSpans(B.spans, N()).find((x) => i >= x.a && i <= x.b); return STRIP(sp ? sp.look : recipe()); }
+  const styleAt = (i, B) => VC.normStyles(B.styles, N()).find((x) => i >= x.a && i <= x.b) || null;
+  function viewAt(i, B = P) { const st = styleAt(i, B); return st ? Object.assign({}, lookAt(i, B), st.set) : lookAt(i, B); }
+  /* styles with words a..b given the keys in add (each range keeps its own keys; a key equal to the look's is dropped) */
+  function styleRange(list, a, b, add, B) {
+    const L = VC.normStyles(list, N()), out = [], inside = [];
+    L.forEach((st) => {
+      if (st.b < a || st.a > b) { out.push(st); return; }
+      if (st.a < a) out.push(Object.assign({}, st, { b: a - 1 }));
+      if (st.b > b) out.push(Object.assign({}, st, { a: b + 1, id: st.id + "·" + (b + 1) }));
+      inside.push({ a: Math.max(st.a, a), b: Math.min(st.b, b), set: st.set });
+    });
+    if (add) {
+      const pcs = []; let q = a; inside.sort((x, y) => x.a - y.a).forEach((x) => { if (x.a > q) pcs.push({ a: q, b: x.a - 1, set: {} }); pcs.push(x); q = x.b + 1; }); if (q <= b) pcs.push({ a: q, b, set: {} });
+      let last = null;
+      pcs.forEach((x) => {
+        const base = lookAt(x.a, B), set = Object.assign({}, x.set, add);
+        Object.keys(set).forEach((k) => { if (JSON.stringify(set[k]) === JSON.stringify(base[k])) delete set[k]; });
+        if (!Object.keys(set).length) { last = null; return; }
+        if (last && last.b === x.a - 1 && JSON.stringify(last.set) === JSON.stringify(set)) { last.b = x.b; return; }
+        last = { id: "W" + Date.now().toString(36) + x.a, a: x.a, b: x.b, set }; out.push(last);
+      });
+    }
+    return out.sort((x, y) => x.a - y.a);
+  }
+  /* the patch to P for a change made in the panel: as it is with nothing held, else for the held words */
+  function scoped(patch, B = P) {
+    const ids = scopeIds(); if (!ids.length || !patch) return patch;
+    const a = ids[0], b = ids[ids.length - 1], v = viewAt(a, B), isLook = "preset" in patch, whole = {}, word = {}, cap = {};
+    for (const [k, x] of Object.entries(patch)) {
+      if (VC.wordKey(k)) { if (JSON.stringify(x) !== JSON.stringify(v[k])) word[k] = x; }
+      else if (VC.CAPTION_KEYS.includes(k)) { if (JSON.stringify(x) !== JSON.stringify(v[k])) cap[k] = x; }
+      else if (!isLook || (VC.PER_RECORDING || []).includes(k)) { if (k !== "preset") whole[k] = x; }   // a whole look for the selection leaves the video's own settings
+    }
+    if (Object.keys(cap).length) {   // a caption of their own: a stretch in the look they have, with the change
+      const st = styleAt(a, B), lk = Object.assign(recipeAt(a, B), st ? st.set : {}, isLook ? STRIP(patch) : {}, word, cap);
+      const spans = cutOut(VC.normSpans(B.spans, N()), a, b); spans.push({ id: "S" + Date.now().toString(36), a, b, name: patch.preset || "selection", look: lk, tin: "cut", tout: "cut", ms: 400 });
+      return Object.assign(whole, { spans: spans.sort((x, y) => x.a - y.a), styles: styleRange(B.styles, a, b, null, B) });
+    }
+    return Object.keys(word).length ? Object.assign(whole, { styles: styleRange(B.styles, a, b, word, B) }) : whole;
+  }
+  /* the banner over the panel while it styles the held words */
+  function scopeUI(ids) {
+    const bx = $("#txscope"); if (!bx) return; const on = ids.length > 0; $("#txtags").classList.toggle("scoped", on);
+    if (!on) { if (!bx.hidden) bx.hidden = true; return; }
+    const a = ids[0], b = ids[ids.length - 1], styled = VC.normStyles(P.styles, N()).some((x) => x.b >= a && x.a <= b);
+    const clear = h("button", { type: "button", class: "tile", "data-a": "plain", "data-tip": "as the rest\n\nThese words go back to the look around them." }, "as the rest");
+    clear.disabled = !styled; clear.onclick = () => { TX.scopeOff = true; try { look({ styles: styleRange(P.styles, a, b, null, P) }, `as the rest · ${plural(ids.length, "word")}`); } finally { TX.scopeOff = false; } ctlSync(); };
+    const all = h("button", { type: "button", class: "tile", "data-a": "whole" }, "whole video"); all.onclick = () => closeSel(true);
+    bx.replaceChildren(h("p", { class: "t" }, h("b", {}, "the selection"), ` · ${plural(ids.length, "word")}`),
+      h("p", { class: "m" }, "Type, colour, size, voice and motion change only these words, in their place. Layout, height, width and lines make them a caption of their own."), h("div", { class: "acts" }, clear, all));
+    bx.hidden = false;
+  }
   function lookChip(L, on, onPick) {
     const { pal, font, acc } = lookPal(L.rec);
     const b = h("button", { type: "button", class: "lkc", "data-look": L.key, "aria-pressed": String(!!on), style: `--lbg:${pal.bg};--lin:${pal.ink};--c:${acc};font-family:'${font}'` },
@@ -1721,7 +1789,8 @@
   document.addEventListener("pointerdown", (e) => {
     if (!TX.open) return;
     { const p = $("#txhist"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".crd,#txsel"))) closeHist(); }
-    { const p = $("#txsel"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest("#txc"))) closeSel(); }
+    { const p = $("#txsel"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest("#txc,#txtags,#txgl"))) closeSel(); }
+    if (!$("#txsel").hidden && e.pointerType !== "touch" && e.target.closest && e.target.closest("#txtags") && !e.target.closest("input,textarea,[contenteditable=true]")) e.preventDefault();
     { const p = $("#txspan"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".spc,.spcard,.lkblk,.tlfloat"))) closeSpan(); }
     { const p = $("#txdeck"); if (!p.hidden && !p.contains(e.target) && !(e.target.closest && e.target.closest(".sblk,.tlbar,#txtime,.ds-tip,#txundo,#txredo,#txvbox,#txtl,#txpb")) && CLOSERS.txdeck) CLOSERS.txdeck(); }
   }, true);
@@ -1730,8 +1799,11 @@
   { let nbT = 0; $("#txlog").addEventListener("scroll", () => { cancelAnimationFrame(nbT); nbT = requestAnimationFrame(nowBtn); }, { passive: true }); }
 
   // the theme cards that the held words carry light up: solid when all of them do, dashed when some do
+  let scopeKey = "";
   function heldUI() {
     tvAll();
+    // the panel follows what is held: its banner, and the held words' look in its controls
+    requestAnimationFrame(() => { const k = scopeIds().join(); if (k !== scopeKey) { scopeKey = k; ctlSync(); } });
     const ids = !$("#txsel").hidden && TX.held.length ? TX.held : TX.pin >= 0 ? [TX.pin] : [], ws = words(ids), cnt = new Map();
     ws.forEach((i) => { const n = thName(i); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); });
     $$("#txth .xtc").forEach((c) => { const k = cnt.get(c.dataset.n) || 0; c.classList.toggle("as-all", !!ws.length && k === ws.length); c.classList.toggle("as-some", k > 0 && k < ws.length); });
@@ -1892,7 +1964,7 @@
     el.addEventListener("pointerenter", (e) => { if (e.pointerType && e.pointerType !== "mouse") return; if (on) on(); });
     el.addEventListener("pointermove", (e) => { if ((e.pointerType && e.pointerType !== "mouse") || el._pv) return; el._pv = true;
       if (LPV.hold === el) return; clearTimeout(LPV.t);
-      LPV.t = setTimeout(() => { if (!el.isConnected || LPV.hold === el) return; if (!LPV.keep) LPV.keep = P; LPV.el = el; window.__vcPreview = true; P = Object.assign({}, LPV.keep, patch()); rebuild(); }, LPV.keep ? 40 : 130); });
+      LPV.t = setTimeout(() => { if (!el.isConnected || LPV.hold === el) return; if (!LPV.keep) LPV.keep = P; LPV.el = el; window.__vcPreview = true; P = Object.assign({}, LPV.keep, scoped(patch(), LPV.keep)); rebuild(); }, LPV.keep ? 40 : 130); });
     el.addEventListener("pointerleave", () => { el._pv = false; if (off) off(); if (LPV.hold === el) LPV.hold = null; clearTimeout(LPV.t); if (LPV.keep) LPV.t = setTimeout(pvEnd, 90); });
   }
   /* a click keeps the choice: the preview ends first, so the step's "before" is the look as it was */
@@ -2161,8 +2233,8 @@
     const fonts = h("div", { class: "fonts" }), fname = h("p", { class: "fnm", "aria-live": "polite" });
     const showF = (n) => { const f = VC.FONTS[n] || {}; fname.replaceChildren(h("b", { style: `font-family:'${n}'` }, n), f.label ? ` · ${f.label.toLowerCase()}` : ""); };
     Object.entries(VC.FONTS).forEach(([n]) => { const b = h("button", { type: "button", class: "fo", "data-k": "font", "data-v": n, "aria-pressed": "false", "aria-label": n, style: `font-family:'${n}'` }, "Aa");
-      pick(b, () => look({ font: n }, `type · ${n}`)); hoverLook(b, () => ({ font: n }), () => showF(n), () => showF(P.font)); b.addEventListener("focus", () => showF(n)); b.addEventListener("blur", () => showF(P.font)); fonts.append(b); });
-    showF(P.font); fname._sync = () => showF(P.font);
+      pick(b, () => look({ font: n }, `type · ${n}`)); hoverLook(b, () => ({ font: n }), () => showF(n), () => showF(curFont())); b.addEventListener("focus", () => showF(n)); b.addEventListener("blur", () => showF(curFont())); fonts.append(b); });
+    showF(curFont()); fname._sync = () => showF(curFont());
     const W = SL["look-sliders"].find((x) => x[0] === "weight");
     host.append(sec("type", "type", "The typeface of the captions. The voice moves its weight from here.", fonts, fname, W ? fxGrid(ctlRange(W)) : null));
     // format
@@ -2225,6 +2297,11 @@
     ctlSync();
   }
   function ctlSync() {
+    const ids = scopeIds(); scopeUI(ids);
+    if (!ids.length) return ctlSync0();
+    const keep = P; P = Object.assign({}, P, viewAt(ids[0])); try { ctlSync0(true); } finally { P = keep; } renderUI();
+  }
+  function ctlSync0(noUI) {
     const host = $("#txctl"); if (!host || !host.firstChild) return;
     $$("[data-k]", host).forEach((el) => {
       const k = el.dataset.k, v = P[k];
@@ -2239,9 +2316,9 @@
       ad.dataset.tip = mine ? `forget ${em.name}\n\nThe amounts stay as they are; only the preset goes.` : "keep as a preset\n\nThe five amounts below, under a name, for any recording."; }
     const al = activeLook(), cur = al ? al.id : null, plain = Object.keys(diff()).length <= 1;
     $$("#txlooks .lk[data-look]", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); c.setAttribute("aria-pressed", String(on)); });
-    const fn = $(".fnm", host); if (fn && fn._sync && !host.querySelector(".fo:hover")) fn._sync();
+    const fn = $(".fnm", host); if (fn && fn._sync && (touch || !host.querySelector(".fo:hover"))) fn._sync();   // a touch leaves :hover on the tapped face
     const sl = $("#txslides"); if (sl) { const d = Array.isArray(P.deck) ? P.deck : (data && data.deck) || []; sl.textContent = d.length ? `${plural(d.length, "slide")} · on the video view's timeline` : "no slides yet · the video view's timeline adds them, or asks Claude for a draft"; }
-    renderUI();
+    if (!noUI) renderUI();
   }
   /* the thumbnail's controls (studio.html's panel, beside or under the picture in the thumbnail view) in the looks panel's idiom:
      looks as chips in their own colours, colours as their three inks, faces as Aa, layouts and shapes as pictures, quantities as
