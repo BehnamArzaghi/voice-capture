@@ -41,6 +41,7 @@ a{color:inherit;text-decoration-color:var(--ember);text-underline-offset:.18em} 
 #stage{position:relative;width:min(100cqw,calc(100cqh*16/9));aspect-ratio:16/9;container-type:inline-size;cursor:pointer;overflow:hidden;background:#000}
 #view{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;display:block}
 #title,#end,#nogl,#mark{position:absolute;inset:0;display:none}
+#title.on{transition:opacity 1.1s ease,filter 1.1s ease} #title.on.out{opacity:0;filter:blur(6px)}
 #title.on{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1.2cqw;padding:0 0 4cqw 8cqw;pointer-events:none}
 #title h1{margin:0;font-family:var(--f-cap);font-weight:400;font-size:4.5cqw;line-height:1.12;letter-spacing:.01em;text-transform:uppercase;text-wrap:balance;max-width:13ch}
 #title .sub{margin:0;font-family:var(--f-cap);font-size:1.45cqw;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
@@ -90,7 +91,8 @@ a{color:inherit;text-decoration-color:var(--ember);text-underline-offset:.18em} 
 #hint::before{content:"";display:inline-block;width:.7em;height:.7em;border-radius:50%;background:var(--ember);margin-right:.8em;animation:pulse 1.8s ease-in-out infinite}
 #end.on{display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:1.1cqw;inset:45% auto auto 81.2cqw;width:17cqw;text-align:center;background:none;pointer-events:none;animation:rise 1.6s ease-out}
 #end .credit{margin:0;font-family:var(--f-cap);font-size:max(10px,1.05cqw);line-height:1.5;letter-spacing:.12em;text-transform:uppercase;color:var(--paper);text-shadow:0 0 .5em #000,0 0 1.2em #000}
-#end .tile{align-self:center;pointer-events:auto;font-size:max(10px,.9cqw);opacity:.7} #end .tile:hover{opacity:1}
+#end #replay{align-self:center;pointer-events:auto;font-family:var(--f-cap);font-size:max(10px,1.05cqw);line-height:1.5;letter-spacing:.12em;text-transform:uppercase;color:var(--paper);background:none;border:0;padding:.3em .2em;min-height:0;opacity:.75;text-shadow:0 0 .5em #000,0 0 1.2em #000;cursor:pointer} #end #replay:hover,#end #replay:focus-visible{opacity:1}
+#end #replay b{font-weight:400;color:var(--ember);margin:0 .35em;transition:margin .25s ease} #end #replay:hover b{margin:0 .6em}
 #theend{position:absolute;left:81.2cqw;width:17cqw;top:36%;text-align:center;font-family:var(--f-cap);font-size:max(14px,2.1cqw);letter-spacing:.14em;text-transform:uppercase;color:var(--paper);opacity:0;transition:opacity 2.4s ease;pointer-events:none;text-shadow:0 0 .5em #000,0 0 1.2em #000}
 #theend.on{opacity:.92}
 #end h2{margin:0;font-weight:400;font-style:italic;font-size:3cqw}
@@ -149,7 +151,7 @@ html.pup #peek,html.pup #hint,html.pup #lightme,html.pup #styleBtn,html.pup #cap
     <div id="theend" aria-hidden="true">the end</div>
     <div id="end">
       <p class="credit">made by<br>Behnam Arzaghi</p>
-      <button type="button" class="tile act" id="replay">play again</button>
+      <button type="button" id="replay"><b>[</b>play again<b>]</b></button>
     </div>
     <div id="nogl"><p>This piece draws with WebGL2, which this browser has switched off or does not support. A current Chrome, Safari, Firefox or Edge will play it.</p></div>
     <button type="button" class="btn" id="styleBtn">Style</button>
@@ -319,6 +321,10 @@ window.AMBIENCE_URL = "ambience.mp3";
     // Via Voce stage (viavoce.js): 1 = slides, images, video, tetris and a caption plate around the captions
     stage: 0, vvTheme: "nocturnal-heresy", vvIdiom: "studio", vvVoice: "body", upcoming: "hidden", history: 1, grain: 0.14,
     decayFloor: 4.5, hairlines: 1, deck: null, deckOn: 1, vvSeed: "",
+    // Sunset (sunset.js): 1 = the captions stand in a meadow at sunset, gold at the first word and night at the last, lit by it.
+    // The three dials (texture, night, flow) and the words' light; sunPal "" = the night dial's palette; sunDepth "among" = the
+    // nearest seed heads cross in front of the words, "front" = nothing does
+    sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
@@ -357,6 +363,8 @@ window.AMBIENCE_URL = "ambience.mp3";
       weightAmt: 0.9, sizeAmt: 0.2, lift: 1.2, tilt: 0.6, stretch: 0.8, attack: 0.4, trace: 0.6 },
     Ticker: { palette: "Marigold", font: "Hanken Grotesk", placement: "ticker", size: 76, weight: 500, unit: "word", entrance: "rise", enterMs: 160,
       after: "settle", weightAmt: 0.7, sizeAmt: 0.15, lift: 0.3, tilt: 0, stretch: 0.2, attack: 0.3 },
+    Sunset: { palette: "Paper", font: "Fraunces", size: 92, weight: 360, maxLines: 3, lineHeight: 1.18, position: 0.4, width: 0.72, unit: "word", entrance: "fade", enterMs: 340,
+      after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 1 },
     Plain: { palette: "Ink", font: "Inter", size: 72, weight: 450, maxLines: 2, unit: "word", entrance: "fade", enterMs: 120, after: "settle",
       ghost: 0.35, weightAmt: 0, sizeAmt: 0, lift: 0, tilt: 0, stretch: 0, attack: 0, emphasis: 0, semantic: 0, recede: 0, trace: 0 },
   };
@@ -552,6 +560,12 @@ window.AMBIENCE_URL = "ambience.mp3";
     if (!best.length) return null;
     return (best.length > 1 && best[1].C > best[0].C + 0.03 ? best[1] : best[0]).hx;
   }
+  /* on the Sunset ground the words stand in the picture, which runs from gold to night: the lighter of the palette's two inks
+     becomes the ink, measured against a dark ground (the scene lights them, and keeps their contrast, in sunset.js) */
+  function onPicture(pal) {
+    const ink = lum(pal.bg) > lum(pal.ink) ? pal.bg : pal.ink;
+    return { bg: "#14100f", ink, neutral: mix(ink, "#14100f", 0.45), accent: pal.accent };
+  }
   function themePalette(pal, names, colors) {
     const gold = themeColors(pal, Math.max(8, names.length));
     return names.map((n, i) => { const c = NOTION_COL[(colors || [])[i]]; return (c && hueColor(pal, c[0], c[1])) || gold[i % gold.length]; });
@@ -640,7 +654,7 @@ window.AMBIENCE_URL = "ambience.mp3";
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"];
     const S = P.size * (Math.min(W, H) / 1080);
     const F = FONTS[P.font] || FONTS.Inter, [wmin, wmax] = F.w;
-    const pal = P.palObj || PALETTES[P.palette] || PALETTES.Blush;
+    const pal = P.palObj || (+P.sun ? onPicture(PALETTES[P.palette] || PALETTES.Blush) : PALETTES[P.palette] || PALETTES.Blush);
     // themes: the recording's list (glossary order) plus any theme a studio edit names that the list lacks
     const themes = (data.themes || []).slice(), tcolors = (data.themeColors || []).slice();
     Object.values(P.thEdits || {}).forEach((v) => { if (typeof v === "string" && v && !themes.includes(v)) { themes.push(v); tcolors.push(null); } });
@@ -1025,8 +1039,15 @@ window.AMBIENCE_URL = "ambience.mp3";
     ctx.restore();
   }
   function draw(ctx, scene, t) {
+    if (root.SUN && scene.P && +scene.P.sun && !CLEAR) return root.SUN.draw(ctx, scene, t, clearDraw);
     if (scene.runs) return drawRuns(ctx, scene, t);
     return drawScene(ctx, scene, t);
+  }
+  /* the captions with no ground of their own (the Sunset ground lies under them); VV.draw reads the same flag */
+  let CLEAR = false;
+  function clearDraw(ctx, scene, t) {
+    CLEAR = true; root.__vcClear = true;
+    try { return scene.runs ? drawRuns(ctx, scene, t) : drawScene(ctx, scene, t); } finally { CLEAR = false; root.__vcClear = false; }
   }
   /* which look is on screen: the run being spoken; across an edge, both, through the stretch's transition
      (it starts a little before the new run's first word, so the new look is in place when the word is heard) */
@@ -1138,7 +1159,7 @@ window.AMBIENCE_URL = "ambience.mp3";
     if (scene.vv && root.VV) return root.VV.draw(ctx, scene, t);
     const { W, H, P, pal, S } = scene, boxes = [];
     { const o = scene.onsets; let lo = 0, hi = o.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (o[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; } scene.cur = k; }
-    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = 1; if (!CLEAR) { ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H); }
     if (scene.placement === "page") {
       const L = scene.lines, k = findLast(L, t, "start");
       const lh = scene.pitchLH, n = P.maxLines;
@@ -1967,7 +1988,7 @@ up out off down quite rather sometimes always never often because while though a
   function draw(ctx, scene, t) {
     const vv = scene.vv, boxes = [];
     ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = vv.th.ground; ctx.fillRect(0, 0, vv.W, vv.H);
+    if (!root.__vcClear) { ctx.fillStyle = vv.th.ground; ctx.fillRect(0, 0, vv.W, vv.H); }  // on the Sunset ground (engine.js clearDraw) there is none
     const b = activeSlide(vv, t) || vv.voice;
     drawCelestial(ctx, vv, b);                     // z 0
     if (b.sl) drawSlide(ctx, vv, b, t);            // z 10 / 20
@@ -2004,13 +2025,14 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 
 
 const DEF = { pix: 2.5, line: .4, boil: 2.3, palette: 'wake', warmth: .85, shadow: 2.9, key: 1, levels: 12, liquid: 2.4, hold: 2,     // Behnam's settings, 8 Dec 2026
   swirlKind: 'marble', swirlHue: 'ultraviolet', swirlAmt: 3.85, seed: 492, captions: true, sound: true,
-  notes: false, amb: 1.15, vox: 'tape', react: 1.1, bgVol: .7, money: .5, peek: true, hands: 'both', preset: '', capLook: 'Studio', capGround: 'picture', capIdiom: 'studio', inkAlpha: 0, inkGrow: 0, inkCol: '#2e0a2a', formLight: .8, mats: {}, mTex: .55, mLight: .7, mFlow: .6, blow: .6 };
+  notes: false, amb: 1.15, vox: 'tape', react: 1.1, bgVol: .7, money: .5, peek: true, hands: 'both', preset: '', capLook: 'Studio', capGround: 'picture', capIdiom: 'studio', inkAlpha: 0, inkGrow: 0, inkCol: '#2e0a2a', formLight: .8, inkByHand: false, mats: {}, mTex: .55, mLight: .7, mFlow: .6, blow: .6 };
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('uts.style') || '{}')); } catch (e) {}
+if (!S.inkByHand) S.inkAlpha = 0;                                         // the traced line shows only when set by hand (advanced: ink), never from a dial or an older saved look
 if (!S.mats || typeof S.mats !== 'object') S.mats = {};
 // M: this frame's style, the dials as the voice has moved them (filled in show.js). mv reads it.
 const M = {}; const mv = k => M[k] !== undefined ? M[k] : S[k];
-const saveStyle = () => { try { localStorage.setItem('uts.style', JSON.stringify(S)); } catch (e) {} };
+const saveStyle = () => { try { localStorage.setItem('uts.style', JSON.stringify(typeof tripSave === 'function' ? tripSave(S) : S)); } catch (e) {} };      // a replay's trip is not saved as the person's look
 
 function hash(i, j) {
   let h = Math.imul(i | 0, 374761393) ^ Math.imul((j | 0) + (S.seed | 0) * 131, 668265263);
@@ -3948,7 +3970,8 @@ function pupInit() {
   const pushNow = async () => { if (PS.busy) return; PS.busy = true; PS.note = 'saving'; pushShow();
     try { const db = await pushDb(); if (!db) { PS.note = 'the store cannot be reached from this view'; return; }
       pupClean(); const json = JSON.stringify(PUP.data); if (json.length > 230000) { PS.note = 'too large to push (' + Math.round(json.length / 1024) + ' KB)'; return; }
-      const at = new Date().toISOString(); await db.doc('puppet/push').set({ at, json, elements: Object.values(PUP.data.scenes).reduce((n, s) => n + Object.keys(s).length, 0), from: 'push button' });
+      const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };      // so the copy taken into the repo can be checked (tools/ts_push.py)
+      const at = new Date().toISOString(); await db.doc('puppet/push').set({ at, json, len: json.length, sum: fnv(json), elements: Object.values(PUP.data.scenes).reduce((n, s) => n + Object.keys(s).length, 0), from: 'push button' });
       PS.at = at; PS.json = json; PS.read = true; PS.note = ''; }
     catch (e) { PS.note = 'not saved (' + String(e && e.code || 'error').slice(0, 30) + ')'; }
     finally { PS.busy = false; pushShow(); } };
@@ -4340,7 +4363,8 @@ function step(dt) {
   if (mode === 'trans') {
     trans.t += dt / TRANS_DUR;
     if (!trans.sw && trans.t >= .5) { trans.sw = 1; enter(trans.to); }
-    if (trans.t >= 1) { mode = trans.back || 'play'; trans = null; }
+    if (trans.intro && trans.sw && !trans.tOff) { trans.tOff = 1; $('#title').classList.remove('on', 'out'); }
+    if (trans.t >= 1) { const it = trans.intro; mode = trans.back || 'play'; trans = null; if (it) { window._ul0 = performance.now(); $('#lightme').classList.add('on'); } }
     return;
   }
   if (mode === 'title' || mode === 'mark' || mode === 'unlit') return;
@@ -4372,11 +4396,32 @@ function step(dt) {
 }
 function advance() {
   if (mode === 'title' && !READY) return;                                          // still loading
-  if (mode === 'title') { audioInit(); bgPlay(); $('#title').classList.remove('on'); enter(0); mode = 'unlit'; window._ul0 = performance.now(); $('#lightme').classList.add('on'); return; }
+  if (mode === 'title') { audioInit(); bgPlay(); sfx('whoosh', 0); $('#title').classList.add('out'); trans = { t: 0, to: 0, from: si, sw: 0, back: 'unlit', intro: 1, title: 1 }; mode = 'trans'; return; }      // into the room on a turn of flames, as between panels
   if (mode === 'unlit') { $('#lightme').classList.remove('on'); lighterPlay(); mode = 'play'; return; }
   if (mode === 'play' && SEEN.has(si) && si < SEGS.length - 1) { PEEK.d = 1; return goNext(); }     // seen once: a click moves on mid-line
   if (mode === 'wait') { $('#hint').classList.remove('on'); sfx('whoosh', si); trans = { t: 0, to: si + 1, from: si, sw: 0 }; mode = 'trans'; }
 }
+/* ---------- each replay goes further out ----------
+   Play again turns the room further each time: the picture flows and boils more, follows the voice harder, the flames twist more,
+   the colours take another palette and flame. Each step covers about a third of what is left of the way (1 - .62^n), so it keeps
+   going without running off the dials. It starts from the person's own look, is never saved as it, and lets go of any setting
+   they change by hand. With reduced motion asked for, only colours change. */
+const TRIP = { n: 0, base: null, touched: new Set() };
+const TRIP_TO = { liquid: 3, react: 2, swirlAmt: 5, boil: 3, levels: 6, money: 1.5, blow: 1.6, warmth: 1.45, shadow: 3.6 };
+const TRIP_LOOKS = [{ palette: 'riso', swirlHue: 'rose', swirlKind: 'vortex' }, { palette: 'absinthe', swirlHue: 'absinthe', swirlKind: 'tongues' },
+  { palette: 'sodium', swirlHue: 'peacock', swirlKind: 'vortex' }, { palette: 'oxblood', swirlHue: 'ultraviolet', swirlKind: 'embers' }, { palette: 'wake', swirlHue: 'auto', swirlKind: 'auto' }];
+const TRIP_KEYS = [...new Set(Object.keys(TRIP_TO).concat(...TRIP_LOOKS.map(Object.keys), ['preset']))];
+function tripNext() {
+  if (!TRIP.base) TRIP.base = Object.fromEntries(TRIP_KEYS.map(k => [k, GLIDE[k] !== undefined ? GLIDE[k] : S[k]]));
+  TRIP.n++; const f = 1 - Math.pow(.62, TRIP.n), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for (const [k, to] of Object.entries(TRIP_TO)) { if (TRIP.touched.has(k) || (calm && !['levels', 'warmth', 'shadow'].includes(k))) continue;
+    const b = TRIP.base[k]; if (typeof b !== 'number') continue; const v = lerp(b, k === 'levels' ? Math.min(b, to) : Math.max(b, to), f); GLIDE[k] = k === 'levels' ? Math.round(v) : +v.toFixed(3); }
+  // numbers only ever go further out: fewer colour steps, more of the rest
+  for (const [k, v] of Object.entries(TRIP_LOOKS[(TRIP.n - 1) % TRIP_LOOKS.length])) if (!TRIP.touched.has(k)) S[k] = v;
+  S.preset = '';
+}
+function tripTouch(k) { if (!TRIP.base) return; const ks = MACROS[k] ? MACROS[k].at.flatMap(a => Object.keys(a[1])) : PRESETS[k] ? PK : [k]; for (const q of ks) TRIP.touched.add(q); }
+function tripSave(o) { if (!TRIP.base) return o; const c = Object.assign({}, o); for (const k of TRIP_KEYS) if (!TRIP.touched.has(k) && k in TRIP.base) c[k] = TRIP.base[k]; return c; }
 function jump(i) { if (voice) try { voice.pause(); } catch (e) {} audioInit(); bgPlay(); $('#title').classList.remove('on'); $('#end').classList.remove('on'); $('#theend').classList.remove('on'); endShown = false; END.held = 0; END.hover = false; if (voice) try { voice.pause(); } catch (e) {} trans = null; idea = ideaOut = null; enter(i); mode = i === 0 ? 'unlit' : 'play'; window._ul0 = performance.now(); $('#lightme').classList.toggle('on', i === 0); }
 
 /* ---------- the voice moves the style ----------
@@ -4481,9 +4526,10 @@ function paint(R, o) {
   // the flames' centre glides from one scene's to the next: a jump there showed as a broken frame in the middle of a turn
   if (!o.next) { if (!SWC.p) SWC.p = R.swc.slice(); const k2 = 1 - Math.exp(-clamp(clock - SWC.c, 0, .25) * 1.1); SWC.c = clock; SWC.p[0] += (R.swc[0] - SWC.p[0]) * k2; SWC.p[1] += (R.swc[1] - SWC.p[1]) * k2; }
   f2('uSwC', [(SWC.p || R.swc)[0] / H, (SWC.p || R.swc)[1] / H]); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key') === undefined ? .85 : mv('key'));
-  const veil = o.next ? .06 : mode === 'title' ? .5 : mode === 'wait' ? .14 + .3 * ss(0, 7, waitT) * (.75 + .25 * Math.sin(clock * .8)) : mode === 'end' ? .2 + .3 * ss(SEGS[si]._len + 2, SEGS[si]._len + 8, segT) : .06;
+  const iT = !o.next && mode === 'trans' && trans && trans.title ? trans.t : -1;      // from the title: its veil and dimming let go across the turn
+  const veil = o.next ? .06 : iT >= 0 ? lerp(.5, .06, ss(.35, 1, iT)) : mode === 'title' ? .5 : mode === 'wait' ? .14 + .3 * ss(0, 7, waitT) * (.75 + .25 * Math.sin(clock * .8)) : mode === 'end' ? .2 + .3 * ss(SEGS[si]._len + 2, SEGS[si]._len + 8, segT) : .06;
   const vk = Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35;                 // while a panel waits, or at the end, the flames stay a border: they do not grow with the swirl strength
-  f1('uVeil', Math.max(veil * (mode === 'wait' || mode === 'end' ? Math.min(vk, 1.25) : vk), (R.veil || 0) * vk)); f1('uFade', !o.next && mode === 'title' ? .85 : 1); f1('uPeek', o.next ? 0 : PEEK.a); f1('uBlow', S.blow === undefined ? .6 : S.blow); f1('uPeekDir', PEEK.d);
+  f1('uVeil', Math.max(veil * (mode === 'wait' || mode === 'end' ? Math.min(vk, 1.25) : vk), (R.veil || 0) * vk)); f1('uFade', !o.next && mode === 'title' ? .85 : iT >= 0 ? lerp(.85, 1, ss(.2, .6, iT)) : 1); f1('uPeek', o.next ? 0 : PEEK.a); f1('uBlow', S.blow === undefined ? .6 : S.blow); f1('uPeekDir', PEEK.d);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
@@ -4498,7 +4544,8 @@ function drawFrame() {
   const capT = baked() && mode === 'play' && segT < s._len ? audioAt(si, segT) : null;
   voiceFeel(capT && !capT.hold ? capT.a : null); BOIL = mv('boil') * 1.5;
   const talking = mode === 'play' && b && b.say && !b.echo && (capT ? !capT.hold && speakingAt(capT.a) : segT < T[bi].t + T[bi].d - .2);
-  const st = { t: segT, c: clock, title: mode === 'title' || mode === 'mark', unlit: mode === 'unlit',
+  const intro = mode === 'trans' && trans && trans.intro;                     // the turn from the title (or the end) into the first room: unlit after it turns
+  const st = { t: segT, c: clock, title: mode === 'title' || mode === 'mark' || (intro && !trans.sw && trans.title), unlit: mode === 'unlit' || (intro && (trans.sw || trans.title)),
     mouth: talking ? .2 + .8 * Math.abs(Math.sin(clock * 9.7)) * Math.abs(Math.sin(clock * 3.3 + 1)) : 0,
     blink: (clock % 4.3) < .14, at: n => actAt[n] === undefined ? -1 : segT - actAt[n],
     echo: mode === 'play' && b && b.echo ? 1 : 0, a: capT && !capT.hold ? capT.a : null };
@@ -4647,9 +4694,9 @@ const CTL = [
    line colour) is taken from the nearer one. The built-in settings sit exactly on an anchor of each dial. */
 const MACROS = {
   mTex: { name: 'texture', tip: 'From clean and fine to raw, coarse and shivering.', at: [
-    [0, { pix: 1.5, line: 1.2, boil: .3, levels: 32, hold: 1, inkAlpha: 1, formLight: .5 }],
-    [.55, { pix: 2.5, line: .4, boil: 2.3, levels: 12, hold: 2, inkAlpha: 0, formLight: .8 }],
-    [1, { pix: 6, line: 2.2, boil: 3, levels: 5, hold: 3, inkAlpha: 1, formLight: 1 }]] },
+    [0, { pix: 1.5, line: 1.2, boil: .3, levels: 32, hold: 1, formLight: .5 }],      // the traced line (ink) is not on this dial: it stays off unless set by hand in the advanced column
+    [.55, { pix: 2.5, line: .4, boil: 2.3, levels: 12, hold: 2, formLight: .8 }],
+    [1, { pix: 6, line: 2.2, boil: 3, levels: 5, hold: 3, formLight: 1 }]] },
   mLight: { name: 'night', tip: 'From a warm lamp-lit room to deep blue night.', at: [
     [0, { palette: 'umber', warmth: 1.4, key: .3, shadow: .8, swirlHue: 'fire', inkCol: '' }],
     [.25, { palette: 'oxblood', warmth: 1.15, key: .7, shadow: 1.6, swirlHue: 'rose', inkCol: '#1c0609' }],
@@ -4776,10 +4823,10 @@ function buildPanel() {
     m.addEventListener('pointerenter', () => { $('#lookName').textContent = MACROS[k].name; $('#lookName').classList.add('on'); });
     m.addEventListener('focus', () => { $('#lookName').textContent = MACROS[k].name; $('#lookName').classList.add('on'); });
     for (const ev of ['pointerleave', 'blur']) m.addEventListener(ev, () => { if (!m._d) $('#lookName').classList.remove('on'); }); }
-  $('#lookReset').onclick = () => { for (const k of Object.keys(MACROS)) { S[k] = DEF[k]; const el = $('#c-' + k); el.value = DEF[k]; if (el._m) el._m(); macroApply(k); } saveStyle(); };
+  $('#lookReset').onclick = () => { for (const k of Object.keys(MACROS)) { tripTouch(k); S[k] = DEF[k]; const el = $('#c-' + k); el.value = DEF[k]; if (el._m) el._m(); macroApply(k); } saveStyle(); };
   host.oninput = $('#dials').oninput = e => {
     const k = e.target.dataset.k; if (!k) return; const v = e.target.value;
-    S[k] = e.target.type === 'range' || k === 'hold' ? +v : v;
+    S[k] = e.target.type === 'range' || k === 'hold' ? +v : v; if (k === 'inkAlpha') S.inkByHand = true; tripTouch(k);
     if (MACROS[k]) { macroApply(k); saveStyle(); return; }
     if (PK.includes(k) && S.preset) { S.preset = ''; host.querySelectorAll('[data-p]').forEach(b => b.setAttribute('aria-pressed', 'false')); }   // changed by hand: it is no longer that preset
     if (k === 'pix') GLIDE._resize = true; delete GLIDE[k]; saveStyle();
@@ -4789,7 +4836,7 @@ function buildPanel() {
     b.onpointerleave = () => { buildPanel._skip = null; if (b._back) { Object.assign(S, b._back); b._back = null; } };
     b.onclick = () => { const back = b._back; b._back = null;
       if (S.preset === n) { Object.assign(S, S.presetBack || pickLook(DEF)); S.preset = ''; }       // the lit one again: back to what was there before
-      else { if (!S.preset) S.presetBack = back || pickLook(S); Object.assign(S, PRESETS[n]); S.preset = n; }
+      else { if (!S.preset) S.presetBack = back || pickLook(S); Object.assign(S, PRESETS[n]); S.preset = n; } tripTouch(n);
       buildPanel._skip = n; saveStyle(); buildPanel(); }; }                                        // no preview again until the pointer has left and come back
   // materials: one swatch per named material in the loaded cels
   const used = new Set(); for (const c of Object.values(CELS)) for (const m of c.mats || []) if (m !== 'ink') used.add(m);
@@ -4884,7 +4931,9 @@ function boot() {
     P.addEventListener('pointerenter', () => clearTimeout(tm)); P.addEventListener('pointerleave', later);
     B.addEventListener('click', () => { if (P.classList.contains('on') && !B.matches(':hover')) P.classList.remove('on'); else { open(); later(); } }); }
   $('#closeBtn').addEventListener('click', () => $('#panel').classList.remove('on'));
-  $('#replay').addEventListener('click', () => jump(0));
+  $('#replay').addEventListener('click', () => { if (mode === 'trans') return; tripNext(); if (voice) try { voice.pause(); } catch (e) {} audioInit(); bgPlay();
+    $('#end').classList.remove('on'); $('#theend').classList.remove('on'); endShown = false; END.held = 0; END.hover = false; idea = ideaOut = null;
+    sfx('whoosh', si); trans = { t: 0, to: 0, from: si, sw: 0, back: 'unlit', intro: 1 }; mode = 'trans'; });      // a turn of flames from the end back to the first room, further out each time      // a turn of flames back to the first room, further out each time
   $('#c-captions').addEventListener('change', e => { S.captions = e.target.checked; document.body.classList.toggle('nocap', !S.captions); saveStyle(); });
   $('#c-sound').addEventListener('change', e => { S.sound = e.target.checked; if (master) master.gain.value = S.sound ? .8 : 0; saveStyle(); });
   $('#c-amb').addEventListener('input', e => { S.amb = +e.target.value; if (bedBus) bedBus.gain.value = S.amb; saveStyle(); });
