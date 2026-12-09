@@ -44,6 +44,10 @@
     // Via Voce stage (viavoce.js): 1 = slides, images, video, tetris and a caption plate around the captions
     stage: 0, vvTheme: "nocturnal-heresy", vvIdiom: "studio", vvVoice: "body", upcoming: "hidden", history: 1, grain: 0.14,
     decayFloor: 4.5, hairlines: 1, deck: null, deckOn: 1, vvSeed: "",
+    // Sunset (sunset.js): 1 = the captions stand in a meadow at sunset, gold at the first word and night at the last, lit by it.
+    // The three dials (texture, night, flow) and the words' light; sunPal "" = the night dial's palette; sunDepth "among" = the
+    // nearest seed heads cross in front of the words, "front" = nothing does
+    sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
@@ -82,6 +86,8 @@
       weightAmt: 0.9, sizeAmt: 0.2, lift: 1.2, tilt: 0.6, stretch: 0.8, attack: 0.4, trace: 0.6 },
     Ticker: { palette: "Marigold", font: "Hanken Grotesk", placement: "ticker", size: 76, weight: 500, unit: "word", entrance: "rise", enterMs: 160,
       after: "settle", weightAmt: 0.7, sizeAmt: 0.15, lift: 0.3, tilt: 0, stretch: 0.2, attack: 0.3 },
+    Sunset: { palette: "Paper", font: "Fraunces", size: 92, weight: 360, maxLines: 3, lineHeight: 1.18, position: 0.4, width: 0.72, unit: "word", entrance: "fade", enterMs: 340,
+      after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 1 },
     Plain: { palette: "Ink", font: "Inter", size: 72, weight: 450, maxLines: 2, unit: "word", entrance: "fade", enterMs: 120, after: "settle",
       ghost: 0.35, weightAmt: 0, sizeAmt: 0, lift: 0, tilt: 0, stretch: 0, attack: 0, emphasis: 0, semantic: 0, recede: 0, trace: 0 },
   };
@@ -277,6 +283,12 @@
     if (!best.length) return null;
     return (best.length > 1 && best[1].C > best[0].C + 0.03 ? best[1] : best[0]).hx;
   }
+  /* on the Sunset ground the words stand in the picture, which runs from gold to night: the lighter of the palette's two inks
+     becomes the ink, measured against a dark ground (the scene lights them, and keeps their contrast, in sunset.js) */
+  function onPicture(pal) {
+    const ink = lum(pal.bg) > lum(pal.ink) ? pal.bg : pal.ink;
+    return { bg: "#14100f", ink, neutral: mix(ink, "#14100f", 0.45), accent: pal.accent };
+  }
   function themePalette(pal, names, colors) {
     const gold = themeColors(pal, Math.max(8, names.length));
     return names.map((n, i) => { const c = NOTION_COL[(colors || [])[i]]; return (c && hueColor(pal, c[0], c[1])) || gold[i % gold.length]; });
@@ -365,7 +377,7 @@
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"];
     const S = P.size * (Math.min(W, H) / 1080);
     const F = FONTS[P.font] || FONTS.Inter, [wmin, wmax] = F.w;
-    const pal = P.palObj || PALETTES[P.palette] || PALETTES.Blush;
+    const pal = P.palObj || (+P.sun ? onPicture(PALETTES[P.palette] || PALETTES.Blush) : PALETTES[P.palette] || PALETTES.Blush);
     // themes: the recording's list (glossary order) plus any theme a studio edit names that the list lacks
     const themes = (data.themes || []).slice(), tcolors = (data.themeColors || []).slice();
     Object.values(P.thEdits || {}).forEach((v) => { if (typeof v === "string" && v && !themes.includes(v)) { themes.push(v); tcolors.push(null); } });
@@ -750,8 +762,15 @@
     ctx.restore();
   }
   function draw(ctx, scene, t) {
+    if (root.SUN && scene.P && +scene.P.sun && !CLEAR) return root.SUN.draw(ctx, scene, t, clearDraw);
     if (scene.runs) return drawRuns(ctx, scene, t);
     return drawScene(ctx, scene, t);
+  }
+  /* the captions with no ground of their own (the Sunset ground lies under them); VV.draw reads the same flag */
+  let CLEAR = false;
+  function clearDraw(ctx, scene, t) {
+    CLEAR = true; root.__vcClear = true;
+    try { return scene.runs ? drawRuns(ctx, scene, t) : drawScene(ctx, scene, t); } finally { CLEAR = false; root.__vcClear = false; }
   }
   /* which look is on screen: the run being spoken; across an edge, both, through the stretch's transition
      (it starts a little before the new run's first word, so the new look is in place when the word is heard) */
@@ -863,7 +882,7 @@
     if (scene.vv && root.VV) return root.VV.draw(ctx, scene, t);
     const { W, H, P, pal, S } = scene, boxes = [];
     { const o = scene.onsets; let lo = 0, hi = o.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (o[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; } scene.cur = k; }
-    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = 1; if (!CLEAR) { ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H); }
     if (scene.placement === "page") {
       const L = scene.lines, k = findLast(L, t, "start");
       const lh = scene.pitchLH, n = P.maxLines;

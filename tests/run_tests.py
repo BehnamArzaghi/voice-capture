@@ -1713,7 +1713,69 @@ async def t_tidy(p, base):
         H.CAPS, H.EDITS = old
 
 
-GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "tidy": t_tidy}
+async def t_sunset(p, base):
+    """The Sunset ground: switched on from its control as one undo step and saved with the look; the picture keeps moving while
+    paused; ] steps a paragraph with a turn and the label follows; the Sunset look carries it; the scrub's preview gets a flat sky"""
+    d = tempfile.mkdtemp(); cap = json.load(open(H.FX["captions"])); n = len(cap["data"]["words"])
+    cap["data"]["paras"] = {"from": 0, "at": [0, n // 3, (2 * n) // 3]}
+    capf = os.path.join(d, "caps.json"); json.dump(cap, open(capf, "w"))
+    old = H.CAPS; H.CAPS = capf
+    try:
+        for name, w, hh, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+            b, pg, errs = await H.page(p, w, hh, mob)
+            await pg.goto(f"{base}/studio.html?id={H.AID}")
+            await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(400)
+            if mob: await pg.tap("#txswap")
+            else: await pg.keyboard.press("2")
+            await pg.wait_for_timeout(500)
+            if mob: await pg.evaluate("setP({sun: 1})")
+            else:
+                await pg.evaluate("document.querySelector('#txctl details[data-sec=sunset]').open = true")
+                await pg.click("#txctl [data-k=sun]")
+            await pg.wait_for_timeout(900)
+            C(await pg.evaluate("+window.__studio.P.sun") == 1, f"sunset {name}: the switch puts the captions in the meadow")
+            gl = await pg.evaluate("SUN.ok()")
+            if not mob:
+                C(await pg.evaluate("[...document.querySelectorAll('#txctl [data-sec=sunset] .fxc')].filter(e => e.offsetParent).length") == 8, "sunset desk: its dials show once it is on")
+                C(await pg.evaluate("recipe().sun") == 1, "sunset desk: the look's recipe keeps it")
+            px = await pg.evaluate("(() => { const g = cv.getContext('2d'), d = g.getImageData(0, 0, cv.width, cv.height).data, S = new Set(); for (let i = 0; i < d.length; i += 4 * 97) S.add(d[i] >> 4 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4) << 8); return S.size; })()")
+            C(px > 40, f"sunset {name}: the picture is a scene, not a flat ground" + ("" if gl else " (no WebGL2 here: the flat sky)"), px)
+            if gl:
+                f0 = await pg.evaluate("(() => { const g = cv.getContext('2d'); return Array.from(g.getImageData(0, 0, cv.width, cv.height / 2).data.filter((_, i) => i % 389 === 0)).join(); })()")
+                await pg.wait_for_timeout(1200)
+                f1 = await pg.evaluate("(() => { const g = cv.getContext('2d'); return Array.from(g.getImageData(0, 0, cv.width, cv.height / 2).data.filter((_, i) => i % 389 === 0)).join(); })()")
+                C(f0 != f1 and await pg.evaluate("au.paused"), f"sunset {name}: the meadow moves while playback is paused")
+            lab0 = await pg.evaluate("document.querySelector('#stage .xhour').textContent")
+            C(lab0.startswith("gold") and "of 3" in lab0, f"sunset {name}: the label names the hour and the paragraph", lab0)
+            t0 = await pg.evaluate("au.currentTime")
+            if mob: await pg.tap("#stage .xpara.nx")
+            else: await pg.hover("#stage"); await pg.wait_for_timeout(450); await pg.click("#stage .xpara.nx")
+            await pg.wait_for_timeout(300); C(await pg.evaluate("SUN.turning()") or not gl, f"sunset {name}: a step turns the picture")
+            await pg.wait_for_timeout(1500)
+            t1 = await pg.evaluate("au.currentTime"); want = cap["data"]["words"][n // 3]["s"]
+            lab1 = await pg.evaluate("document.querySelector('#stage .xhour').textContent")
+            C(abs(t1 - (want - 0.35)) < 0.4 and "2 of 3" in lab1, f"sunset {name}: next goes to the next paragraph", [t0, t1, want, lab1])
+            C(await pg.evaluate("au.paused"), f"sunset {name}: the arrow is not a tap on the picture (playback stays paused)")
+            await pg.screenshot(path=f"{H.OUT}/sunset_{name}.png")
+            if not mob:
+                await pg.keyboard.press("["); await pg.wait_for_timeout(1700)
+                C("1 of 3" in await pg.evaluate("document.querySelector('#stage .xhour').textContent"), "sunset desk: [ goes back a paragraph")
+                await pg.click("#txctl [data-k=sun]"); await pg.wait_for_timeout(300)
+                C(await pg.evaluate("+window.__studio.P.sun") == 0 and not await pg.evaluate("document.getElementById('stage').classList.contains('xsun')"), "sunset desk: off again, the arrows and label go")
+                await pg.click("#txundo"); await pg.wait_for_timeout(300)
+                C(await pg.evaluate("+window.__studio.P.sun") == 1, "sunset desk: one undo brings it back")
+                await pg.evaluate("document.querySelector('#txctl details[data-sec=looks]').open = true")
+                await pg.click("#txctl .lk[data-look=Sunset]"); await pg.wait_for_timeout(400)
+                C(await pg.evaluate("window.__studio.P.preset") == "Sunset" and await pg.evaluate("+window.__studio.P.sun") == 1, "sunset desk: the Sunset look carries the ground")
+                ok = await pg.evaluate("(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d'); g.setTransform(320 / scene.W, 0, 0, 320 / scene.W, 0, 0); VC.draw(g, scene, 3); const d = g.getImageData(0, 0, 4, 4).data; return d[3] === 255; })()")
+                C(ok, "sunset desk: another canvas (the scrub's preview) gets the hour's sky")
+            C(not errs, f"sunset {name}: no page errors", errs[:3])
+            await b.close()
+    finally:
+        H.CAPS = old
+
+
+GROUPS = {"library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

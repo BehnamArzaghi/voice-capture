@@ -828,3 +828,17 @@ html.touch #tx .xhist button small::before{content:"↺ ";color:var(--accent-tex
 #tx #txsel.dock.slim .srow{display:grid;grid-template-columns:repeat(auto-fit,minmax(32px,1fr));justify-items:stretch;padding:2px 0 4px}
 #tx #txsel.dock.slim .srow .ib{min-width:0;width:100%;padding:0}
 #tx #txsel.dock.slim .srow .sep{display:none}
+
+/* Sunset (sunset.js): the arrows at the picture's edges step a paragraph; the label names the hour and the paragraph. They rest
+   hidden and come up with the pointer over the picture, after a step, or always faintly on a touch screen. */
+#tx #stage .xpara,#tx #stage .xhour{display:none}
+#tx #stage.xsun .xpara{display:grid;place-items:center;position:absolute;top:50%;translate:0 -50%;z-index:4;width:34px;height:58px;padding:0;border:0;border-radius:var(--radius);background:color-mix(in srgb,#000 24%,transparent);color:#fbf3e4;opacity:0;cursor:pointer;transition:opacity var(--duration-settle) var(--i-ease),background var(--duration-tap) var(--i-ease)}
+#tx #stage.xsun .xpara.pv{left:8px}
+#tx #stage.xsun .xpara.nx{right:8px}
+#tx #stage.xsun:hover .xpara,#tx #stage.xsun.xwake .xpara{opacity:.8}
+#tx #stage.xsun .xpara:hover,#tx #stage.xsun .xpara:focus-visible{opacity:1;background:color-mix(in srgb,#000 42%,transparent)}
+#tx #stage.xsun .xpara:disabled{opacity:0;pointer-events:none}
+#tx #stage.xsun .xhour{display:block;position:absolute;left:12px;top:10px;z-index:4;pointer-events:none;font:500 10.5px/1 var(--font-ui);letter-spacing:.14em;text-transform:uppercase;color:#fbf3e4;text-shadow:0 0 .6em #000,0 0 .2em #000;opacity:0;transition:opacity var(--duration-settle) var(--i-ease)}
+#tx #stage.xsun:hover .xhour,#tx #stage.xsun.xwake .xhour{opacity:.85}
+@media (hover:none){#tx #stage.xsun .xpara{opacity:.5;top:auto;bottom:10px;translate:none;height:44px}#tx #stage.xsun .xhour{opacity:.7}}  /* low on a phone, clear of the panel handles at the screen's edges */
+@media (prefers-reduced-motion:reduce){#tx #stage.xsun .xpara,#tx #stage.xsun .xhour{transition:none}}

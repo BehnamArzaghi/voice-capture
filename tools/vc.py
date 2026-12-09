@@ -1707,9 +1707,9 @@ async function vcThumb(data, TH, P, scale) {
 
 
 def _stage_js():
-    """viavoce.tokens.js + viavoce.js (the Via Voce stage), loaded after the engine in the render page."""
+    """viavoce.tokens.js + viavoce.js (the Via Voce stage) and sunset.js (the Sunset ground), loaded after the engine in the render page."""
     d = os.path.dirname(ENGINE)
-    return "".join(f"<script>{open(os.path.join(d, n)).read()}</script>" for n in ("viavoce.tokens.js", "viavoce.js") if os.path.exists(os.path.join(d, n)))
+    return "".join(f"<script>{open(os.path.join(d, n)).read()}</script>" for n in ("viavoce.tokens.js", "viavoce.js", "sunset.js") if os.path.exists(os.path.join(d, n)))
 
 
 def _render_page(out, extra=""):

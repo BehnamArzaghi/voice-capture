@@ -1,0 +1,698 @@
+/* Sunset: a ground for the captions (look key `sun`). A meadow at sunset seen low through tall grass toward a far line of trees,
+   drawn the way Technically Speaking is drawn: two 2D layers (A colour, D light response: r key, g fill, b own light) lit in one
+   WebGL2 pass, with grain, boil, colour steps, a palette and flame turns. The hour follows the recording: gold at its first word,
+   night at its end. The captions are drawn by engine.js onto a clear layer and lit by the scene in a second pass: the sky fills
+   them, the sun spills on their faces and rims the edges that face it, mist lies over them near the horizon, the nearest seed heads
+   cross in front, and a contrast floor keeps them readable at every hour. engine.js hands a frame here when P.sun is on
+   (VC.draw -> SUN.draw); any other canvas (the scrub's preview) gets the hour's sky, flat. window.SUN. */
+(function (root) {
+  "use strict";
+  const doc = root.document; if (!doc) return;
+  const H = 900, TAU = Math.PI * 2; let W = 1600;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  /* ---------- style: built from the look's sun keys (the three dials first, then what is set by hand) ---------- */
+  const DEF = { pix: 2.5, line: .4, boil: 2.3, palette: 'wake', warmth: .85, shadow: 2.9, key: 1, levels: 12, liquid: 2.4, hold: 2,
+    swirlKind: 'marble', swirlHue: 'ultraviolet', swirlAmt: 3.85, seed: 492, react: 1.1, wind: 1, life: 1, mist: 1, blow: .6,
+    inkAlpha: 0, inkGrow: 0, inkCol: '#2e0a2a', formLight: .8, mats: {}, lit: 1, contrast: 3, depth: 'among' };
+  /* The three dials of Technically Speaking. Each runs through a few anchor looks; the built-in settings sit on an anchor of each. */
+  const MACROS = {
+    sunTex: [[0, { pix: 1.5, line: 1.2, boil: .3, levels: 32, hold: 1, inkAlpha: 1, formLight: .5 }],
+      [.55, { pix: 2.5, line: .4, boil: 2.3, levels: 12, hold: 2, inkAlpha: 0, formLight: .8 }],
+      [1, { pix: 6, line: 2.2, boil: 3, levels: 5, hold: 3, inkAlpha: 1, formLight: 1 }]],
+    sunNight: [[0, { palette: 'umber', warmth: 1.4, key: .3, shadow: .8, swirlHue: 'fire', inkCol: '' }],
+      [.25, { palette: 'oxblood', warmth: 1.15, key: .7, shadow: 1.6, swirlHue: 'rose', inkCol: '#1c0609' }],
+      [.45, { palette: 'sodium', warmth: .9, key: .9, shadow: 2.1, swirlHue: 'peacock', inkCol: '#0b1519' }],
+      [.7, { palette: 'wake', warmth: .85, key: 1, shadow: 2.9, swirlHue: 'ultraviolet', inkCol: '#2e0a2a' }],
+      [1, { palette: 'nocturne', warmth: .6, key: 1.5, shadow: 4, swirlHue: 'absinthe', inkCol: '#06101c' }]],
+    sunFlow: [[0, { liquid: 0, react: 0, swirlAmt: .6, swirlKind: 'ribbons', wind: .3 }],
+      [.6, { liquid: 2.4, react: 1.1, swirlAmt: 3.85, swirlKind: 'marble', wind: 1 }],
+      [1, { liquid: 3, react: 2, swirlAmt: 5, swirlKind: 'vortex', wind: 2.6 }]] };
+  const KEYS = { sunTex: .55, sunNight: .7, sunFlow: .6, sunPal: '', sunLit: 1, sunContrast: 3, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: 'among' };
+  function macro(at, t) {
+    let i = 0; while (i < at.length - 2 && t > at[i + 1][0]) i++;
+    const [t0, a] = at[i], [t1, b] = at[i + 1], u = clamp((t - t0) / (t1 - t0)), out = {};
+    for (const k of Object.keys(a)) out[k] = typeof a[k] === 'number' ? (k === 'hold' || k === 'levels' ? Math.round(lerp(a[k], b[k], u)) : lerp(a[k], b[k], u)) : (u < .5 ? a : b)[k];
+    if (out.pix) out.pix = Math.round(out.pix * 4) / 4;
+    return out;
+  }
+  let S = Object.assign({}, DEF), SKEY = '';
+  const num = (v, d) => (v === undefined || v === null || v === '' || isNaN(+v) ? d : +v);
+  function styleFrom(P) {
+    const v = {}; for (const [k, d] of Object.entries(KEYS)) v[k] = P[k] === undefined ? d : P[k];
+    const key = JSON.stringify(v); if (key === SKEY) return S; SKEY = key;
+    const s = Object.assign({}, DEF, macro(MACROS.sunTex, num(v.sunTex, .55)), macro(MACROS.sunNight, num(v.sunNight, .7)), macro(MACROS.sunFlow, num(v.sunFlow, .6)));
+    if (v.sunPal && PAL[v.sunPal]) s.palette = v.sunPal;
+    s.wind *= num(v.sunWind, 1); s.mist = num(v.sunMist, 1); s.life = num(v.sunLife, 1); s.seed = num(v.sunSeed, 492) | 0;
+    s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
+    if (s.pix !== S.pix) want.resize = true;
+    S = s; LAYKEY = ''; return S;
+  }
+  const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
+  function hash(i, j) {
+    let h = Math.imul(i | 0, 374761393) ^ Math.imul((j | 0) + (S.seed | 0) * 131, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+    return (h >>> 0) / 2147483648 - 1;
+  }
+  const PAL = {
+    umber: { amb: [.20, .145, .14], sat: 1, ts: [1, .96, .94], tl: [1, 1, 1] },
+    wake: { amb: [.21, .2, .38], sat: 1.5, ts: [.85, .95, 1.3], tl: [1.12, 1, .86] },
+    nocturne: { amb: [.10, .15, .25], sat: 1.1, ts: [.8, .95, 1.2], tl: [1.05, 1, .95] },
+    absinthe: { amb: [.10, .21, .13], sat: 1.2, ts: [.85, 1.1, .9], tl: [1.05, 1.05, .8] },
+    ink: { amb: [.18, .17, .16], sat: .12, ts: [1, .97, .92], tl: [1, .98, .94] },
+    sodium: { amb: [.07, .14, .16], sat: 1.25, ts: [.68, 1.02, 1.14], tl: [1.2, 1, .68] },
+    oxblood: { amb: [.21, .07, .09], sat: 1.15, ts: [1.18, .76, .82], tl: [1.07, 1, .88] },
+    riso: { amb: [.27, .08, .2], sat: 1.5, ts: [1.36, .58, 1.02], tl: [.7, 1.18, 1.1] } };
+  const HUES = {
+    fire: [[.36, .05, .03], [1, .42, .1], [1, .92, .66]], absinthe: [[.02, .2, .12], [.22, .84, .48], [.92, 1, .7]],
+    ultraviolet: [[.11, .03, .28], [.54, .24, 1], [1, .62, .92]], peacock: [[.02, .15, .25], [.07, .71, .79], [.96, .89, .48]],
+    rose: [[.25, .02, .13], [1, .24, .5], [1, .82, .7]] };
+  const KINDS = ['tongues', 'vortex', 'marble', 'ribbons', 'embers'];
+
+  /* ---------- layers: A colour, D light response, F what stands in front of the words (the nearest seed heads) ---------- */
+  const mkc = () => doc.createElement('canvas');
+  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), view = mkc();
+  let gA = cA.getContext('2d'), gD = cD.getContext('2d');
+  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gNull = mkc().getContext('2d');
+  let gl = null, RW = 640, RH = 360, OW = 0, OH = 0;
+  const want = { resize: true };
+  function resize() {
+    RW = Math.max(96, Math.round(W / S.pix)); RH = Math.max(96, Math.round(H / S.pix));
+    for (const c of [cA, cD, cF]) { c.width = RW; c.height = RH; }
+    if (gl) { gl.bindTexture(gl.TEXTURE_2D, TX.scene); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, RW, RH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
+    want.resize = false; want.scene = true;
+  }
+
+  /* ---------- drawing primitives (Technically Speaking's) ---------- */
+  let pid = 0, BOIL = 0, bseed = 0, SCL = 1, FR = 0;
+  function mk(a, close) {
+    const n = a.length >> 1, q = new Array(n);
+    for (let i = 0; i < n; i++) { let x = a[2 * i], y = a[2 * i + 1];
+      if (BOIL) { pid++; const b = BOIL / SCL; x += hash(pid, bseed) * b; y += hash(pid + 5003, bseed) * b; } q[i] = [x, y]; }
+    const p = new Path2D();
+    if (close) { const l = q[n - 1]; p.moveTo((l[0] + q[0][0]) / 2, (l[1] + q[0][1]) / 2);
+      for (let i = 0; i < n; i++) { const c = q[i], d = q[(i + 1) % n]; p.quadraticCurveTo(c[0], c[1], (c[0] + d[0]) / 2, (c[1] + d[1]) / 2); } p.closePath(); }
+    else { p.moveTo(q[0][0], q[0][1]); for (let i = 1; i < n - 1; i++) { const c = q[i], d = q[i + 1]; p.quadraticCurveTo(c[0], c[1], (c[0] + d[0]) / 2, (c[1] + d[1]) / 2); } p.lineTo(q[n - 1][0], q[n - 1][1]); }
+    return p;
+  }
+  const dcol = (r, g, b) => `rgb(${clamp(r) * 255 | 0},${clamp(g) * 255 | 0},${clamp(b) * 255 | 0})`;
+  function emis(a, col, al = 1) { const p = mk(a, 1); gA.fillStyle = col; gA.fill(p); gD.globalCompositeOperation = 'source-over'; gD.fillStyle = dcol(0, 0, al); gD.fill(p); return p; }
+  function ink(a, w = 1.5, col = '#1c0e0a', close = 0) { const p = mk(a, close); gA.strokeStyle = col; gA.lineWidth = w * 1.5 * mv('line') / SCL; gA.lineCap = gA.lineJoin = 'round'; gA.stroke(p); return p; }
+  function X(tx, ty, r, sx, sy, fn) {
+    for (const g of [gA, gD]) { g.save(); g.translate(tx, ty); g.rotate(r); g.scale(sx, sy); }
+    const o = SCL; SCL *= Math.abs(sy); fn(); SCL = o; gA.restore(); gD.restore();
+  }
+  function ell(x, y, rx, ry, n = 10) { const a = []; for (let i = 0; i < n; i++) { const t = i / n * TAU; a.push(x + Math.cos(t) * rx, y + Math.sin(t) * ry); } return a; }
+
+  /* ---------- pass 1: the scene, at the grain's size (Technically Speaking's shader, without its smoke and peeks) ---------- */
+  const VS = `#version 300 es
+in vec2 a; out vec2 v;
+void main(){ v=vec2(a.x*.5+.5, .5-a.y*.5); gl_Position=vec4(a,0.,1.); }`;
+  const FS = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D uA,uD;
+uniform float uT,uSeed,uTrans,uSwAmt,uLiquid,uLevels,uVeil,uSat,uHalo,uKey,uBlow,AR;
+uniform int uKind;
+uniform vec3 uL1,uL2,uAmb,uC1,uC2,uC3,uTintS,uTintL;
+uniform vec4 uL1c,uL2c,uWind;
+uniform vec2 uSwC;
+float h1(vec2 p){ p+=uSeed*7.31; vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
+float bayer(vec2 p){ ivec2 i=ivec2(mod(p,4.)); int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(b[i.y*4+i.x])/16.; }
+mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }
+float swirl(vec2 p,float t,int kind,vec2 c){
+  vec2 q=p-c;
+  if(kind==0){ vec2 w=vec2(fbm(q*2.+vec2(0.,t*.9)),fbm(q*2.+vec2(5.2,t*.7)))-.5; float f=fbm(vec2(q.x*3.+w.x*2.4,q.y*1.5+t*1.5+w.y*1.2)); return pow(f,1.25)*1.75; }
+  if(kind==1){ float r=length(q)+1e-3,a=atan(q.y,q.x); a+=1.3/(r+.22)+t*.6; vec2 s=vec2(cos(a),sin(a))*r;
+    float f=fbm(s*3.2+fbm(s*2.-t*.3)*1.6); float arms=.5+.5*sin(a*3.+log(r)*6.-t*2.); return f*(.55+1.1*arms)*1.25; }
+  if(kind==2){ vec2 w1=vec2(fbm(q*1.5+t*.16),fbm(q*1.5+3.1-t*.12)); vec2 w2=vec2(fbm(q*1.5+w1*3.+1.7),fbm(q*1.5+w1*3.+9.2));
+    float f=fbm(q*1.5+w2*3.2); return smoothstep(.22,.75,f)*1.15+.16*sin(f*24.+t); }
+  if(kind==3){ float y=q.y+(fbm(q*1.3+vec2(t*.2,0.))-.5)*1.3,f=0.;
+    for(int i=0;i<3;i++){ float k=float(i); float b=abs(sin(y*(5.+k*3.)+t*(.7+k*.4)+fbm(q*2.+k*4.)*4.)); f+=pow(1.-b,5.)*(1.-k*.22); } return f*.95; }
+  vec2 g=q*vec2(16.,5.); g.y+=t*2.2; g.x+=sin(g.y*.5+t)*.5; vec2 id=floor(g),f=fract(g)-.5; vec2 off=vec2(h1(id),h1(id+19.7))-.5;
+  float on=step(.62,h1(id+7.3)); float d=length((f-off*.5)*vec2(1.,.28)); float sp=on*smoothstep(.1,0.,d)*(.5+.5*sin(t*5.+h1(id+3.)*40.));
+  vec2 w=vec2(fbm(q*2.+vec2(0.,t*.9)),fbm(q*2.+vec2(5.2,t*.7)))-.5; return sp*1.5+pow(fbm(vec2(q.x*2.6+w.x*2.,q.y*1.4+t*1.3+w.y)),1.3)*1.35; }
+vec3 ramp(float f){ f=clamp(f,0.,1.5); vec3 c=mix(vec3(0.),uC1,smoothstep(0.,.34,f)); c=mix(c,uC2,smoothstep(.3,.68,f)); return mix(c,uC3,smoothstep(.66,1.1,f)); }
+vec2 blow(vec2 p){ vec2 r=p-uWind.xy; return uWind.zw*2.4*exp(-dot(r,r)/.11); }
+vec3 scene(vec2 uv,vec2 p){
+  uv=clamp(uv,vec2(.001),vec2(.999));
+  vec3 alb=texture(uA,uv).rgb,dat=texture(uD,uv).rgb;
+  float d1=length(p-uL1.xy)/uL1.z*(1.+.7*uKey),l1=uL1c.a*(1.+.25*uKey)/(1.+d1*d1+.6*uKey*d1*d1*d1*d1);
+  float d2=length(p-uL2.xy)/uL2.z*(1.+.5*uKey),l2=uL2c.a*(1.-.2*uKey)/(1.+d2*d2+.4*uKey*d2*d2*d2*d2);
+  float dn=(bayer(gl_FragCoord.xy)-.5)*.3;
+  float q1=floor(clamp(l1,0.,1.6)*5.+.5+dn)/5., q2=floor(clamp(l2,0.,1.6)*4.+.5+dn)/4.;
+  vec3 col=alb*uAmb*(1.-.72*clamp(uKey,0.,1.2));
+  col+=alb*uL1c.rgb*q1*dat.r; col+=alb*uL2c.rgb*q2*dat.g;
+  col=pow(col,vec3(1.+.32*uKey))*(1.+.22*uKey);
+  col+=alb*dat.b*1.7;
+  col+=uL1c.rgb*uHalo*exp(-pow(length(p-uL1.xy)/(uL1.z*.3),2.))*.5;
+  return col;
+}
+void main(){
+  vec2 p=vec2(v.x*AR,v.y); float k=uTrans;
+  vec2 q=p-uSwC; float r=length(q); q=rot(k*k*6.5*uSwAmt*exp(-r*1.3))*q;
+  vec2 fl=vec2(fbm(p*2.5+uT*.3),fbm(p*2.5+7.+uT*.3))-.5; q+=fl*k*.6*uSwAmt;
+  vec2 sp=uSwC+q; sp+=(vec2(fbm(p*1.6+uT*.25),fbm(p*1.6+4.+uT*.25))-.5)*.008*uLiquid;
+  vec3 col=scene(vec2(sp.x/AR,sp.y),sp);
+  float f=swirl(p-blow(p)*uBlow,uT,uKind,uSwC); vec3 sw=ramp(f*(.42+.6*k));
+  float n=fbm(p*5.+uSeed), m=smoothstep(0.,.4,k*1.5-n*1.4-.05);
+  col=mix(col,sw,m); col+=sw*k*.4*(1.-m);
+  float edge=smoothstep(.3,1.,length((v-.5)*vec2(1.5,1.75))); col+=ramp(f*.8)*uVeil*edge*.75;
+  col*=1.-(.35+.3*uKey)*smoothstep(.45,1.1,length((v-.5)*vec2(1.2,1.5)));
+  float lum=dot(col,vec3(.299,.587,.114)); col=mix(vec3(lum),col,uSat); col*=mix(uTintS,uTintL,smoothstep(0.,.6,lum));
+  col=sqrt(max(col,0.)); col=floor(col*uLevels+.5+(bayer(gl_FragCoord.xy)-.5)*.4)/uLevels; col*=col;
+  o=vec4(col,1.);
+}`;
+  /* ---------- pass 2: the words, at the picture's own size, lit by the scene ----------
+     face: the sky's fill and the ambient, with a little of the sun spilled on it; rim: the sun on the edges that face it;
+     mist laid over them near the horizon; a contrast floor against what lies behind (lighter or darker, whichever keeps them
+     readable); the rim added after the floor; the nearest seed heads in front (depth "among"); the whole layer gone while a
+     turn's flames pass. */
+  const CS = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D uScene,uText,uFore;
+uniform vec3 uL1,uL2,uAmb; uniform vec4 uL1c,uL2c,uMist;
+uniform vec2 uTexel,uMistY,uScTexel;
+uniform float AR,uLit,uContrast,uDepth,uTrans,uRim;
+float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+void main(){
+  vec2 sv=vec2(v.x,1.-v.y);                                          // the scene was drawn into a framebuffer: its rows run bottom up
+  vec3 bg=texture(uScene,sv).rgb; vec4 tx=texture(uText,v);
+  if(tx.a<.004){ o=vec4(bg,1.); return; }
+  vec2 p=vec2(v.x*AR,v.y);
+  vec3 alb=tx.rgb/max(tx.a,.001);
+  float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
+  vec3 face=alb*(uAmb*1.6+uL2c.rgb*l2*.9+uL1c.rgb*l1*.28);
+  vec2 dir=uL1.xy-p; dir=normalize(vec2(dir.x/AR,dir.y)+1e-5)*uTexel*uRim;
+  float a1=texture(uText,v+dir).a,a2=texture(uText,v+dir*2.).a;
+  float rim=clamp(tx.a-.55*a1-.45*a2,0.,1.)*clamp(l1,0.,1.4);
+  vec3 wc=mix(alb,face,uLit);
+  float mb=clamp(1.-abs(v.y-uMistY.x)/uMistY.y,0.,1.); wc=mix(wc,uMist.rgb,mb*mb*uMist.a*uLit);
+  // the ground behind the word, a little blurred so a letter keeps one tone
+  vec3 b=bg*.4; b+=texture(uScene,sv+vec2(uScTexel.x*3.,0.)).rgb*.15; b+=texture(uScene,sv-vec2(uScTexel.x*3.,0.)).rgb*.15;
+  b+=texture(uScene,sv+vec2(0.,uScTexel.y*3.)).rgb*.15; b+=texture(uScene,sv-vec2(0.,uScTexel.y*3.)).rgb*.15;
+  float lb=lum(b),lt=lum(wc),want=uContrast;
+  if(want>1.){
+    float up=want*(lb+.05)-.05, dn=(lb+.05)/want-.05, cr=(max(lt,lb)+.05)/(min(lt,lb)+.05);
+    if(cr<want){
+      bool light=lum(alb)>lb ? up<=1. : dn<0.;
+      if(light){ float g=clamp(up,0.,1.)/max(lt,.02); wc=min(wc*g+vec3(max(0.,up-lt*g)),vec3(1.)); }
+      else { wc*=clamp(max(dn,0.)/max(lt,.001),0.,1.); }
+    }
+  }
+  wc=min(wc+uL1c.rgb*rim*1.6*uLit,vec3(1.));                        // the rim after the floor: the sun's edge stays bright on a dark letter
+  float fa=texture(uFore,v).a*uDepth;
+  float a=tx.a*(1.-uTrans)*(1.-fa);
+  o=vec4(mix(bg,wc,a),1.);
+}`;
+  const TX = {}, UL = {}, UC = {};
+  let prog = null, comp = null, fb = null;
+  function glInit() {
+    gl = view.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false });
+    if (!gl) return false;
+    const sh_ = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x; };
+    const link = (fs) => { const p = gl.createProgram(); gl.attachShader(p, sh_(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh_(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(p)); return null; } return p; };
+    prog = link(FS); comp = link(CS); if (!prog || !comp) { gl = null; return false; }
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    for (const p of [prog, comp]) { const loc = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0); }
+    const tex = (f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return t; };
+    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR);
+    fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, TX.scene, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(prog); gl.uniform1i(gl.getUniformLocation(prog, 'uA'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uD'), 1);
+    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    return true;
+  }
+  const U = (n) => UL[n] || (UL[n] = gl.getUniformLocation(prog, n));
+  const UCo = (n) => UC[n] || (UC[n] = gl.getUniformLocation(comp, n));
+  function up(unit, t, src) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); }
+
+  /* ---------- the parts: every thing in the field is a cel in Technically Speaking's schema (one SVG per part: data-part,
+     data-origin, data-unit, shapes named by material in data-mat, an "ink" group and a "light-key" group), drawn here once from a
+     fixed seed and read back through the same loader as a restyled part would be ---------- */
+  const Y0 = 598;                                                        // the foot of the far trees
+  function prng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const f2 = v => +v.toFixed(2);
+  // a smooth line through points, written with M, C and Z only (what the tracer writes)
+  function crPath(P, closed = true) {
+  const n = P.length, g = i => closed ? P[(i + n) % n] : P[Math.max(0, Math.min(n - 1, i))];
+  let d = `M${f2(P[0][0])},${f2(P[0][1])}`;
+  for (let i = 0; i < (closed ? n : n - 1); i++) { const p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
+    d += `C${f2(p1[0] + (p2[0] - p0[0]) / 6)},${f2(p1[1] + (p2[1] - p0[1]) / 6)} ${f2(p2[0] - (p3[0] - p1[0]) / 6)},${f2(p2[1] - (p3[1] - p1[1]) / 6)} ${f2(p2[0])},${f2(p2[1])}`; }
+  return d + (closed ? 'Z' : '');
+  }
+  // the outline of a strip of varying width along a centre line
+  function ribbon(C, wf) {
+  const n = C.length, L = [], R = [];
+  for (let i = 0; i < n; i++) { const a = C[Math.max(0, i - 1)], b = C[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, w = wf(i / (n - 1));
+    L.push([C[i][0] - dy / l * w, C[i][1] + dx / l * w]); R.push([C[i][0] + dy / l * w, C[i][1] - dx / l * w]); }
+  return L.concat(R.reverse());
+  }
+  function ellP(cx, cy, rx, ry, rot = 0, n = 8, jit = 0, r = null) {
+  const a = [], c = Math.cos(rot), s = Math.sin(rot);
+  for (let i = 0; i < n; i++) { const t = i / n * TAU, k = 1 + (r ? (r() - .5) * 2 * jit : 0), x = Math.cos(t) * rx * k, y = Math.sin(t) * ry * k; a.push([cx + x * c - y * s, cy + x * s + y * c]); }
+  return a;
+  }
+  function svgPart(name, shapes, origin, points) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const s of shapes) for (const p of s.subs) for (const [x, y] of p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const pad = 4, dx = pad - x0, dy = pad - y0, w = Math.ceil(x1 - x0 + pad * 2), h = Math.ceil(y1 - y0 + pad * 2);
+  const grp = id => { const it = shapes.filter(s => s.g === id); if (!it.length) return '';
+    return ` <g id="${id}">\n` + it.map(s => `  <path${s.mat ? ` data-mat="${s.mat}"` : ''} fill="${s.fill}" d="${s.subs.map(p => crPath(p.map(([x, y]) => [x + dx, y + dy]))).join('')}"/>`).join('\n') + '\n </g>\n'; };
+  const pts = Object.entries(points || {}).map(([k, v]) => `${k}:${f2(v[0] + dx)},${f2(v[1] + dy)}`).join(';');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" data-part="${name}" data-origin="${f2(origin[0] + dx)} ${f2(origin[1] + dy)}" data-unit="1"${pts ? ` data-points="${pts}"` : ''}>\n` + grp('ink') + grp('fills') + grp('light-key') + '</svg>\n';
+  }
+  const INKC = '#1c0e0a';
+  // a blade of grass, 200 tall, standing on its origin
+  function bladePart(name, bend, droop, w0, r) {
+  const N = 9, h = 200, C = [];
+  for (let i = 0; i <= N; i++) { const s = i / N; C.push([bend * h * s * s + (r() - .5) * 2.4, -h * (s - droop * s * s * s)]); }
+  const wf = k => s => s >= 1 ? 0 : (w0 * .5 * Math.pow(1 - s, .62) * (1 + .3 * Math.sin(s * 3.3)) + .35) * k;
+  return svgPart(name, [
+    { g: 'ink', mat: 'ink', fill: INKC, subs: [ribbon(C, s => s >= 1 ? .6 : wf(1)(s) + 1.3)] },
+    { g: 'fills', mat: 'grass', fill: '#3f7d2c', subs: [ribbon(C, wf(1))] },
+    { g: 'light-key', fill: '#ffffff', subs: [ribbon(C.slice(1), wf(.42))] }], [0, 0], { tip: C[N] });
+  }
+  // a seed head on its stem, 300 tall: a loose, drooping panicle
+  function stalkPart(name, bend, nb, r) {
+  const h = 300, P = s => [bend * h * s * s, -h * s], stem = []; for (let i = 0; i <= 10; i++) stem.push(P(i / 10));
+  const br = [], seeds = [], lits = [], leaf = [];
+  for (let i = 0; i < nb; i++) {
+    const s = .46 + .52 * (i + r() * .6) / nb, side = (i % 2 ? 1 : -1) * (r() < .15 ? -1 : 1), [bx, by] = P(s), L = (20 + (1 - s) * 190) * (.65 + .5 * r()), up = .5 + .3 * r(), C = [];
+    for (let q = 0; q <= 5; q++) { const u = q / 5; C.push([bx + side * L * (.8 * u - .12 * u * u), by - L * (up * u - (up + .25) * u * u)]); }   // out and up, then over and down
+    br.push(ribbon(C, u => u >= 1 ? 0 : .95 * (1 - .6 * u) + .25));
+    const ns = 2 + Math.floor(r() * 3 + (1 - s) * 3);
+    for (let k = 0; k < ns; k++) { const u = .42 + .58 * (k + r() * .5) / ns, q = Math.min(4, Math.floor(u * 5)), f = u * 5 - q, x = lerp(C[q][0], C[q + 1][0], f), y = lerp(C[q][1], C[q + 1][1], f), rot = side * (.5 + .5 * u) + (r() - .5) * .5, rx = 1.5 + r() * .8, ry = 3 + r() * 1.5;
+      seeds.push(ellP(x + side * 1, y + ry * .7, rx, ry, rot, 6)); if (k % 2) lits.push(ellP(x + side * 1, y + ry * .55, rx * .5, ry * .55, rot, 5)); }
+  }
+  for (let k = 0; k < 3; k++) seeds.push(ellP(P(1)[0] + (k - 1) * 2.2, -h - 2 - k % 2 * 3, 1.7, 3.6, (k - 1) * .3, 6));
+  { const s = .22 + r() * .12, side = r() < .5 ? -1 : 1, [bx, by] = P(s), C = []; for (let q = 0; q <= 6; q++) { const u = q / 6; C.push([bx + side * 86 * u * (1 - .15 * u), by - 70 * u + 96 * u * u]); }
+    leaf.push(ribbon(C, u => u >= 1 ? 0 : 3.4 * Math.pow(1 - u, .7) + .3)); }
+  const stemW = s => s >= 1 ? .4 : 2.3 - 1.6 * s;
+  return svgPart(name, [
+    { g: 'ink', mat: 'ink', fill: INKC, subs: [ribbon(stem, s => stemW(s) + 1.2)] },
+    { g: 'fills', mat: 'grass-dry', fill: '#7c4b2c', subs: leaf },
+    { g: 'fills', mat: 'stalk', fill: '#5c3b29', subs: [ribbon(stem, stemW)].concat(br) },
+    { g: 'fills', mat: 'seed', fill: '#6f4a31', subs: seeds },
+    { g: 'light-key', fill: '#ffffff', subs: lits }], [0, 0], { tip: P(1) });
+  }
+  // a streak of cloud, about 400 by 70: flat-bottomed lobes along a slow wave, thinning to wisps
+  function cloudPart(name, nl, thick, r) {
+  const body = [], lit = [], wide = [], ph = r() * TAU;
+  for (let i = 0; i < nl; i++) { const u = i / (nl - 1), e = Math.sin(Math.PI * (.08 + .84 * u)), cx = 30 + 340 * u + (r() - .5) * 26, cy = 36 + Math.sin(ph + u * 5) * 9 + (r() - .5) * 8, rx = (34 + 44 * r()) * (.5 + .6 * e), ry = thick * (.45 + .75 * e) * (.7 + .6 * r());
+    const o = ellP(cx, cy, rx, ry, (r() - .5) * .12, 11, .2, r).map(([x, y]) => [x, y > cy ? cy + (y - cy) * .55 : y]);
+    body.push(o); wide.push(o.map(([x, y]) => [cx + (x - cx) * 1.03 + Math.sign(x - cx) * 1.6, cy + (y - cy) * 1.1 + Math.sign(y - cy) * 1.4]));
+    if (rx > 26) lit.push(o.map(([x, y]) => [cx + (x - cx) * .82, cy + ry * .2 + (y - cy) * .46])); }
+  for (let k = 0; k < 3; k++) { const cx = r() < .5 ? r() * 70 : 330 + r() * 70, cy = 22 + r() * 30; body.push(ellP(cx, cy, 16 + r() * 26, 1.6 + r() * 2.6, 0, 8, .15, r)); }
+  return svgPart(name, [
+    { g: 'ink', mat: 'ink', fill: INKC, subs: wide },
+    { g: 'fills', mat: 'cloud', fill: '#2a2070', subs: body },
+    { g: 'fills', mat: 'cloud-lit', fill: '#c45a18', subs: lit },
+    { g: 'light-key', fill: '#ffffff', subs: lit }], [200, 36]);
+  }
+  // the far trees: a strip 400 wide that repeats, low rounded crowns with a nearer hedge under them
+  function treesPart(name, r) {
+  const top = (f, a) => { const P = []; for (let x = -10; x <= 410; x += 5) { const u = x / 400 * TAU; P.push([x, f(u) + a]); } return P.concat([[412, 40], [-12, 40]]); };
+  const p1 = r() * TAU, p2 = r() * TAU, p3 = r() * TAU;
+  const far = top(u => 15 - 4.6 * Math.abs(Math.sin(u * 5.5 + p1)) - 3 * Math.abs(Math.sin(u * 13 + p2)) - 1.6 * Math.sin(u * 3 + p3) - 3.4 * Math.pow(Math.max(0, Math.sin(u * 2 + p2)), 6), 0);
+  const near = top(u => 24 - 2.6 * Math.abs(Math.sin(u * 9 + p3)) - 1.8 * Math.abs(Math.sin(u * 21 + p1)) - 1.2 * Math.sin(u * 4 + p2), 0);
+  return svgPart(name, [
+    { g: 'ink', mat: 'ink', fill: INKC, subs: [far.map(([x, y]) => [x, y - 1.1])] },
+    { g: 'fills', mat: 'trees', fill: '#586048', subs: [far] },
+    { g: 'fills', mat: 'trees-near', fill: '#3f4534', subs: [near] }], [0, 34]);
+  }
+  const PHASES = ['gold', 'low sun', 'afterglow', 'dusk', 'night'], PH_U = [0, .28, .5, .74, 1];
+  // The air at each hour, top to bottom: a zenith, b high, c middle, d low, e horizon, f glow; g high cloud, h low cloud, i cloud lit from under;
+  // j mist, k far trees. Hour 3 is the hour of the picture this piece was framed from. Each is a swatch under "sky colours".
+  const SKY = [
+  { a: '#5578c4', b: '#8a9bd6', c: '#c8b4cc', d: '#f3c48a', e: '#ffd874', f: '#fff0ae', g: '#8880b8', h: '#b48a98', i: '#ffc37c', j: '#c6c49c', k: '#4f5e3c' },
+  { a: '#4654ac', b: '#7862b4', c: '#c07a92', d: '#f09850', e: '#ffbe46', f: '#ffe88c', g: '#54468c', h: '#8a4858', i: '#ff9848', j: '#b2aa86', k: '#454f36' },
+  { a: '#5a3cb8', b: '#7654c8', c: '#8c4a7a', d: '#d8701e', e: '#f6a21c', f: '#ffd640', g: '#2a2070', h: '#7a3a2a', i: '#c45a18', j: '#90937a', k: '#586048' },
+  { a: '#1c1a56', b: '#2e2472', c: '#5a2a6c', d: '#9c3a3c', e: '#d65e2a', f: '#f0983a', g: '#13113a', h: '#2a1838', i: '#70283c', j: '#566070', k: '#2a3038' },
+  { a: '#05081a', b: '#081026', c: '#0b1630', d: '#0f2038', e: '#11243a', f: '#162c3e', g: '#040616', h: '#070a1c', i: '#0d1428', j: '#1e2c3e', k: '#0a111a' } ];
+  const SKY_STOPS = [['a', 0], ['b', .3], ['c', .52], ['d', .74], ['e', .9], ['f', 1]];
+  const SKY_NAME = { a: 'zenith', b: 'high', c: 'middle', d: 'low', e: 'horizon', f: 'glow', g: 'cloud high', h: 'cloud low', i: 'cloud lit', j: 'mist', k: 'trees' };
+  // what the field is made of: colour, response to the sun, response to the sky
+  const THINGS = { 'grass-deep': ['#22401f', .26, .5], grass: ['#3f7d2c', .3, .55], 'grass-light': ['#86b23c', .34, .6], 'grass-gold': ['#c7a23a', .38, .6], 'grass-dry': ['#7c4b2c', .34, .5],
+  stalk: ['#5c3b29', .3, .5], seed: ['#6f4a31', .3, .5], field: ['#3f4a2b', .22, .6], 'field-deep': ['#141712', .1, .3] };
+  let BAKED = {}; const MATS = {};
+  { const r = prng(20261209), C = {}, Mt = {};
+  [[.04, .0, 7], [.16, .06, 6], [.3, .12, 7], [-.22, .1, 6], [.52, .3, 6.5], [.7, .46, 5.5]].forEach(([b, d, w], i) => { const n = 'prop_blade_' + 'abcdef'[i]; C[n + '.svg'] = bladePart(n, b, d, w, r); });
+  [[.1, 11], [-.16, 13], [.22, 9], [-.06, 15]].forEach(([b, nb], i) => { const n = 'prop_stalk_' + 'abcd'[i]; C[n + '.svg'] = stalkPart(n, b, nb, r); });
+  [[6, 13], [8, 10], [7, 16], [9, 8], [5, 12], [8, 14]].forEach(([nl, th], i) => { const n = 'prop_cloud_' + 'abcdef'[i]; C[n + '.svg'] = cloudPart(n, nl, th, r); });
+  C['scene_trees.svg'] = treesPart('scene_trees', r);
+  for (const [m, [colour, key, fill]] of Object.entries(THINGS)) Mt[m] = { colour, key, fill, group: 'meadow' };
+  SKY.forEach((row, i) => { for (const [l, colour] of Object.entries(row)) Mt['sky' + (i + 1) + '-' + l] = { colour, group: 'sky' + (i + 1) }; });
+  BAKED = C; Object.assign(MATS, Mt); }
+
+
+  /* ---------- the cel loader (Technically Speaking's): each filled path goes to layer A as flat colour and to layer D as light
+     response; groups named light-key, light-fill, shade and emit steer the light ---------- */
+  const CELS = {};
+  const ROLE = [[/light[-_ ]?key|lit[-_ ]?key|key[-_ ]?light/i, 'key'], [/light[-_ ]?fill|lit[-_ ]?fill|fill[-_ ]?light|rim/i, 'fill'], [/shade|shadow/i, 'shade'], [/emit|emiss|glow/i, 'emit']];
+  function svgMatrix(str) {
+  let m = new DOMMatrix();
+  if (!str) return m;
+  for (const [, fn, args] of str.matchAll(/(\w+)\s*\(([^)]*)\)/g)) {
+    const a = args.trim().split(/[\s,]+/).map(Number);
+    if (fn === 'matrix') m = m.multiply(new DOMMatrix([a[0], a[1], a[2], a[3], a[4], a[5]]));
+    else if (fn === 'translate') m = m.translate(a[0] || 0, a[1] || 0);
+    else if (fn === 'scale') m = m.scale(a[0], a.length > 1 ? a[1] : a[0]);
+    else if (fn === 'rotate') m = a.length > 2 ? m.translate(a[1], a[2]).rotate(a[0]).translate(-a[1], -a[2]) : m.rotate(a[0]);
+    else if (fn === 'skewX') m = m.skewX(a[0]);
+    else if (fn === 'skewY') m = m.skewY(a[0]);
+  }
+  return m;
+  }
+  function parseSVG(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = doc.documentElement;
+  if (!svg || svg.localName !== 'svg') throw new Error('not an SVG file');
+  const num = (el, n, d = 0) => { const v = parseFloat(el.getAttribute(n)); return isNaN(v) ? d : v; };
+  let vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+  if (vb.length !== 4 || vb.some(isNaN)) vb = [0, 0, num(svg, 'width', 100), num(svg, 'height', 100)];
+  const items = [], warn = new Set(); let hasLight = false;
+  const style = (el, st) => {
+    const s = Object.assign({}, st), get = n => { const m = (el.getAttribute('style') || '').match(new RegExp('(?:^|;)\\s*' + n + '\\s*:\\s*([^;]+)')); return m ? m[1].trim() : el.getAttribute(n); };
+    for (const [n, k] of [['fill', 'fill'], ['stroke', 'stroke'], ['fill-rule', 'rule']]) { const v = get(n); if (v) s[k] = v; }
+    const sw = get('stroke-width'); if (sw) s.sw = parseFloat(sw);
+    for (const n of ['opacity', 'fill-opacity']) { const v = get(n); if (v) s.al = (s.al === undefined ? 1 : s.al) * parseFloat(v); }
+    for (const [n, k] of [['data-key', 'key'], ['data-fill', 'fillr'], ['data-emit', 'emit']]) { const v = el.getAttribute(n); if (v !== null && v !== '') s[k] = parseFloat(v); }
+    const dm = el.getAttribute('data-mat'); if (dm) s.mat = dm;
+    const id = (el.getAttribute('id') || '') + ' ' + (el.getAttribute('class') || '');
+    for (const [re, r] of ROLE) if (re.test(id)) { s.role = r; break; }
+    return s;
+  };
+  const walk = (el, M, st) => {
+    for (const c of el.children) {
+      const t = c.localName;
+      if (['defs', 'title', 'desc', 'metadata', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'pattern', 'filter'].includes(t)) { if (t !== 'defs' && t !== 'title' && t !== 'desc' && t !== 'metadata') warn.add(t + ' ignored'); continue; }
+      if (t === 'style') { warn.add('style sheet ignored: put fill on each shape'); continue; }
+      if (c.getAttribute('display') === 'none') continue;
+      const s = style(c, st), m = M.multiply(svgMatrix(c.getAttribute('transform')));
+      if (t === 'g' || t === 'svg' || t === 'a') { walk(c, m, s); continue; }
+      let src = null;
+      if (t === 'path') src = new Path2D(c.getAttribute('d') || '');
+      else if (t === 'rect') { src = new Path2D(); const rx = num(c, 'rx', num(c, 'ry', 0)); rx && src.roundRect ? src.roundRect(num(c, 'x'), num(c, 'y'), num(c, 'width'), num(c, 'height'), rx) : src.rect(num(c, 'x'), num(c, 'y'), num(c, 'width'), num(c, 'height')); }
+      else if (t === 'circle') { src = new Path2D(); src.arc(num(c, 'cx'), num(c, 'cy'), num(c, 'r'), 0, TAU); }
+      else if (t === 'ellipse') { src = new Path2D(); src.ellipse(num(c, 'cx'), num(c, 'cy'), num(c, 'rx'), num(c, 'ry'), 0, 0, TAU); }
+      else if (t === 'polygon' || t === 'polyline') { src = new Path2D(); const p = (c.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number); for (let i = 0; i + 1 < p.length; i += 2) i ? src.lineTo(p[i], p[i + 1]) : src.moveTo(p[i], p[i + 1]); if (t === 'polygon') src.closePath(); }
+      else if (t === 'line') { src = new Path2D(); src.moveTo(num(c, 'x1'), num(c, 'y1')); src.lineTo(num(c, 'x2'), num(c, 'y2')); if (!s.stroke) s.stroke = '#000'; s.fill = 'none'; }
+      else { warn.add(t + ' ignored'); continue; }
+      const path = new Path2D(); path.addPath(src, m);
+      const dsrc = t === 'path' ? c.getAttribute('d') || '' : null;
+      let fill = s.fill === undefined ? '#000' : s.fill, stroke = s.stroke;
+      if (/^url\(/.test(fill)) { warn.add('gradient or pattern fill replaced by grey'); fill = '#888'; }
+      if (fill === 'none' || fill === 'transparent') fill = null;
+      if (!stroke || stroke === 'none' || /^url\(/.test(stroke)) stroke = null;
+      if (!fill && !stroke) continue;
+      const role = s.role || (s.emit > 0 ? 'emit' : 'draw'); if (role === 'key' || role === 'fill') hasLight = true;
+      items.push({ path, fill, stroke, sw: (s.sw === undefined ? 1 : s.sw) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), rule: s.rule === 'evenodd' ? 'evenodd' : 'nonzero', al: s.al === undefined ? 1 : s.al, role, key: s.key, fillr: s.fillr, emit: s.emit, mat: s.mat, d: dsrc, m: { a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f } });
+    }
+  };
+  walk(svg, new DOMMatrix().translate(-vb[0], -vb[1]), {});
+  if (!items.length) throw new Error('no drawable shapes found');
+  const og = (svg.getAttribute('data-origin') || '').trim().split(/[\s,]+/).map(Number), un = parseFloat(svg.getAttribute('data-unit'));
+  const meta = og.length === 2 && !og.some(isNaN) && un > 0 ? { ox: og[0], oy: og[1], s: un, flip: svg.getAttribute('data-flip') === '1' } : null;
+  const jt = (svg.getAttribute('data-joints') || '').trim().split(/[\s,]+/).map(Number);
+  const pts = {}; for (const q of (svg.getAttribute('data-points') || '').split(';')) { const m = q.match(/^\s*([\w-]+)\s*:\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/); if (m) pts[m[1]] = [+m[2], +m[3]]; }
+  return { w: vb[2], h: vb[3], items, hasLight, meta, unit: un > 0 ? un : null, joints: jt.length === 4 && !jt.some(isNaN) ? jt : null, pts, mats: [...new Set(items.map(i => i.mat).filter(Boolean))], warn: [...warn] };
+  }
+  // Draw a parsed cel inside whatever transform is current. o: {kc, fc, auto, dir, k, room}
+  function celItems(c, o) {
+  const k = o.k || 1, shift = c.w * .26 * (o.dir === undefined ? -1 : o.dir), j = BOIL && !o.room ? BOIL / (SCL * k) * .7 : 0;
+  const ch = { r: 'rgba(255,0,0,', g: 'rgba(0,255,0,', b: 'rgba(0,0,255,' };
+  c.items.forEach((it, i) => {
+    if (o.only && !o.only(it)) return;
+    const pth = it.path;
+    gA.save(); gD.save();
+    if (j) { const dx = hash(i * 7 + 1, bseed) * j, dy = hash(i * 7 + 2, bseed) * j; gA.translate(dx, dy); gD.translate(dx, dy); }
+    if (it.role === 'draw' || it.role === 'emit') {
+      const md = MATS[it.mat] || {}, isInk = it.mat === 'ink';
+      const em = it.role === 'emit' ? (it.emit === undefined ? .6 : it.emit) : (md.emit || 0);
+      if (isInk) {                                                       // the line layer: strength, weight and colour are dials
+        if (S.inkAlpha > 0) { gA.globalAlpha = Math.min(1, S.inkAlpha); gA.fillStyle = gA.strokeStyle = S.inkCol || it.fill; gA.fill(pth, it.rule);
+          if (mv('inkGrow') > 0) { gA.lineWidth = mv('inkGrow') * 2 / (k * SCL); gA.lineJoin = 'round'; gA.stroke(pth); } gA.globalAlpha = 1; }
+      } else if (it.fill) {
+        gA.globalAlpha = it.al; gA.fillStyle = (o.swap && o.swap[it.mat]) || (it.mat && S.mats && S.mats[it.mat]) || it.fill; gA.fill(pth, it.rule);       // swap: a material painted as another colour for this drawing gA.globalAlpha = 1;
+        gD.globalCompositeOperation = 'source-over';
+        const kk = it.key !== undefined ? it.key : md.key !== undefined ? md.key : o.room ? .85 : .25, ff = it.fillr !== undefined ? it.fillr : md.fill !== undefined ? md.fill : o.room ? .6 : .5;
+        const lk = mv('key') === undefined ? .85 : mv('key'), rk = o.room ? 1 - .42 * Math.min(1, lk) : 1 + .8 * lk;      // low key: the walls take less of the lamps, the figure more
+        gD.fillStyle = o.glow !== undefined ? dcol((c.hasLight ? kk * .45 : kk) * rk * (o.kq === undefined ? 1 : o.kq), (c.hasLight ? ff * .7 : ff) * rk * (o.fq === undefined ? 1 : o.fq), Math.max(em, o.glow))       // sunset: a drawing that is lit and also carries some of the sky's light
+          : em ? dcol(o.room ? kk * .5 * rk : 0, o.room ? ff * .5 * rk : 0, em) : dcol((c.hasLight && !o.room ? kk * .45 : kk) * rk, (c.hasLight && !o.room ? ff * .7 : ff) * rk, 0);
+        gD.fill(pth, it.rule);
+        if (!c.hasLight && !o.room && !em && it.key === undefined) {      // automatic lit side
+          gD.save(); gD.clip(pth, it.rule); gD.translate(shift, 0); gD.globalCompositeOperation = 'lighter';
+          gD.fillStyle = ch[o.auto || 'r'] + '.7)'; gD.fill(pth, it.rule); gD.restore();
+        }
+      }
+      if (it.stroke && !isInk) { gA.strokeStyle = it.stroke; gA.lineWidth = it.sw * mv('line'); gA.lineCap = gA.lineJoin = 'round'; gA.stroke(pth); }
+    } else if (it.role === 'shade') { gD.globalCompositeOperation = 'source-over'; gD.fillStyle = dcol(.08, .5, 0); gD.fill(pth, it.rule); }
+    else { gD.globalCompositeOperation = 'lighter'; gD.fillStyle = ch[it.role === 'key' ? (o.kc || 'r') : (o.fc || 'g')] + (it.al * (mv('formLight') === undefined ? .55 : mv('formLight'))) + ')'; gD.fill(pth, it.rule); }
+    gA.restore(); gD.restore();
+  });
+  }
+  // A registered part: placed by the anchor and scale recorded for its source image.
+  function drawCel(name, o = {}) {
+  const c = CELS[name], m = c && (c.meta || { ox: c.w / 2, oy: c.h, s: 1, w: c.w }); if (!c) return false;      // a loaded part with no anchor stands on the middle of its foot
+  const u = c.meta ? 1 : c.w / m.w, k = 1 / (m.s * u);       // viewBox units to local units
+  if (m.flip) o = Object.assign({}, o, { flip: !o.flip, kc: o.fc || 'g', fc: o.kc || 'r' });
+  for (const g of [gA, gD]) { g.save(); g.scale(o.flip ? -k : k, k); g.translate(-m.ox * u, -m.oy * u);
+    if (o.cut) { g.beginPath(); g.rect(-1e4, -1e4, 2e4, 2e4); for (const q of (Array.isArray(o.cut[0]) ? o.cut : [o.cut])) g.rect(q[0], q[1], q[2] - q[0], q[3] - q[1]); g.clip('evenodd'); } }      // cut: boxes of the drawing left out (they must not overlap)
+  celItems(c, Object.assign({}, o, { k, dir: (o.dir === undefined ? -1 : o.dir) * (o.flip ? -1 : 1) }));
+  gA.restore(); gD.restore(); return true;
+  }
+
+  function bootCels() { for (const [f, t] of Object.entries(BAKED)) { try { CELS[f.replace(/\.svg$/, '')] = parseSVG(t); } catch (e) { console.error('sunset part', f, e); } } }
+
+  /* ---------- the hour: TIME.u runs 0 (gold) to 1 (night); everything that changes with it is read off five keyframes ---------- */
+  const matCol = (m, d) => (MATS[m] && MATS[m].colour) || d;
+  let clock = 0, wc = 0, LAY = null, LAYKEY = '', turn = null, lastNow = 0, lastT = null, lastScene = -1e9, R = null;
+  const TRANS_DUR = 2.8, AUTO_KIND = [2, 0, 1, 3, 4], AUTO_HUE = ['fire', 'rose', 'ultraviolet', 'peacock', 'absinthe'];
+  const SUN_Y = [Y0 - 122, Y0 - 10, Y0 + 60, Y0 + 190, Y0 + 380];
+  const L1C = [[1, .86, .56], [1, .66, .34], [1, .52, .24], [.92, .32, .26], [.2, .32, .55]], L1I = [1.12, 1.3, 1.1, .52, .08], L1R = [660, 600, 540, 440, 380], HALO = [.5, .8, .7, .3, .05];
+  const L2C = [[.8, .84, 1], [.74, .7, 1], [.64, .55, 1], [.38, .38, .84], [.28, .38, .74]], L2I = [1.2, 1, .8, .45, .24];
+  const SELF = [.36, .32, .26, .12, .045], STAR = [0, 0, 0, .4, 1], FLY = [0, 0, .12, 1, .7], MIST = [.3, .45, .65, 1, .85], BIRD = [1, .85, .35, 0, 0];
+  const hex3 = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+  const css = (c) => `rgb(${clamp(c[0]) * 255 | 0},${clamp(c[1]) * 255 | 0},${clamp(c[2]) * 255 | 0})`;
+  const rgba = (c, a) => `rgba(${clamp(c[0]) * 255 | 0},${clamp(c[1]) * 255 | 0},${clamp(c[2]) * 255 | 0},${clamp(a).toFixed(3)})`;
+  const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  const matRGB = (m, d) => { const c = matCol(m, d || '#888888'); return /^#[0-9a-f]{6}$/i.test(c) ? hex3(c) : [.5, .5, .5]; };
+  const nearPhase = (u) => PH_U.reduce((b, v, i) => (Math.abs(v - u) < Math.abs(PH_U[b] - u) ? i : b), 0);
+  function phaseAt(u) { let i = 0; while (i < PH_U.length - 2 && u > PH_U[i + 1]) i++; return [i, clamp((u - PH_U[i]) / (PH_U[i + 1] - PH_U[i]))]; }
+  function skyNow(u) {
+    const [i, f] = phaseAt(u), K = {}, w = mv('warmth');
+    for (const l of Object.keys(SKY[0])) { const c = mix(matRGB('sky' + (i + 1) + '-' + l), matRGB('sky' + (i + 2) + '-' + l), f), k = 'defi'.includes(l) ? .55 : .22;
+      K[l] = [c[0], c[1] * (1 - (w - 1) * .28 * k), c[2] * (1 - (w - 1) * .6 * k)]; }
+    return K;
+  }
+  function skyAt(K, p) { let i = 0; while (i < SKY_STOPS.length - 2 && p > SKY_STOPS[i + 1][1]) i++; const a = SKY_STOPS[i], b = SKY_STOPS[i + 1]; return mix(K[a[0]], K[b[0]], clamp((p - a[1]) / (b[1] - a[1]))); }
+  /* the hour of a moment of the recording: gold at its first word, night at its end */
+  function hourAt(scene, t) {
+    if (scene._sun == null) { const o = scene.onsets || [], a = o.length ? o[0] : 0, b = Math.max(a + 1, +scene.duration || (o.length ? o[o.length - 1] : 1)); scene._sun = [a, b]; }
+    return clamp((t - scene._sun[0]) / (scene._sun[1] - scene._sun[0]));
+  }
+
+  // Where everything stands: drawn from the seed, so a new seed is a new meadow under a new sky.
+  function layout() {
+    LAYKEY = S.seed + ':' + W; const r = prng((S.seed | 0) * 7919 + 13), A = W / 900, L = LAY = { veils: [], clouds: [], grass: [[], [], []], wisps: [], stars: [], flies: [] };
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    for (let i = 0; i < Math.round(3 * A) + 1; i++) L.veils.push({ name: 'prop_cloud_' + pick('abcdef'), x: r(), y: lerp(60, 430, r()), s: lerp(1.3, 2.2, r()), sy: lerp(.5, .9, r()), sp: 3 + 3 * r(), flip: r() < .5 });
+    for (const [ly, n, y0, y1, s0, s1, v0, v1, sp] of [[0, 10, 16, 290, 1.5, 2.7, 1, 1.7, 5], [1, 9, 280, 465, 1, 1.9, .7, 1.1, 8], [2, 8, 452, 566, .55, 1.15, .42, .7, 11]])
+      for (let i = 0; i < Math.round(n * (.55 + .45 * A)); i++) { const y = lerp(y0, y1, r()); L.clouds.push({ ly, name: 'prop_cloud_' + pick('abcdef'), x: r(), y, s: lerp(s0, s1, r()), sy: lerp(v0, v1, r()), sp: sp * (.7 + .6 * r()), flip: r() < .5, yf: clamp((y - 200) / 330) }); }
+    L.clouds.sort((a, b) => a.ly - b.ly || a.y - b.y);
+    const MATW = [['grass-deep', .3], ['grass', .3], ['grass-light', .18], ['grass-gold', .12], ['grass-dry', .1]];
+    const mat = () => { let q = r(); for (const [m, w] of MATW) { if ((q -= w) < 0) return m; } return 'grass'; };
+    [[110, Y0 + 30, Y0 + 92, 24, 76, 0], [150, Y0 + 92, Y0 + 204, 70, 205, 5], [125, H - 76, H + 54, 190, 440, 8]].forEach(([n, y0, y1, h0, h1, ns], ly) => { const a = [];
+      for (let i = 0; i < Math.round(n * A); i++) a.push({ k: 'b', name: 'prop_blade_' + pick('abcdef'), x: r() * (W + 80) - 40, y: lerp(y0, y1, r()), h: lerp(h0, h1, Math.pow(r(), 1.5)), wk: .8 + r() * .7, lean: (r() - .5) * .46, flip: r() < .5, mat: mat(), ph: r() * TAU, fl: .6 + r() * .9 });
+      for (let i = 0; i < Math.round(ns * A); i++) a.push({ k: 's', name: 'prop_stalk_' + pick('abcd'), x: (i + .15 + .7 * r()) / Math.round(ns * A) * (W + 40) - 20, y: lerp(y0, y1, r()), h: ly === 1 ? lerp(120, 235, r()) : lerp(330, 545, r()), wk: 1, lean: (r() - .5) * .2, flip: r() < .5, ph: r() * TAU, fl: .5 + r() * .6 });
+      a.sort((p, q) => p.y - q.y); L.grass[ly] = a; });
+    for (let i = 0; i < Math.round(6 * A) + 2; i++) L.wisps.push({ x: r(), y: Y0 - 6 + 84 * r(), rx: 150 + 280 * r(), ry: 8 + 15 * r(), sp: 3 + 7 * r(), al: .1 + .16 * r(), p: r() * TAU });
+    for (let i = 0; i < Math.round(170 * A); i++) L.stars.push({ x: r(), y: Math.pow(r(), 1.25), m: Math.pow(r(), .7), f: .6 + 2.2 * r(), p: r() * TAU, z: r() < .12 ? 1.6 : 1, b: .55 + .45 * r(), c: pick(['#dfe6ff', '#fff4d8', '#cfd8ff', '#ffffff']) });
+    for (let i = 0; i < Math.round(22 * A); i++) L.flies.push({ x: r(), y: r(), m: r(), fx: .12 + .2 * r(), fy: .2 + .3 * r(), bf: .7 + .8 * r(), p: r() * TAU });
+  }
+  // The wind takes the part the voice has in Technically Speaking: its gusts push line, boil and colour a little, by "sway".
+  const gustAt = (x, t) => .5 + .32 * Math.sin(t * .23 + x * .0021) + .18 * Math.sin(t * .61 - x * .0047 + 1.7);
+  const gustNow = () => Math.pow(clamp(.5 + .35 * Math.sin(wc * .19) + .25 * Math.sin(wc * .07 + 2)), 1.5);
+  function windFeel() { const L = gustNow(), Rr = S.react; M.boil = S.boil * (1 + .35 * L * Rr); M.line = S.line * (1 + .25 * L * Rr); M.sat = 1 + .07 * L * Rr; }
+  function birds(amt, col) {
+    const b0 = BOIL; BOIL *= .3;
+    for (const k of [Math.floor(clock / 55), Math.floor(clock / 55) - 1]) { if (k < 0 || hash(k, 77) * .5 + .5 > amt * .62) continue;
+      const p = (clock - k * 55) / 62; if (p >= 1) continue;
+      const dir = hash(k, 5) > 0 ? 1 : -1, n = 3 + Math.floor((hash(k, 9) * .5 + .5) * 5), y0 = 120 + (hash(k, 11) * .5 + .5) * 270, lead = (dir > 0 ? -160 : W + 160) + dir * p * (W + 560);
+      for (let j = 0; j < n; j++) { const a = Math.ceil(j / 2) * (j % 2 ? 1 : -1), s = 8 + 4 * (hash(k * 13 + j, 3) * .5 + .5), bx = lead - dir * Math.abs(a) * 30 + 6 * Math.sin(clock * .4 + j), by = y0 + a * 13 + 7 * Math.sin(clock * .6 + j * 2) - p * 40, fl = Math.sin(clock * 7.5 + j * 1.9);
+        ink([bx - s, by - fl * s * .55, bx - s * .45, by - s * .12 - fl * s * .2, bx, by, bx + s * .45, by - s * .12 - fl * s * .2, bx + s, by - fl * s * .55], 1.4, col); } }
+    BOIL = b0;
+  }
+  /* the cursor as moving air: it leans the grass, pushes the mist and, in a turn, the flames */
+  const STIR = { inside: false, last: null, t: 0, v: [0, 0] }, WIND = { p: [.9, .5], v: [0, 0], c: 0 };
+  function stir(fx, fy) {
+    const p = [fx * W / H, fy], n = performance.now() / 1000; STIR.inside = true;
+    if (STIR.last && n - STIR.t < .25) { const dt = Math.max(.008, n - STIR.t); for (let i = 0; i < 2; i++) STIR.v[i] += ((p[i] - STIR.last[i]) / dt - STIR.v[i]) * .35; }
+    else STIR.v[0] = STIR.v[1] = 0;
+    STIR.last = p; STIR.t = n;
+  }
+  function windTick() {
+    const n = performance.now() / 1000, dt = Math.min(.2, n - (WIND.c || n)); WIND.c = n;
+    const sp = Math.hypot(STIR.v[0], STIR.v[1]), k = n - STIR.t < .12 && sp > .12 ? Math.min(1, sp / 1.4) * .07 / sp : 0;
+    const a = 1 - Math.exp(-dt / (k ? .3 : .9)), b = 1 - Math.exp(-dt / .2);
+    for (let i = 0; i < 2; i++) { WIND.v[i] += (STIR.v[i] * k - WIND.v[i]) * a; if (STIR.last) WIND.p[i] += (STIR.last[i] - WIND.p[i]) * b; }
+  }
+
+  // One frame of the meadow into layers A, D and F. Returns what the shaders need: the two lights, the turn's centre, the halo, the mist.
+  function meadow(u) {
+    const [pi, pf] = phaseAt(u), at = (a) => lerp(a[pi], a[pi + 1], pf), at3 = (a) => a[pi].map((v, i) => lerp(v, a[pi + 1][i], pf));
+    const K = skyNow(u), t = wc, b0 = BOIL, life = S.life, mist = S.mist * at(MIST), R_ = S.react;
+    const sx = W * .43, sy = at(SUN_Y), sl = at(SELF);
+    const src = () => { gD.globalCompositeOperation = 'source-over'; };
+    BOIL = 0;
+    const g = gA.createLinearGradient(0, 0, 0, Y0 + 24); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
+    gA.fillStyle = g; gA.fillRect(0, 0, W, Y0 + 32); src(); gD.fillStyle = dcol(.34, 0, .5); gD.fillRect(0, 0, W, Y0 + 32);
+    const sa = at(STAR) * Math.min(1.4, .3 + .7 * life);
+    if (sa > .01) for (const s of LAY.stars) { if (s.m > sa) continue; const z = Math.max(S.pix, 2.2) * s.z, x = Math.round(s.x * W / z) * z, y = Math.round(s.y * (Y0 - 70) / z) * z;
+      gA.fillStyle = s.c; gA.fillRect(x, y, z, z); gD.fillStyle = dcol(0, 0, clamp((sa - s.m) * 5) * (.6 + .4 * Math.sin(clock * s.f + s.p)) * s.b); gD.fillRect(x, y, z, z); }
+    const cloud = (c, body, litc, o) => { const cw = 400 * c.s, span = W + cw * 1.1, x = ((c.x * span + c.sp * t) % span) - cw * .55;
+      X(x, c.y + 4 * Math.sin(t * .05 + c.x * 9), 0, c.flip ? -c.s : c.s, c.s * c.sy, () => drawCel(c.name, Object.assign({ room: 1, kc: 'r', swap: { cloud: css(body), 'cloud-lit': css(litc) } }, o))); };
+    for (const c of LAY.veils) { const v = mix(skyAt(K, c.y / Y0), [1, 1, 1], .16); cloud(c, v, mix(v, K.f, .12), { glow: .5, kq: .2, fq: 0 }); }
+    if (sy < Y0 + 46) { BOIL = b0 * .35; emis(ell(sx, sy, 27, 27, 14), css(mix(K.f, [1, 1, 1], .6)), 1); BOIL = 0; src(); }
+    for (const c of LAY.clouds) cloud(c, mix(K.g, K.h, c.yf), mix(mix(K.g, K.b, .6), K.i, c.yf), { glow: .5, kq: .35, fq: 0 });
+    BOIL = b0; const ba = at(BIRD) * life; if (ba > .02) birds(ba, css(mix(K.g, [0, 0, 0], .55)));
+    BOIL = 0; src();
+    const fc = matRGB('field'), fd = matRGB('field-deep'), fg = gA.createLinearGradient(0, Y0, 0, H);
+    fg.addColorStop(0, css(K.j)); fg.addColorStop(.16, css(mix(K.j, fc, .5))); fg.addColorStop(.44, css(fc)); fg.addColorStop(1, css(fd));
+    gA.fillStyle = fg; gA.fillRect(0, Y0, W, H - Y0);
+    const dg = gD.createLinearGradient(0, Y0, 0, H); dg.addColorStop(0, dcol(.2, .35, .46)); dg.addColorStop(.42, dcol(.22, .6, sl)); dg.addColorStop(1, dcol(.1, .3, sl * .4));
+    gD.fillStyle = dg; gD.fillRect(0, Y0, W, H - Y0);
+    if (CELS.scene_trees) { const sc = 2.4, tw = 400 * sc; for (let x = -(((S.seed | 0) * 37) % tw); x < W; x += tw) X(x, Y0 + 10, 0, sc, sc, () => drawCel('scene_trees', { room: 1, glow: .44, kq: .3, fq: .3, swap: { trees: css(K.k), 'trees-near': css(mix(K.k, [0, 0, 0], .3)) } })); }
+    src();
+    const band = (y0, y1, a, pk = .45) => { for (const [g_, c] of [[gA, K.j], [gD, [.16, .3, .46]]]) { const q = g_.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, rgba(c, 0)); q.addColorStop(pk, rgba(c, a)); q.addColorStop(1, rgba(c, 0)); g_.fillStyle = q; g_.fillRect(0, y0, W, y1 - y0); } };
+    band(Y0 - 30, Y0 + 96, .62 * mist, .4);
+    const wpx = WIND.p[0] * H, wpy = WIND.p[1] * H;
+    for (const w of LAY.wisps) { const span = W + w.rx * 2.4, wy = w.y + 5 * Math.sin(t * .07 + w.p), x0 = ((w.x * span + w.sp * t) % span) - w.rx * 1.2, x = x0 + WIND.v[0] * H * 2.4 * Math.exp(-((x0 - wpx) ** 2 + (wy - wpy) ** 2) / 67600);
+      const p = mk(ell(x, wy, w.rx, w.ry, 10).map((v, i) => v + (i % 2 ? w.ry * .5 : w.rx * .12) * Math.sin(t * .11 + i * 1.3 + w.p)), 1), a = clamp(w.al * mist * 1.5);
+      gA.fillStyle = rgba(K.j, a); gA.fill(p); gD.fillStyle = rgba([.16, .3, .46], a); gD.fill(p); }
+    BOIL = b0;
+    const grass = (ly) => { const hz = [.52, .26, 0][ly], amp = [.5, .8, 1][ly], glow = sl * (1 - hz * .3) + hz * .2;
+      for (const b of LAY.grass[ly]) {
+        const sw = (b.k === 's' ? .05 : .075) * R_ * amp * ((gustAt(b.x, t) - .35) * 1.6 + .35 * Math.sin(t * b.fl * 2.1 + b.ph));
+        const dx = b.x - wpx, dy = b.y - b.h * .6 - wpy, push = WIND.v[0] * 5 * Math.exp(-(dx * dx + dy * dy) / (230 * 230));
+        const hzc = (c) => css(mix(c, K.j, hz)), k = b.h / (b.k === 's' ? 300 : 200);
+        const swap = b.k === 's' ? { stalk: hzc(matRGB('stalk')), seed: hzc(matRGB('seed')), 'grass-dry': hzc(matRGB('grass-dry')) } : { grass: hzc(matRGB(b.mat)) };
+        const put = () => X(b.x, b.y, b.lean + sw + push, (b.k === 's' ? k : b.wk * (.6 + .22 * k)) * (b.flip ? -1 : 1), k, () => drawCel(b.name, { glow, swap, kc: 'r' }));
+        put();
+        if (ly === 2 && b.k === 's') { const a = gA, d = gD; gA = gF; gD = gNull; try { put(); } finally { gA = a; gD = d; } }   // the nearest seed heads also mark where they stand in front of the words
+      } src(); };
+    grass(0); { const b = BOIL; BOIL = 0; band(Y0 + 10, Y0 + 150, .3 * mist, .35); BOIL = b; }
+    grass(1); { const b = BOIL; BOIL = 0; band(Y0 + 70, Y0 + 250, .13 * mist, .4); BOIL = b; }
+    grass(2);
+    BOIL = 0; src();
+    for (const [g_, c] of [[gA, [.035, .02, .05]], [gD, [0, 0, 0]]]) { const q = g_.createLinearGradient(0, H - 230, 0, H); q.addColorStop(0, rgba(c, 0)); q.addColorStop(1, rgba(c, .92)); g_.fillStyle = q; g_.fillRect(0, H - 230, W, 230); }
+    const fa = at(FLY) * life;
+    if (fa > .02) for (const f of LAY.flies) { if (f.m > fa) continue; const bl = Math.pow(Math.max(0, Math.sin(clock * f.bf + f.p * 3)), 3); if (bl < .06) continue;
+      const z = Math.max(S.pix, 2.2) * 1.3, x = (f.x + .05 * Math.sin(clock * f.fx + f.p) + .02 * Math.sin(clock * f.fx * 2.3)) * W, y = lerp(Y0 + 44, H - 46, f.y) + 24 * Math.sin(clock * f.fy + f.p * 2);
+      gA.fillStyle = '#e9ff8e'; gA.fillRect(x, y, z, z); gD.fillStyle = dcol(0, 0, bl); gD.fillRect(x, y, z, z); }
+    BOIL = b0;
+    const c1 = at3(L1C), c2 = at3(L2C);
+    return { L1: [sx, Math.min(sy, Y0 + 26), at(L1R), c1[0], c1[1], c1[2], at(L1I)], L2: [W * .52, -340, 1500, c2[0], c2[1], c2[2], at(L2I)], swc: [sx, Y0 - 30], halo: at(HALO), mist: K.j, mistA: clamp(.55 * mist) };
+  }
+
+  /* ---------- passes ---------- */
+  const warmOf = (c) => { const w = mv('warmth'); return [c[0], c[1] * (1 - (w - 1) * .28), c[2] * (1 - (w - 1) * .6)]; };
+  function sceneFrame(u, k) {
+    if (want.resize) resize();
+    if (LAYKEY !== S.seed + ':' + W) layout();
+    FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
+    gF.setTransform(1, 0, 0, 1, 0, 0); gF.clearRect(0, 0, RW, RH);
+    for (const g of [gA, gD, gF]) g.setTransform(RW / W, 0, 0, RH / H, 0, 0);
+    windFeel(); BOIL = mv('boil') * 1.5;
+    R = meadow(u);
+    up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
+    const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
+    const hue = HUES[S.swirlHue === 'auto' ? AUTO_HUE[pi % 5] : S.swirlHue] || HUES.fire, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6);
+    gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, RW, RH);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);                       // the scene cannot be read while it is drawn into
+    const f1 = (n, x) => gl.uniform1f(U(n), x), f3 = (n, a) => gl.uniform3f(U(n), a[0], a[1], a[2]);
+    f1('AR', W / H); f1('uT', clock); f1('uSeed', S.seed % 97);
+    gl.uniform3f(U('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(U('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
+    gl.uniform3f(U('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(U('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
+    f3('uAmb', pal.amb.map((x) => x / mv('shadow'))); f3('uTintS', pal.ts); f3('uTintL', pal.tl); f1('uSat', pal.sat * (M.sat || 1));
+    f1('uHalo', R.halo || 0); f1('uTrans', k); gl.uniform1i(U('uKind'), kind); f3('uC1', hue[0]); f3('uC2', hue[1]); f3('uC3', hue[2]);
+    gl.uniform2f(U('uSwC'), R.swc[0] / H, R.swc[1] / H); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key'));
+    f1('uVeil', .02 * (Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35)); f1('uBlow', S.blow);
+    windTick(); gl.uniform4f(U('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  function wordsPass(tw, th, k) {
+    if (view.width !== tw || view.height !== th) { view.width = tw; view.height = th; }
+    up(3, TX.T, cT);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TX.scene);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
+    gl.useProgram(comp); gl.viewport(0, 0, tw, th);
+    const pal = PAL[S.palette] || PAL.umber, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6), a = pal.amb.map((x) => x / mv('shadow'));
+    gl.uniform1f(UCo('AR'), W / H);
+    gl.uniform3f(UCo('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
+    gl.uniform3f(UCo('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
+    gl.uniform3f(UCo('uAmb'), a[0], a[1], a[2]); gl.uniform4f(UCo('uMist'), R.mist[0], R.mist[1], R.mist[2], R.mistA);
+    gl.uniform2f(UCo('uMistY'), (Y0 + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
+    gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
+    gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */
+  function plain(ctx, scene, t, raw) {
+    const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
+    ctx.save(); const g = ctx.createLinearGradient(0, 0, 0, y0); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, sw, y0); ctx.fillStyle = css(mix(K.j, [0, 0, 0], .55)); ctx.fillRect(0, y0, sw, sh - y0); ctx.restore();
+    return raw(ctx, scene, t);
+  }
+
+  /* ---------- what engine.js calls: one frame of the ground with the words in it ----------
+     raw(ctx, scene, t) draws the captions with no ground of their own and returns their boxes. In the studio the meadow moves on
+     the wall clock at the look's hold (12 drawings a second at hold 2) and the words at the page's rate; in a render (no clock)
+     both follow the recording's time, so a render repeats exactly. */
+  function draw(ctx, scene, t, raw) {
+    styleFrom(scene.P || {});
+    const cv = ctx.canvas, nW = Math.round(H * scene.W / scene.H);
+    if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
+    const main = cv.id === 'cv' || (typeof OffscreenCanvas !== 'undefined' && cv instanceof OffscreenCanvas);   // the studio's picture, or a render's frame
+    if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw);
+    if (!Object.keys(CELS).length) bootCels();
+    const render = typeof root.vcChunk === 'function', now = render ? t : performance.now() / 1000;
+    const dt = lastT == null ? 0 : clamp(render ? t - lastT : now - lastNow, 0, render ? 1 : .1); lastNow = now; lastT = t;
+    clock += dt; wc += dt * S.wind;
+    let u = hourAt(scene, t), k = 0;
+    if (turn) { turn.t += dt / TRANS_DUR; if (turn.t >= 1) turn = null; else { if (turn.t < .5) u = turn.from; k = Math.pow(Math.sin(Math.PI * turn.t), 1.3); } }
+    const step = Math.max(1, S.hold) / 24, clk = render ? t : now;
+    if (!R || want.resize || want.scene || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k); lastScene = clk; want.scene = false; SUN.u = u; }
+    // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
+    const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
+    if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
+    gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
+    const boxes = raw(gT, scene, t);
+    wordsPass(tw, th, k);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
+    return boxes;
+  }
+  const SUN = {
+    draw, stir, PHASES,
+    u: 0,
+    /* the meadow is alive: true when its next drawing is due (the studio draws a paused frame then) */
+    due() { return !R || performance.now() / 1000 - lastScene >= Math.max(1, S.hold) / 24; },
+    /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
+    turn() { turn = { t: 0, from: SUN.u }; },
+    turning: () => !!turn,
+    hourAt, phaseOf: (u) => PHASES[nearPhase(u)],
+    ok: () => !!(gl || glInit()),
+    keys: KEYS, palettes: Object.keys(PAL),
+  };
+  root.SUN = SUN;
+})(typeof window !== "undefined" ? window : globalThis);

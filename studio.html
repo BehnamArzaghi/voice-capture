@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=47"></script>
-<link rel="stylesheet" href="arzaghi.css?v=47">
-<link rel="stylesheet" href="app.css?v=47">
-<link rel="stylesheet" href="transcript.css?v=47">
+<script src="arzaghi.js?v=48"></script>
+<link rel="stylesheet" href="arzaghi.css?v=48">
+<link rel="stylesheet" href="app.css?v=48">
+<link rel="stylesheet" href="transcript.css?v=48">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,11 +319,12 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=47"></script>
-<script src="shared.js?v=47"></script>
-<script src="engine.js?v=47"></script>
-<script src="viavoce.tokens.js?v=47"></script>
-<script src="viavoce.js?v=47"></script>
+<script src="config.js?v=48"></script>
+<script src="shared.js?v=48"></script>
+<script src="engine.js?v=48"></script>
+<script src="viavoce.tokens.js?v=48"></script>
+<script src="viavoce.js?v=48"></script>
+<script src="sunset.js?v=48"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -345,7 +346,8 @@ let base = null, base0 = null, CAP = null, rev = 1, fixes = {}, fixLog = {}, ren
 let TH = null, tscene = null, tboxes = [], thumbOn = false, thumbFileId = null, hearUntil = 0;
 const PRESET_NOTES = { Typewriter: "Typed out as you speak; loud sounds land heavy.", Manuscript: "A page that fills like a notebook.",
   Poster: "Big, bold, left-set — for statements.", Score: "Letters ride the melody of the voice.", Ticker: "One line at a time, low on screen.", Plain: "Quiet and maximally readable.",
-  "Via Voce": "Nocturnal stage: slides, apertures, tetris, a hard caption plate.", "Via Voce Riso": "Parchment stage, Riso overprint." };
+  "Via Voce": "Nocturnal stage: slides, apertures, tetris, a hard caption plate.", "Via Voce Riso": "Parchment stage, Riso overprint.",
+  Sunset: "The words in a meadow at sunset, lit by it: gold at the first word, night at the last." };
 
 // ---------- state & history
 const snap = () => JSON.stringify({ P, TH });
@@ -561,7 +563,7 @@ function frame() {
   if (thumbOn && tscene) {
     if (dirty) { const k = cv.width / tscene.W; ctx.setTransform(k, 0, 0, k, 0, 0); tboxes = VC.drawThumb(ctx, tscene); dirty = false; }
     if (hearUntil && au.currentTime >= hearUntil) { au.pause(); hearUntil = 0; }
-  } else if (scene && (!au.paused || dirty)) {
+  } else if (scene && (!au.paused || dirty || (+scene.P.sun && window.SUN && SUN.due()))) {  // the Sunset ground keeps moving while paused
     // a cut is left out of the video: playback steps over it
     const CU = (scene && scene.cuts) || P.cuts;  // the studio's cuts and, when on, the smoothed pauses
     if (!au.paused && CU && CU.length) { const c = VC.cutAt(CU, au.currentTime); if (c) au.currentTime = Math.min(c[1] + 0.001, au.duration || c[1]); }
@@ -1460,11 +1462,11 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=47"></script>
-<script src="studio-stage.js?v=47"></script>
-<script src="transcript.js?v=47"></script>
-<script src="deck.js?v=47"></script>
-<script src="timeline.js?v=47"></script>
-<script src="timing.js?v=47"></script>
+<script src="ui.js?v=48"></script>
+<script src="studio-stage.js?v=48"></script>
+<script src="transcript.js?v=48"></script>
+<script src="deck.js?v=48"></script>
+<script src="timeline.js?v=48"></script>
+<script src="timing.js?v=48"></script>
 </body>
 </html>

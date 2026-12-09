@@ -628,6 +628,46 @@
       const hit = (boxes || []).find((b) => x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y && y <= b.y + b.h); hover(hit ? hit.i : -1); st.style.cursor = hit && au.paused ? "pointer" : ""; });
     st.addEventListener("pointerleave", () => { hover(-1); st.style.cursor = ""; }); } }
 
+  // ---------- Sunset: the evening a paragraph at a time. On the Sunset ground the hour follows playback; the arrows at the picture's
+  // edges (and [ ]) go to the previous or next paragraph of the prose layout, with a turn of flames between (playback holds while
+  // the flames close, and goes on as they open). The label over the picture names the hour and the paragraph. The pointer's
+  // movement over the picture is wind in the grass and the mist.
+  const SUNON = () => !!(window.SUN && P && +P.sun);
+  let PARAS = null; TXI.hooks.push(() => { PARAS = null; });
+  function paraStarts() {
+    if (PARAS) return PARAS; if (typeof base === "undefined" || !base || !data) return []; const keep = [BLK, BLKOF], fl = prefs.flow; prefs.flow = "para";
+    try { makeBlocks(); PARAS = BLK.map((b) => b.s); } finally { prefs.flow = fl; BLK = keep[0]; BLKOF = keep[1]; }
+    return PARAS;
+  }
+  const paraAt = (t) => { const A = paraStarts(); let k = -1; for (let j = 0; j < A.length; j++) { if (A[j] <= t + 0.4) k = j; else break; } return k; };
+  let sunHold = 0;
+  function paraStep(d) {
+    const A = paraStarts(); if (!A.length) return; const t = au.currentTime || 0, k = Math.max(0, paraAt(t));  // before the first word counts as the first paragraph
+    let j = d > 0 ? k + 1 : k >= 0 && t - A[k] > 2.5 ? k : k - 1; j = clamp(j, 0, A.length - 1);
+    if (d > 0 && j <= k) { toast("the last paragraph"); return; }
+    const go = () => { seek(Math.max(0, A[j] - 0.35)); sunLabel(true); };
+    if (SUNON() && SUN.ok()) { const was = !au.paused; SUN.turn(); if (was) au.pause(); clearTimeout(sunHold);
+      sunHold = setTimeout(() => { go(); if (was) au.play().catch(() => {}); }, 1250); }   // the new paragraph comes up as the flames open
+    else go();
+  }
+  const sunUI = (() => { const st = document.getElementById("stage"); if (!st) return null;
+    const arrow = (d) => { const b = h("button", { type: "button", class: "xpara " + (d < 0 ? "pv" : "nx"), "aria-label": d < 0 ? "previous paragraph" : "next paragraph",
+      "data-tip": d < 0 ? "previous paragraph\n\nBack a paragraph, with a turn of flames. [ also does this." : "next paragraph\n\nOn to the next paragraph, and further into the evening. ] also does this." });
+      b.innerHTML = `<svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="${d < 0 ? "M10 3L3 11l7 8" : "M4 3l7 8-7 8"}"/></svg>`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); paraStep(d); }); for (const ev of ["pointerdown", "pointerup"]) b.addEventListener(ev, (e) => e.stopPropagation()); return b; };  // a press here is not a tap on the picture (play, pause, a word)
+    const pv = arrow(-1), nx = arrow(1), lab = h("span", { class: "xhour", "aria-live": "polite" }); st.append(pv, nx, lab);
+    st.addEventListener("pointermove", (e) => { if (!SUNON()) return; const r = st.getBoundingClientRect(); if (r.width) SUN.stir((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); });
+    return { st, pv, nx, lab }; })();
+  function sunLabel(wake) {
+    if (!sunUI) return; const on = SUNON() && !thumbOn; sunUI.st.classList.toggle("xsun", on); if (!on) return;
+    const A = paraStarts(), t = au.currentTime || 0, k = Math.max(0, paraAt(t)), u = scene ? SUN.hourAt(scene, t) : 0;
+    const txt = `${SUN.phaseOf(u)} · ¶ ${k + 1} of ${A.length}`; if (sunUI.lab.textContent !== txt) sunUI.lab.textContent = txt;
+    sunUI.pv.disabled = k <= 0 && t - (A[0] || 0) <= 2.5; sunUI.nx.disabled = k >= A.length - 1;
+    if (wake) { sunUI.st.classList.add("xwake"); clearTimeout(sunLabel.t); sunLabel.t = setTimeout(() => sunUI.st.classList.remove("xwake"), 2200); }
+  }
+  if (sunUI) { au.addEventListener("timeupdate", () => sunLabel(false)); au.addEventListener("seeked", () => sunLabel(false)); TXI.hooks.push(() => sunLabel(false)); setInterval(() => sunLabel(false), 600); }
+  TXI.paraStarts = paraStarts; TXI.paraStep = paraStep;
+
 
   // ---------- the text surface. On a computer the transcript is one editable text (contenteditable). Every edit is read from the
   // browser's input events (beforeinput) and applied to the words, never left in the page: typing corrects the word at the
@@ -1905,7 +1945,7 @@
   /* a switch: on or off, its dot lit when on (a tap on the lit one turns it off) */
   function ctlTog(key, label, tip, onV, offV, apply) {
     const b = h("button", { type: "button", class: "xtg", "data-k": key, "data-v": String(onV), "aria-pressed": "false", "data-tip": `${label}\n\n${tip}` }, label);
-    pick(b, () => { const on = String(key === "stage" || key === "history" || key === "cards" ? +P[key] || 0 : P[key]) === String(onV), v = on ? offV : onV;
+    pick(b, () => { const on = String(key === "stage" || key === "history" || key === "cards" || key === "sun" ? +P[key] || 0 : P[key]) === String(onV), v = on ? offV : onV;
       if (apply) apply(v); else look({ [key]: v }, `${label} · ${on ? "off" : "on"}`); });
     return b;
   }
@@ -2053,7 +2093,8 @@
   /* a look: its name in its own face, on its own ground, with its accent's dot */
   function lookCard(name, pp, saved) {
     const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, acc = VC.themeColors(pal, 1)[0], nm = saved ? saved.name : name;
-    const el = h("button", { type: "button", class: "lk", "data-look": saved ? saved.id : name, style: `--lbg:${pal.bg};--lin:${pal.ink};--c:${acc};font-family:'${pp.font}'`,
+    const sky = +pp.sun ? "linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : pal.bg, lin = +pp.sun ? "#fbf3e4" : pal.ink;  // a sunset look: its sky, and the words in their light ink
+    const el = h("button", { type: "button", class: "lk", "data-look": saved ? saved.id : name, style: `--lbg:${sky};--lin:${lin};--c:${acc};font-family:'${pp.font}'`,
       "data-tip": `${nm}\n\n${saved ? "A look saved in the studio." : NOTES[name] || "A look."}` }, h("i", { "aria-hidden": "true" }), nm);
     const full = () => Object.assign(VC.params(saved ? saved.params : { preset: name }), kept());
     pick(el, () => look(full(), `look · ${nm}`)); hoverLook(el, full);
@@ -2154,6 +2195,23 @@
         onlyIf(ctlOpts("upcoming", "upcoming", [["hidden", "hidden"], ["muted", "muted"]]), on),
         onlyIf(fxGrid(ctlRange(["grain", "Fresco grain", "", 0, 0.16, 0.01])), on),
         h("p", { class: "xhint", id: "txslides" }))); }
+    if (window.SUN) { const on = () => +P.sun === 1;
+      const card = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
+        set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
+      host.append(sec("sunset", "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
+        h("div", { class: "xrow" }, h("span", { class: "k" }, "ground"), h("div", { class: "opts" },
+          ctlTog("sun", "sunset", "The captions stand in a meadow at sunset, lit by it.", 1, 0, (v) => look({ sun: v }, `sunset · ${v ? "on" : "off"}`)))),
+        onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
+          card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
+          card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
+        onlyIf(ctlOpts("palette", "sunPal", [["", "night's", "The palette the night dial chooses."]].concat(SUN.palettes.map((n) => [n, n]))), on),
+        onlyIf(ctlOpts("words", "sunDepth", [["among", "among", "The nearest seed heads cross in front of the words."], ["front", "in front", "Nothing stands in front of the words."]]), on),
+        onlyIf(fxGrid(card("sunLit", "lit", "How far the scene's light acts on the words. At 0 they keep their own colours.", 0, 1, 0.05),
+          card("sunContrast", "contrast", "The least contrast the words keep against what lies behind them, lighter or darker as the hour needs.", 1, 7, 0.1),
+          card("sunMist", "mist", "How much mist lies in the field and over the words near the horizon.", 0, 2, 0.05),
+          card("sunWind", "wind", "How fast the air moves: clouds, mist, gusts in the grass.", 0, 3, 0.05),
+          card("sunLife", "life", "Birds, fireflies and stars: fewer or more.", 0, 2, 0.05)), on)));
+    }
     ctlSync();
   }
   function ctlSync() {
@@ -2161,7 +2219,7 @@
     $$("[data-k]", host).forEach((el) => {
       const k = el.dataset.k, v = P[k];
       if (el._m) { if (v != null && !isNaN(+v)) el._m.set(+v); }
-      else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" ? +v || 0 : v) === el.dataset.v));
+      else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" || k === "sun" ? +v || 0 : v) === el.dataset.v));
     });
     $$("*", host).forEach((el) => { if (el._when) { const sh = !!el._when(); if (el.hidden === sh) el.hidden = !sh; } });
     host.style.setProperty("--cf", `'${P.font}'`); const th0 = thList()[0]; host.style.setProperty("--thc", th0 ? colOf(th0) : "var(--accent)");
@@ -2270,6 +2328,7 @@
     if (e.key === " ") { e.preventDefault(); playToggle(); return; }
     if ((e.key === "=" || e.key === "+" || e.key === "-") && TX.view === "video" && TXI.timeline) { e.preventDefault(); TXI.timeline.zoomBy(e.key === "-" ? 1 / 1.6 : 1.6); return; }
     if (!mod && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setView(["transcript", "video", "thumbnail"][+e.key - 1]); return; }
+    if (!mod && (e.key === "[" || e.key === "]")) { e.preventDefault(); paraStep(e.key === "]" ? 1 : -1); return; }
     const onSlider = !!(e.target.closest && e.target.closest("[role=slider],.ds-meter,#txrate")), onCtl = onSlider || !!(e.target.closest && e.target.closest("button,a,select"));
     const held = EDIT ? [] : !$("#txsel").hidden ? TX.held : [];
     if (e.key === "l" && !mod && held.length) { e.preventDefault(); openSel(held, null, "look"); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }

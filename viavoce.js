@@ -542,7 +542,7 @@
   function draw(ctx, scene, t) {
     const vv = scene.vv, boxes = [];
     ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = vv.th.ground; ctx.fillRect(0, 0, vv.W, vv.H);
+    if (!root.__vcClear) { ctx.fillStyle = vv.th.ground; ctx.fillRect(0, 0, vv.W, vv.H); }  // on the Sunset ground (engine.js clearDraw) there is none
     const b = activeSlide(vv, t) || vv.voice;
     drawCelestial(ctx, vv, b);                     // z 0
     if (b.sl) drawSlide(ctx, vv, b, t);            // z 10 / 20
