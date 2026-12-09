@@ -107,17 +107,29 @@ button,select,input,textarea{font:inherit;color:inherit}
 #pupList{position:absolute;right:1.2cqw;top:1.6cqw;display:none;flex-direction:column;gap:3px;z-index:6;max-height:62%;overflow:auto}
 #pupList .tile{justify-content:flex-start;background:rgba(10,8,9,.55);min-height:20px;font-size:10px} #pupList .tile.set::after{content:'';width:5px;height:5px;border-radius:50%;background:var(--ember);margin-left:6px}
 #pupDock{position:fixed;left:0;right:0;bottom:0;display:none;flex-direction:column;gap:5px;padding:7px 10px 8px;background:rgba(10,8,9,.78);border-top:1px solid var(--line);z-index:6;font:11px/1 var(--f-ui);color:var(--paper);cursor:default}
-html.pup #wrap{box-sizing:border-box;padding-bottom:66px} html.pup #pupOv{display:block} html.pup #pupList,html.pup #pupDock{display:flex}
+html.pup #wrap{box-sizing:border-box;padding-bottom:86px} html.pup #pupOv{display:block} html.pup #pupList,html.pup #pupDock{display:flex}
 html.pup #end,html.pup #theend{pointer-events:none;z-index:5} #pupDock .grp.off{opacity:.3;pointer-events:none} html.pup #pupOv.pin{cursor:crosshair} #pupList .tile.off{opacity:.45} #tip{z-index:8}
 html.pup #peek,html.pup #hint,html.pup #lightme,html.pup #styleBtn,html.pup #cap{display:none!important} html.pup #stage{cursor:default}
-#pupDock .pr1,#pupDock .pr2,#pupDock .row{display:flex;align-items:center;gap:5px;flex-wrap:wrap} #pupDock .sp{flex:1}
+#pupDock .pr1,#pupDock .pr2,#pupDock .row{display:flex;align-items:center;gap:5px;flex-wrap:wrap} #pupDock .pr2{order:1} #ppVers{order:2} #pupDock .pr1{order:3;flex-wrap:nowrap}      /* the timeline is the bottom row, so it stays put when the controls above it wrap */ #pupDock .sp{flex:1}
 #pupDock .tile{min-height:20px;font-size:10px;padding:0 6px;background:rgba(10,8,9,.35)} #pupDock .grp{display:inline-flex;align-items:center;gap:3px;padding-left:6px;border-left:1px solid var(--line)}
 #pupDock .mn{color:var(--dim);font-size:10px} #pupDock b{font-weight:400;color:var(--ember);min-width:9em} #ppTime,#ppPanel,#ppHist,#ppZ{color:var(--dim);font-size:10px;font-variant-numeric:tabular-nums} #ppTime{min-width:8.5em}
-#ppTrack{position:relative;flex:1;min-width:200px;height:22px;cursor:ew-resize;touch-action:none;background:linear-gradient(var(--rule),var(--rule)) 0 50%/var(--end,100%) 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
-#ppTrack .ph{position:absolute;top:1px;bottom:1px;width:1px;background:var(--paper);pointer-events:none}
-#ppTrack .pm{position:absolute;top:50%;width:9px;height:9px;margin:-5px 0 0 -5px;border:1px solid var(--paper);border-radius:50%;background:var(--room);cursor:grab} #ppTrack .pm.set{background:var(--ember);border-color:var(--ember)} #ppTrack .pm.moved{border-style:dashed} #ppTrack .pm.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
-#ppTrack .pk{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;background:var(--ember);transform:rotate(45deg);cursor:grab} #ppTrack .pk.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
-#ppVers{border-top:1px solid var(--line);padding-top:6px;max-height:9.5em;overflow:auto} #ppVers[hidden]{display:none} #ppVers input{font:11px var(--f-ui);background:transparent;border:1px solid var(--line);color:var(--paper);padding:3px 6px;border-radius:2px;min-width:14em}
+#ppTrack{position:relative;flex:1;min-width:200px;height:40px;overflow:hidden;cursor:default;touch-action:none;background:linear-gradient(var(--rule),var(--rule)) 0 24px/var(--end,100%) 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 24px/100% 1px no-repeat,linear-gradient(rgba(239,228,208,.06),rgba(239,228,208,.06)) 0 0/100% 13px no-repeat}
+#ppTrack .ph{position:absolute;top:0;bottom:0;width:1px;background:var(--paper);pointer-events:none;z-index:2} #ppTrack .ph::before{content:'';position:absolute;left:-4px;top:0;border:4.5px solid transparent;border-top:6px solid var(--paper)}
+#ppTrack .pt{position:absolute;top:0;height:13px;padding-left:3px;border-left:1px solid var(--line);font:8px/13px var(--f-ui);font-style:normal;color:var(--dim);pointer-events:none;cursor:ew-resize}
+#ppTrack .psel{position:absolute;top:14px;bottom:0;background:rgba(239,228,208,.12);border:1px solid rgba(239,228,208,.6);pointer-events:none}
+#ppTrack .pk.sel{box-shadow:0 0 0 2px var(--room),0 0 0 3.5px var(--paper)} #ppZoom{color:var(--dim);font-size:10px;min-width:2.2em}
+#ppTrack .pm{position:absolute;top:24px;width:9px;height:9px;margin:-5px 0 0 -5px;border:1px solid var(--paper);border-radius:50%;background:var(--room);cursor:grab} #ppTrack .pm.set{background:var(--ember);border-color:var(--ember)} #ppTrack .pm.moved{border-style:dashed} #ppTrack .pm.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
+#ppTrack .pk{position:absolute;top:24px;width:8px;height:8px;margin:-4px 0 0 -4px;background:var(--ember);transform:rotate(45deg);cursor:grab} #ppTrack .pk.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
+#ppTrack .pd{position:absolute;top:33px;transform:translateX(-50%);display:flex;gap:2px;pointer-events:none}
+.pd i{width:5px;height:5px;border-radius:50%;display:block;background:currentColor} .pd i.o{background:transparent;box-shadow:inset 0 0 0 1.2px currentColor} .pd .mv{color:var(--ember)} .pd .bd{color:#e8c66a} .pd .pn{color:#5fd3c4} .pd .ly{color:#b08cff} .pd .vs{color:#efe4d0} #ppTrack .pk.vs{background:#efe4d0} #pupList .tile.hid{text-decoration:line-through;opacity:.6} #pupDock .tile.off{opacity:.3;pointer-events:none}
+.pd.in{display:inline-flex;gap:2px;margin:0 3px 0 6px;vertical-align:middle} #pupDock .pleg{color:var(--dim);font-size:10px;white-space:nowrap}
+#ppTrack .pk.pn{background:#5fd3c4} #ppTrack .pk.bd{background:#e8c66a} #ppTrack .pk.ly{background:#b08cff} #ppTrack .pk.hold{background:var(--room);border:1px solid var(--paper)}
+#pupDock,#pupList{user-select:none;-webkit-user-select:none} #pupDock input{user-select:text;-webkit-user-select:text}
+#pupDock #ppPush{border-color:var(--ember);color:var(--ember)} #pupDock #ppPush.dirty{background:var(--ember);color:var(--room);border-color:var(--ember)} #ppPushS{font-size:10px;color:var(--dim);white-space:nowrap}
+#ppRec{font-size:10px;color:var(--dim);white-space:nowrap} #ppRec.on{color:#ff4d4d}
+#ppTrack .pc{position:absolute;top:24px;height:8px;margin-top:-4px;background:rgba(255,122,42,.28);border-left:1px solid var(--ember);border-right:1px solid var(--ember)}
+#ppTrack .pk.cap{width:5px;height:5px;margin:-3px 0 0 -3px;background:var(--ember)} #ppTrack .pk.cap.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
+#ppVers{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px 0;max-height:9.5em;overflow:auto} #ppVers[hidden]{display:none} #ppVers input{font:11px var(--f-ui);background:transparent;border:1px solid var(--line);color:var(--paper);padding:3px 6px;border-radius:2px;min-width:14em}
 #ppVlist .row{margin-top:4px} #ppVlist span{min-width:18em} #ppVlist em{font-style:normal;color:var(--dim);margin-left:8px}
 #replay{align-self:flex-start}
 </style>
@@ -3655,10 +3667,10 @@ function bgPlay() {
    - a change of layer needs the scene's drawing calls recorded per element and played back in the new order
      (pupBegin, pupEnd). That is done only in a panel where some layer has been changed.
    ============================================================ */
-const PUP = { on: false, data: { v: 1, scenes: {} }, cur: null, boxes: {}, order: [], stack: [], dstack: [], frames: {}, defs: {}, grids: {}, pinMode: false, rec: null, scrub: false, noBox: false,
+const PUP = { on: false, data: { v: 1, scenes: {} }, cur: null, boxes: {}, order: [], stack: [], dstack: [], frames: {}, defs: {}, grids: {}, pinMode: false, pinSel: null, zoom: 1, v0: 0, ksel: [], rec: null, scrub: false, noBox: false,
   sel: null, mom: null, key: null, keyMode: false, flat: true, t: 0, playing: false, hist: [], hi: -1, versions: [], dirty: false };
 const PUP_STORE = 'uts.puppet', PUP_PAINT = new Set(['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'drawImage', 'fillText', 'strokeText', 'putImageData']);
-const PUP_ZERO = { dx: 0, dy: 0, s: 1, r: 0, z: 0, b: 0 };
+const PUP_ZERO = { dx: 0, dy: 0, s: 1, r: 0, z: 0, b: 0, v: 1 };      // v: 1 shown, 0 hidden
 const PUP_RIGID = ['figure', 'room', 'moon', 'door', 'the end', 'credit', 'lighter'];      // moved, sized and turned, but not bent or pinned
 let PDEF = null;                                                                          // the deformation of the element being drawn, if it has one
 
@@ -3700,10 +3712,10 @@ function pupVal(id) {
   const t = c.t; let k0 = K[0], k1 = K[0];
   for (let i = 0; i < K.length; i++) { if (K[i].at <= t) { k0 = K[i]; k1 = K[Math.min(K.length - 1, i + 1)]; } }
   if (t <= K[0].at) k0 = k1 = K[0];
-  const f = k1.at > k0.at ? ss(0, 1, (t - k0.at) / (k1.at - k0.at)) : 0, g = (a, n, d) => a[n] === undefined ? d : a[n];
-  let z = 0; for (const k of K) if (k.at <= t && k.z !== undefined) z = k.z;
+  const lin = k1.at > k0.at ? clamp((t - k0.at) / (k1.at - k0.at)) : 0, f = k0.c && k1.c ? lin : ss(0, 1, lin), g = (a, n, d) => a[n] === undefined ? d : a[n];
+  let z = 0, vis = b.v === 0 ? 0 : 1; for (const k of K) if (k.at <= t) { if (k.z !== undefined) z = k.z; if (k.v !== undefined) vis = k.v; }
   for (const n of new Set(Object.keys(bp).concat(Object.keys(k0.p || {}), Object.keys(k1.p || {})))) { const B = bp[n] || Z2, A0 = (k0.p || {})[n] || Z2, A1 = (k1.p || {})[n] || Z2; P_[n] = [B[0] + lerp(A0[0], A1[0], f), B[1] + lerp(A0[1], A1[1], f)]; }
-  return { b: b.b + lerp(g(k0, 'b', 0), g(k1, 'b', 0), f), p: P_, dx: b.dx + lerp(g(k0, 'dx', 0), g(k1, 'dx', 0), f), dy: b.dy + lerp(g(k0, 'dy', 0), g(k1, 'dy', 0), f), s: b.s * lerp(g(k0, 's', 1), g(k1, 's', 1), f), r: b.r + lerp(g(k0, 'r', 0), g(k1, 'r', 0), f), z: b.z + z };
+  return { v: vis, b: b.b + lerp(g(k0, 'b', 0), g(k1, 'b', 0), f), p: P_, dx: b.dx + lerp(g(k0, 'dx', 0), g(k1, 'dx', 0), f), dy: b.dy + lerp(g(k0, 'dy', 0), g(k1, 'dy', 0), f), s: b.s * lerp(g(k0, 's', 1), g(k1, 's', 1), f), r: b.r + lerp(g(k0, 'r', 0), g(k1, 'r', 0), f), z: b.z + z };
 }
 // The element's keys in time order: its own, plus a still key at each pinned moment that has none.
 function pupKeys(scene, id, e) {
@@ -3793,12 +3805,13 @@ function pupBegin(scene, t, peek) {
   PUP.dstack.length = 0; PDEF = null;
   if (!peek) { PUP.boxes = {}; PUP.order = []; PUP.frames = {}; PUP.defs = {}; }
   const sc = PUP.data.scenes[scene]; let lay = false;
-  if (sc) for (const e of Object.values(sc)) { if (e.base && e.base.z) lay = true; for (const k of e.keys || []) if (k.z) lay = true; }
+  if (sc) for (const e of Object.values(sc)) { if (e.base && (e.base.z || e.base.v === 0)) lay = true; for (const k of e.keys || []) if (k.z || k.v !== undefined) lay = true; }
   if (lay) { PUP.rec = { segs: [], cur: null }; pupSeg(null); gA = PXA; gD = PXD; }
 }
 function pupEnd() {
   const r = PUP.rec; if (!r) return; PUP.rec = null; gA = rA; gD = rD;
-  const S_ = r.segs.filter(s => s.ops.length), n = S_.length, key = S_.map((s, i) => i);
+  const hid = {}, gone = id => { if (!id) return false; if (hid[id] === undefined) { const v = pupVal(id); hid[id] = !!v && v.v === 0; } return hid[id]; };
+  const S_ = r.segs.filter(s => s.ops.length && !gone(s.id)), n = S_.length, key = S_.map((s, i) => i);      // a hidden element's drawing is left out
   S_.forEach((s, i) => { if (!s.id) return; const v = pupVal(s.id), z = v ? Math.round(v.z) : 0; if (!z) return;
     const dir = z > 0 ? 1 : -1; let j = i, passed = 0;
     while (passed < Math.abs(z)) { j += dir; if (j < 0 || j >= n) break; if (S_[j].id === 'room') { j -= dir; break; } if (S_[j].id && S_[j].id !== s.id) passed++; }      // nothing goes behind the room
@@ -3817,7 +3830,7 @@ function pupEnd() {
 function pupDom() {
   const r = $('#stage').getBoundingClientRect(), k = r.width / W;
   for (const [id, sel] of [['the end', '#theend'], ['credit', '#end']]) { const el = $(sel), v = PUP.cur && PUP.cur.scene === 'shrug' ? pupVal(id) : null;
-    el.style.translate = v ? `${v.dx * k}px ${v.dy * k}px` : ''; el.style.scale = v && v.s !== 1 ? String(v.s) : ''; el.style.rotate = v && v.r ? `${v.r}rad` : '';
+    el.style.translate = v ? `${v.dx * k}px ${v.dy * k}px` : ''; el.style.scale = v && v.s !== 1 ? String(v.s) : ''; el.style.rotate = v && v.r ? `${v.r}rad` : ''; el.style.visibility = v && v.v === 0 ? 'hidden' : '';
     if (PUP.on && PUP.cur && PUP.cur.scene === 'shrug' && !PUP.cur.peek) { const L = SEGS[si]._len || 0, t = PUP.playing ? segT : PUP.t; el.classList.toggle('on', t > L + (id === 'credit' ? 3 : 1.5)); }      // in Puppet Mode the ending's words come by time alone
     if (PUP.on && PUP.cur && PUP.cur.scene === 'shrug' && el.classList.contains('on')) { const b = el.getBoundingClientRect(); if (!PUP.order.includes(id)) PUP.order.push(id); pupBox(id, (b.left - r.left) / k, (b.top - r.top) / k, (b.right - r.left) / k, (b.bottom - r.top) / k); } }
 }
@@ -3832,8 +3845,8 @@ function pupStep(d) { const i = PUP.hi + d; if (i < 0 || i >= PUP.hist.length) r
 // entries that say nothing are dropped, so an untouched element is truly untouched
 function pupClean() { for (const [sn, sc] of Object.entries(PUP.data.scenes)) { for (const [id, e] of Object.entries(sc)) {
     const pk = new Set((e.pins || []).map(q => q.k)), pz = k => { if (!k.p) return false; for (const n of Object.keys(k.p)) if (!pk.has(n) || !(k.p[n][0] || k.p[n][1])) delete k.p[n]; if (!Object.keys(k.p).length) { delete k.p; return false; } return true; };
-    if (e.keys) { e.keys = e.keys.filter(k => { const p = pz(k); if (!k.b) delete k.b; return k.dx || k.dy || k.r || (k.s !== undefined && k.s !== 1) || k.z || k.b || p; }); if (!e.keys.length) delete e.keys; }
-    if (e.base) { const p = pz(e.base); if (!e.base.b) delete e.base.b; if (!e.base.dx && !e.base.dy && !e.base.r && !e.base.z && !e.base.b && !p && (e.base.s === undefined || e.base.s === 1)) delete e.base; }
+    if (e.keys) { e.keys = e.keys.filter(k => { const p = pz(k); if (!k.b) delete k.b; return k.h || k.c || k.v !== undefined || k.dx || k.dy || k.r || (k.s !== undefined && k.s !== 1) || k.z || k.b || p; }); if (!e.keys.length) delete e.keys; }
+    if (e.base) { const p = pz(e.base); if (!e.base.b) delete e.base.b; if (e.base.v !== 0) delete e.base.v; if (e.base.v !== 0 && !e.base.dx && !e.base.dy && !e.base.r && !e.base.z && !e.base.b && !p && (e.base.s === undefined || e.base.s === 1)) delete e.base; }
     if (e.pins && !e.pins.length) { delete e.pins; delete e.grid; }
     if (e.soft && !(e.base && e.base.b) && !(e.keys || []).some(k => k.b)) delete e.soft;
     if (e.marks) { const D = pupMoments(sn, id); for (const k of Object.keys(e.marks)) { const m = D.find(q => q[0] === k); if (!m || Math.abs(m[2] - e.marks[k]) < .005) delete e.marks[k]; } if (!Object.keys(e.marks).length) delete e.marks; }
@@ -3866,37 +3879,80 @@ const pupBoxOf = id => id === 'figure' ? pupFigBox() : id === 'room' ? [8, 8, W 
 // front to back; then the elements this panel has that are out of the picture at this moment (they have moments or adjustments)
 const pupIds = () => { const sn = pupScene(), seen = PUP.order.filter(id => id !== 'room').slice().reverse(), more = Object.keys(MOMENTS[sn] || {}).concat(Object.keys(PUP.data.scenes[sn] || {})).filter((id, i, a) => id !== 'room' && id !== 'figure' && !seen.includes(id) && a.indexOf(id) === i); return ['figure'].concat(seen, more, ['room']); };
 
+// A set-up from outside (the pushed file): only the fields Puppet Mode writes, of the kinds it writes, are taken.
+function pupSane(o) {
+  try { if (!o || typeof o.scenes !== 'object' || !o.scenes) return null; const out = { v: 1, scenes: {} }, num = v => typeof v === 'number' && isFinite(v);
+    const adj = k => { const r = {}; for (const n of ['dx', 'dy', 's', 'r', 'z', 'b', 'v', 't', 'h', 'c']) if (num(k[n])) r[n] = k[n]; if (typeof k.m === 'string') r.m = k.m.slice(0, 24);
+      if (k.p && typeof k.p === 'object') { r.p = {}; for (const [n, d] of Object.entries(k.p)) if (Array.isArray(d) && num(d[0]) && num(d[1])) r.p[n.slice(0, 12)] = [d[0], d[1]]; } return r; };
+    for (const [sn, sc] of Object.entries(o.scenes)) { if (typeof SCENES[sn] !== 'function' || !sc || typeof sc !== 'object') continue; const S_ = out.scenes[sn] = {};
+      for (const [id, e] of Object.entries(sc)) { if (!e || typeof e !== 'object') continue; const E = S_[id.slice(0, 40)] = {}, g = e.grid;
+        if (e.base && typeof e.base === 'object') E.base = adj(e.base);
+        if (Array.isArray(e.keys)) E.keys = e.keys.filter(k => k && typeof k === 'object').slice(0, 4000).map(adj);
+        if (e.marks && typeof e.marks === 'object') { E.marks = {}; for (const [n, v] of Object.entries(e.marks)) if (num(v)) E.marks[n.slice(0, 24)] = v; }
+        if (Array.isArray(e.pins) && g && ['x0', 'y0', 'cell', 'nx', 'ny'].every(n => num(g[n])) && g.cell > 0 && g.nx > 0 && g.ny > 0 && g.nx * g.ny < 2000) {
+          E.pins = e.pins.filter(q => q && typeof q.k === 'string' && Array.isArray(q.at) && num(q.at[0]) && num(q.at[1])).map(q => ({ k: q.k.slice(0, 12), at: [q.at[0], q.at[1]] })); E.grid = { x0: g.x0, y0: g.y0, cell: g.cell, nx: Math.round(g.nx), ny: Math.round(g.ny) }; }
+        if (e.soft && num(e.soft.pin) && num(e.soft.reach) && e.soft.reach > e.soft.pin) E.soft = { pin: e.soft.pin, reach: e.soft.reach }; } }
+    return out; } catch (x) { return null; }
+}
 function pupInit() {
-  pupLoad(); if (window.PUBLIC) { PUP.data = { v: 1, scenes: {} }; return; }
+  pupLoad();
+  if (window.PUBLIC) {                                                     // the public page: no controls; it plays what was last pushed (puppet.json beside it)
+    PUP.data = { v: 1, scenes: {} };
+    try { fetch('puppet.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(o => { const d = o && pupSane(o); if (d) PUP.data = d; }).catch(() => {}); } catch (e) {}
+    return; }
   const st = $('#stage'), mk = (tag, attrs, html) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); if (html !== undefined) e.innerHTML = html; return e; };
   const btn = mk('button', { type: 'button', class: 'btn', id: 'pupBtn', 'data-tip': 'puppet\n\nMove, size, turn, layer and retime everything on stage. Kept in this browser. P' }, 'Puppet'); $('#styleBtn').after(btn);
   const ov = mk('canvas', { id: 'pupOv' }), dock = mk('div', { id: 'pupDock' }), list = mk('div', { id: 'pupList' }); st.append(ov, list); document.body.append(dock);        // the dock sits under the picture, which makes room for it
   dock.innerHTML = `<div class="pr1"><button type="button" class="tile act" id="ppPrev" data-tip="panel\n\nThe panel before.">◂</button><span id="ppPanel"></span><button type="button" class="tile act" id="ppNext" data-tip="panel\n\nThe panel after.">▸</button>
-    <button type="button" class="tile act" id="ppPlay" data-tip="play\n\nPlays from the playhead. Space">play</button><span id="ppTime"></span><div id="ppTrack"><i class="ph"></i></div></div>
+    <button type="button" class="tile act" id="ppPlay" data-tip="play\n\nPlays from the playhead. Space">play</button><span id="ppTime"></span><span id="ppRec"></span><div id="ppTrack" data-tip="timeline\n\nTop strip: drag to move the playhead. Below it: drag a box to choose keys (shift adds), then drag one to move them all. Wheel zooms, a sideways scroll pans."><i class="ph"></i></div><span class="grp"><span class="mn">zoom</span><button type="button" class="tile act" data-a="zo" data-tip="zoom out\n\nShows more of the panel.">−</button><button type="button" class="tile act" data-a="zi" data-tip="zoom in\n\nShows less of the panel, for finer timing. Also the wheel over the timeline.">+</button><button type="button" class="tile act" data-a="zf" data-tip="fit\n\nThe whole panel.">fit</button><span id="ppZoom"></span></span><span class="pleg" data-tip="dots\n\nUnder each moment and key. Filled: changed there. A ring: carried on from the one before."><span class="pd in"><i class="mv"></i></span>move <span class="pd in"><i class="bd"></i></span>bend <span class="pd in"><i class="pn"></i></span>pins <span class="pd in"><i class="ly"></i></span>layer <span class="pd in"><i class="vs"></i></span>hide</span></div>
    <div class="pr2"><b id="ppName">nothing chosen</b><span class="grp" id="ppScope"></span>
     <span class="grp"><span class="mn">size</span><button type="button" class="tile act" data-a="s-">−</button><button type="button" class="tile act" data-a="s+">+</button></span>
     <span class="grp"><span class="mn">turn</span><button type="button" class="tile act" data-a="r-">⟲</button><button type="button" class="tile act" data-a="r+">⟳</button></span>
     <span class="grp" id="ppLayG"><span class="mn">layer</span><button type="button" class="tile act" data-a="z-" data-tip="back\n\nOne element further back. [">back</button><button type="button" class="tile act" data-a="z+" data-tip="forward\n\nOne element further forward. ]">fwd</button><span id="ppZ"></span></span>
     <span class="grp" id="ppBendG"><span class="mn">bend</span><button type="button" class="tile act" data-a="b-" data-tip="bend\n\nBends the drawing about its pivot: still at the pivot, turned at the far end. Nothing can fold.">⟲</button><button type="button" class="tile act" data-a="b+" data-tip="bend\n\nBends the drawing about its pivot: still at the pivot, turned at the far end. Nothing can fold.">⟳</button><span id="ppB"></span></span>
-    <span class="grp" id="ppPinG"><button type="button" class="tile act" id="ppPins" aria-pressed="false" data-tip="pins\n\nOn: a click on the chosen element sets a pin. Drag a pin to pull the drawing; the other pins hold. Alt-click removes one. W">pins</button></span>
+    <span class="grp" id="ppPinG"><button type="button" class="tile act off" id="ppDelPin" data-a="delPin" data-tip="delete pin\n\nRemoves the chosen pin (click a pin to choose it; it gets a ring). Also Backspace, or alt-click on the pin.">delete pin</button><button type="button" class="tile act" id="ppPins" aria-pressed="false" data-tip="pins\n\nOn: a click on the chosen element sets a pin. Drag a pin to pull the drawing; the other pins hold. Alt-click removes one. W">pins</button></span>
+    <button type="button" class="tile act" id="ppVis" data-a="vis" aria-pressed="false" data-tip="hide\n\nHides the chosen element, or shows it again: through the whole panel, or from the chosen moment or key on. H">hide</button>
     <button type="button" class="tile act" data-a="clear" data-tip="clear\n\nRemoves this adjustment (the chosen moment, key, or the whole-panel one).">clear</button>
     <button type="button" class="tile act" data-a="resetEl" data-tip="reset element\n\nPuts this element back as built, here in this panel. Click twice.">reset element</button>
     <span class="sp"></span>
     <button type="button" class="tile act" id="ppFlat" aria-pressed="true" data-tip="flat\n\nOn: the drawing in flat colour, so every part can be seen. Off: the finished look.">flat</button>
     <button type="button" class="tile act" id="ppKeys" aria-pressed="false" data-tip="keyframes\n\nOn: an edit away from a named moment sets a key at the playhead.">keyframes</button>
+    <button type="button" class="tile act" data-a="addKey" data-tip="+ key\n\nSets a key at the playhead that holds the chosen element as it shows now. Also: K, or a double-click on the timeline.">+ key</button>
+    <button type="button" class="tile act off" id="ppDelKey" data-a="delKey" data-tip="delete key\n\nRemoves the chosen key or keys (click a key, or drag a box over several). Also Backspace.">delete key</button>
     <button type="button" class="tile act" data-a="undo" data-tip="undo\n\n⌘Z">undo</button><button type="button" class="tile act" data-a="redo" data-tip="redo\n\n⇧⌘Z">redo</button><span id="ppHist"></span>
     <button type="button" class="tile act" id="ppVer" data-tip="versions\n\nKeep the whole set-up under a name, or go back to one.">versions</button>
+    <span class="grp" id="ppPushG"><button type="button" class="tile act" id="ppPush" data-a="push" data-tip="push to site\n\nSaves this set-up for the public page. It is live there once Claude has published it to GitHub: say push in the chat.">push to site</button><span id="ppPushS"></span></span>
     <button type="button" class="tile act" data-a="done" data-tip="done\n\nLeaves Puppet Mode and plays on. Esc">done</button></div>
    <div id="ppVers" hidden><div class="row"><input id="ppVname" placeholder="name this version" maxlength="40"><button type="button" class="tile act" data-a="keepV">keep</button><span class="sp"></span>
      <button type="button" class="tile act" data-a="file" data-tip="file\n\nDownloads the whole set-up, with its versions, as a file.">save file</button><label class="tile act" for="ppLoad" data-tip="load\n\nLoads a set-up file. It becomes one step in the history.">load file</label><input type="file" id="ppLoad" accept="application/json,.json" hidden>
      <button type="button" class="tile act" data-a="resetPanel" data-tip="reset panel\n\nEverything in this panel back as built. Click twice.">reset panel</button><button type="button" class="tile act" data-a="resetAll" data-tip="reset all\n\nEvery panel back as built. Click twice.">reset all</button></div><div id="ppVlist"></div></div>`;
-  const track = $('#ppTrack'), tOf = e => { const r = track.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width) * pupLen(); };
+  const track = $('#ppTrack'), tOf = e => { const r = track.getBoundingClientRect(), L = pupLen(), span = L / PUP.zoom; return clamp(PUP.v0 + clamp((e.clientX - r.left) / r.width) * span, 0, L); };
   // in-place confirm: the second click within three seconds does it
   const sure = (b, fn) => { if (b._sure) { clearTimeout(b._sure); b._sure = 0; b.textContent = b._txt; fn(); } else { b._txt = b.textContent; b.textContent = 'sure?'; b._sure = setTimeout(() => { b._sure = 0; b.textContent = b._txt; }, 3000); } };
+  /* ----- push: the set-up goes into this artifact's own store (puppet/push), where Claude can read it and commit it to the repo as
+     technically-speaking/puppet.json. Claude then writes puppet/pushed, so the dock can say which push is live. The page itself
+     cannot reach GitHub. */
+  const PS = { db: null, at: null, json: null, live: null, note: '', read: false };
+  const pushDb = async () => { if (PS.db) return PS.db; try { PS.db = window.claude && window.claude.use ? await Promise.race([window.claude.use('db'), new Promise(r => setTimeout(() => r(null), 20000))]) : null; } catch (e) { PS.db = null; } return PS.db; };
+  const hhmm = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  const pushShow = () => { const b = $('#ppPush'), s = $('#ppPushS'); if (!b) return; const dirty = PUP.hist[PUP.hi] !== PS.json;
+    b.classList.toggle('dirty', dirty); s.textContent = PS.note || (!PS.at ? (PS.read ? 'nothing pushed yet' : '') : (dirty ? 'changed since the push of ' : 'pushed ') + hhmm(PS.at) + (PS.live === PS.at ? ' · live' : ' · not live yet')); };
+  const pushRead = async () => { if (PS.read) return; const db = await pushDb(); if (!db) { PS.note = ''; return pushShow(); }
+    try { const [a, c] = await Promise.race([Promise.all([db.doc('puppet/push').get(), db.doc('puppet/pushed').get()]), new Promise((_, r) => setTimeout(() => r({ code: 'unavailable' }), 12000))]);
+      const A = a && a.exists ? a.data() : null, C = c && c.exists ? c.data() : null; if (A && typeof A.at === 'string') { PS.at = A.at; PS.json = typeof A.json === 'string' ? A.json : null; } if (C && typeof C.at === 'string') PS.live = C.at; PS.read = true; } catch (e) {}
+    pushShow(); };
+  const pushNow = async () => { if (PS.busy) return; PS.busy = true; PS.note = 'saving'; pushShow();
+    try { const db = await pushDb(); if (!db) { PS.note = 'the store cannot be reached from this view'; return; }
+      pupClean(); const json = JSON.stringify(PUP.data); if (json.length > 230000) { PS.note = 'too large to push (' + Math.round(json.length / 1024) + ' KB)'; return; }
+      const at = new Date().toISOString(); await db.doc('puppet/push').set({ at, json, elements: Object.values(PUP.data.scenes).reduce((n, s) => n + Object.keys(s).length, 0), from: 'push button' });
+      PS.at = at; PS.json = json; PS.read = true; PS.note = ''; }
+    catch (e) { PS.note = 'not saved (' + String(e && e.code || 'error').slice(0, 30) + ')'; }
+    finally { PS.busy = false; pushShow(); } };
+  PUP.pushShow = pushShow;
   const toggle = on => {
     if (on === PUP.on) return; PUP.on = on; document.documentElement.classList.toggle('pup', on); btn.setAttribute('aria-pressed', String(on));
     if (on) { if (mode === 'title' || mode === 'unlit' || mode === 'mark') { si = 0; PUP.t = 8; } else PUP.t = Math.min(segT, pupLen());
-      audioInit(); $('#title').classList.remove('on'); $('#panel').classList.remove('on'); PUP.playing = false; PUP.sel = PUP.mom = null; pupDraw(); }
+      audioInit(); $('#title').classList.remove('on'); $('#panel').classList.remove('on'); PUP.playing = false; PUP.sel = PUP.mom = null; pupDraw(); pushRead(); }
     else { PUP.playing = false; PUP.sel = null; $('#end').classList.toggle('on', !!endShown); frozen = false; lastNow = performance.now(); window.__uts.set(si, PUP.t, { mode: 'play' }); octx.clearRect(0, 0, ov.width, ov.height); }
   };
   PUP.toggle = toggle;
@@ -3911,36 +3967,59 @@ function pupInit() {
   // ----- what the dock and the overlay show
   PUP.sync = () => {
     if (!PUP.on) return; const sn = pupScene(), L = pupLen(), id = PUP.sel;
-    $('#ppPanel').textContent = `panel ${si + 1}`; $('#ppTime').textContent = `${PUP.t.toFixed(1)} / ${L.toFixed(1)} s`; $('#ppPlay').textContent = PUP.playing ? 'pause' : 'play'; $('#ppKeys').setAttribute('aria-pressed', String(PUP.keyMode));
+    $('#ppPanel').textContent = `panel ${si + 1}`; $('#ppTime').textContent = `${PUP.t.toFixed(2)} / ${L.toFixed(1)} s`; $('#ppPlay').textContent = PUP.playing ? 'pause' : 'play'; $('#ppKeys').setAttribute('aria-pressed', String(PUP.keyMode));
+    { const r = $('#ppRec'), on = !!(PUP.capOn && PUP.capOn()); r.textContent = on ? '● capturing' : PUP.playing ? 'drag an element to capture' : ''; r.classList.toggle('on', on); }
+    if (PUP.pushShow) PUP.pushShow();
     $('#ppHist').textContent = `${PUP.hi + 1}/${PUP.hist.length}`; $('#ppName').textContent = id || 'nothing chosen';
-    track.querySelectorAll('.pm,.pk').forEach(e => e.remove()); track.querySelector('.ph').style.left = (PUP.t / L * 100) + '%';
-    track.style.setProperty('--end', ((SEGS[si]._len || L) / L * 100) + '%');
+    // the stretch of the panel the timeline shows: all of it, or a part when zoomed in; it follows the playhead when that moves out of sight
+    PUP.zoom = clamp(PUP.zoom, 1, 60); const span = L / PUP.zoom; if (PUP.t !== PUP.lt) { if (PUP.t < PUP.v0) PUP.v0 = PUP.t - span * .1; else if (PUP.t > PUP.v0 + span) PUP.v0 = PUP.t - span * .9; PUP.lt = PUP.t; }
+    PUP.v0 = clamp(PUP.v0, 0, L - span); const X = t => (t - PUP.v0) / span * 100, inV = t => t >= PUP.v0 - span * .02 && t <= PUP.v0 + span * 1.02;
+    track.querySelectorAll('.pm,.pk,.pd,.pc,.pt').forEach(e => e.remove()); { const ph = track.querySelector('.ph'); ph.style.left = X(PUP.t) + '%'; ph.style.display = inV(PUP.t) ? '' : 'none'; }
+    track.style.setProperty('--end', clamp(X(SEGS[si]._len || L), 0, 100) + '%'); $('#ppZoom').textContent = PUP.zoom > 1.01 ? '×' + (PUP.zoom < 10 ? PUP.zoom.toFixed(1) : Math.round(PUP.zoom)) : '';
+    { const step = [.1, .2, .5, 1, 2, 5, 10, 20].find(s => span / s <= 12) || 30; for (let t = Math.ceil(PUP.v0 / step - 1e-6) * step; t <= PUP.v0 + span + 1e-6; t += step) { const el = mk('i', { class: 'pt' }, step < 1 ? t.toFixed(1) : String(Math.round(t))); el.style.left = X(t) + '%'; track.append(el); } }
+    const inSel = k => k.t !== undefined && PUP.ksel.some(t => Math.abs(t - k.t) < 1e-6);
     const sc = $('#ppScope'); sc.innerHTML = '';
-    if (id) { const M = pupMarks(sn, id), e = pupEntry(sn, id) || {}, keys = e.keys || [];
-      for (const m of M) { const k = keys.find(q => q.m === m.k), el = mk('i', { class: 'pm' + (PUP.mom === m.k ? ' on' : '') + (k ? ' set' : '') + (Math.abs(m.u - m.d) > .005 ? ' moved' : ''), 'data-m': m.k, 'data-tip': `${m.label}\n\n${m.u.toFixed(2)} s${Math.abs(m.u - m.d) > .005 ? ' (built at ' + m.d.toFixed(2) + ')' : ''}. Click to adjust it here; drag to retime.` }); el.style.left = (m.u / L * 100) + '%'; track.append(el); }
-      keys.forEach((k, i) => { if (k.t === undefined) return; const el = mk('i', { class: 'pk' + (PUP.key === i ? ' on' : ''), 'data-k': i, 'data-tip': `key\n\n${k.t.toFixed(2)} s. Click to go to it; drag to retime.` }); el.style.left = (k.t / L * 100) + '%'; track.append(el); });
+    // what a moment or key holds, by kind: filled where it changes there, a ring where it is carried on from the one before
+    const KN = { mv: 'move, size or turn', bd: 'bend', pn: 'pins', ly: 'layer', vs: 'shown or hidden' };
+    const kval = (k, n) => n === 'mv' ? [k.dx || 0, k.dy || 0, k.r || 0, k.s === undefined ? 1 : k.s].join() : n === 'bd' ? String(k.b || 0) : n === 'ly' ? String(k.z || 0) : n === 'vs' ? String(k.v === 0 ? 0 : 1) : JSON.stringify(Object.entries(k.p || {}).filter(([, d]) => d[0] || d[1]).sort());
+    const kinds = (k, prev, zs) => { const o = []; if (!k) return o; for (const n of ['mv', 'bd', 'pn', 'ly', 'vs']) { const L_ = zs && (n === 'ly' ? zs.slice(0, 2) : n === 'vs' ? zs.slice(2) : null), v = L_ ? L_[0] : kval(k, n), ch = v !== (L_ ? L_[1] : kval(prev || {}, n)); if (ch || v !== kval({}, n)) o.push([n, ch]); } return o; };
+    const holds = K => { const a = K.filter(q => q[1]).map(q => KN[q[0]]), c = K.filter(q => !q[1]).map(q => KN[q[0]]); return (a.length ? ' Changes here: ' + a.join(', ') + '.' : '') + (c.length ? ' Carried on: ' + c.join(', ') + '.' : ''); };
+    const dots = (K, left) => { if (!K.length) return null; const d = mk('span', { class: 'pd' + (left === undefined ? ' in' : '') }); for (const [n, ch] of K) d.append(mk('i', { class: n + (ch ? '' : ' o') })); if (left !== undefined) { d.style.left = left + '%'; track.append(d); } return d; };
+    if (id) { const M = pupMarks(sn, id), e = pupEntry(sn, id) || {}, keys = e.keys || [], KS = e.keys ? pupKeys(sn, id, e) : [], before = at => { let p = null; for (const q of KS) if (q.at < at - 1e-6) p = q; return p; }, zOf = (at, inc) => { let z = 0; for (const q of KS) if ((inc ? q.at <= at + 1e-6 : q.at < at - 1e-6) && q.z !== undefined) z = q.z; return String(z); }, vOf = (at, inc) => { let v = e.base && e.base.v === 0 ? 0 : 1; for (const q of KS) if ((inc ? q.at <= at + 1e-6 : q.at < at - 1e-6) && q.v !== undefined) v = q.v; return String(v); }, zs = at => [zOf(at, 1), zOf(at, 0), vOf(at, 1), vOf(at, 0)];
+      for (const m of M) { const k = keys.find(q => q.m === m.k), kk = kinds(k || (m.pin && KS.length ? {} : null), before(m.u), zs(m.u)), el = mk('i', { class: 'pm' + (PUP.mom === m.k ? ' on' : '') + (k ? ' set' : '') + (Math.abs(m.u - m.d) > .005 ? ' moved' : ''), 'data-m': m.k, 'data-tip': `${m.label}\n\n${m.u.toFixed(2)} s${Math.abs(m.u - m.d) > .005 ? ' (built at ' + m.d.toFixed(2) + ')' : ''}. Click to adjust it here; drag to retime.${holds(kk)}` }); el.style.left = X(m.u) + '%'; if (inV(m.u)) { track.append(el); dots(kk, X(m.u)); } }
+      { const tk = keys.filter(k => k.t !== undefined).sort((a, b) => a.t - b.t); let run = null; const band = () => { if (run && run.n > 1) { const el = mk('span', { class: 'pc', 'data-tip': `captured\n\nA gesture captured while playing: ${run.a.toFixed(1)} to ${run.b.toFixed(1)} s, ${run.n} keys. Undo removes it whole.` }); const a_ = clamp(X(run.a), 0, 100), b_ = clamp(X(run.b), 0, 100); el.style.left = a_ + '%'; el.style.width = (b_ - a_) + '%'; if (b_ > a_) track.prepend(el); } run = null; };
+        for (const k of tk) { if (k.c) { if (!run) run = { a: k.t, b: k.t, n: 0 }; run.b = k.t; run.n++; } else band(); } band(); }
+      keys.forEach((k, i) => { if (k.t === undefined) return; const kk = kinds(k, before(k.t), zs(k.t)), ch = kk.filter(q => q[1]), el = mk('i', { class: 'pk' + (k.c ? ' cap' : '') + (PUP.key === i && PUP.ksel.length < 2 ? ' on' : '') + (inSel(k) && PUP.ksel.length > 1 ? ' sel' : '') + (ch.length === 1 ? ' ' + ch[0][0] : !ch.length ? ' hold' : ''), 'data-k': i, 'data-tip': `key\n\n${k.t.toFixed(2)} s. Click to go to it; drag to retime.${holds(kk) || ' Holds the element as built.'}` }); el.style.left = X(k.t) + '%'; if (inV(k.t)) { track.append(el); if (!k.c) dots(kk, X(k.t)); } });
       const cur = PUP.mom ? (M.find(m => m.k === PUP.mom) || {}).label : null, tk = !PUP.mom && PUP.keyMode;
-      sc.append(mk('span', { class: 'mn' }, 'applies to'), mk('button', { type: 'button', class: 'tile act', 'data-a': 'whole', 'aria-pressed': String(!PUP.mom && !tk) }, 'whole panel'));
+      sc.append(mk('span', { class: 'mn' }, 'applies to'), mk('button', { type: 'button', class: 'tile act', 'data-a': 'whole', 'aria-pressed': String(!PUP.mom && !tk), 'data-tip': 'whole panel\n\nEdits apply through the whole panel.' + holds(kinds(e.base)).replace('Changes here', 'Set') }, 'whole panel')); { const d = dots(kinds(e.base)); if (d) sc.lastChild.append(d); }
+      if (PUP.ksel.length > 1) sc.append(mk('button', { type: 'button', class: 'tile act', 'aria-pressed': 'true', 'data-tip': 'keys chosen\n\nDrag one to move them all. Clear or Backspace removes them. Esc lets go of them.' }, PUP.ksel.length + ' keys chosen'));
       if (cur) sc.append(mk('button', { type: 'button', class: 'tile act', 'aria-pressed': 'true' }, 'moment: ' + cur)); else if (tk) sc.append(mk('button', { type: 'button', class: 'tile act', 'aria-pressed': 'true' }, 'key at ' + PUP.t.toFixed(1) + ' s'));
-      PUP.cur = { scene: sn, t: PUP.t }; const v = pupVal(id) || PUP_ZERO; $('#ppZ').textContent = v.z ? (v.z > 0 ? '+' : '') + v.z : ''; $('#ppB').textContent = v.b ? Math.round(v.b * 57.3) + '°' : ''; }
+      PUP.cur = { scene: sn, t: PUP.t }; const v = pupVal(id) || PUP_ZERO; $('#ppZ').textContent = v.z ? (v.z > 0 ? '+' : '') + v.z : ''; $('#ppB').textContent = v.b ? Math.round(v.b * 57.3) + '°' : ''; $('#ppVis').textContent = v.v === 0 ? 'show' : 'hide'; $('#ppVis').setAttribute('aria-pressed', String(v.v === 0)); }
     else { $('#ppZ').textContent = ''; $('#ppB').textContent = ''; }
     const soft = canDeform(id); $('#ppBendG').classList.toggle('off', !soft); $('#ppPinG').classList.toggle('off', !soft); if (!soft) PUP.pinMode = false; $('#ppPins').setAttribute('aria-pressed', String(PUP.pinMode)); ov.classList.toggle('pin', PUP.pinMode);
+    $('#ppVis').classList.toggle('off', !id || id === 'figure' || id === 'room');
+    { const n = delKeys().length, b = $('#ppDelKey'); b.textContent = n > 1 ? `delete ${n} keys` : 'delete key'; b.classList.toggle('off', !n); $('#ppDelPin').classList.toggle('off', !pinSel()); }
     $('#ppLayG').classList.toggle('off', !id || ['figure', 'room', 'the end', 'credit'].includes(id));
     // the list of elements, front to back
-    list.innerHTML = ''; for (const q of pupIds()) { const e = pupEntry(sn, q); list.append(mk('button', { type: 'button', class: 'tile act' + (e ? ' set' : '') + (pupBoxOf(q) ? '' : ' off'), 'data-id': q, 'aria-pressed': String(q === id) }, q)); }
+    list.innerHTML = ''; for (const q of pupIds()) { const e = pupEntry(sn, q); const hv = e && (pupVal(q) || {}).v === 0; list.append(mk('button', { type: 'button', class: 'tile act' + (e ? ' set' : '') + (pupBoxOf(q) ? '' : ' off') + (hv ? ' hid' : ''), 'data-id': q, 'aria-pressed': String(q === id) }, q)); }
     // outlines on the stage
     const r = st.getBoundingClientRect(), dp = devicePixelRatio || 1; if (ov.width !== Math.round(r.width * dp)) { ov.width = Math.round(r.width * dp); ov.height = Math.round(r.height * dp); }
     octx.setTransform(ov.width / W, 0, 0, ov.height / H, 0, 0); octx.clearRect(0, 0, W, H); octx.lineWidth = 2;
     if (PUP.flat) { octx.imageSmoothingEnabled = true; octx.drawImage(cA, 0, 0, W, H); } $('#ppFlat').setAttribute('aria-pressed', String(!!PUP.flat));
     const box = (b, col, dash) => { octx.strokeStyle = col; octx.setLineDash(dash || []); octx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
     if (PUP.hov && PUP.hov !== id && pupBoxOf(PUP.hov)) box(pupBoxOf(PUP.hov), 'rgba(239,228,208,.55)', [6, 6]);
-    const b = id && pupBoxOf(id); if (b) { box(b, '#ff7a2a'); octx.setLineDash([]); octx.fillStyle = '#ff7a2a';
+    const capNow = !!(PUP.capOn && PUP.capOn());
+    { const e = id && pupEntry(sn, id), bq = id && pupBoxOf(id), tk = e && bq ? (e.keys || []).filter(k => k.t !== undefined).sort((a, b) => a.t - b.t) : [];
+      if (tk.length > 1 && tk.some(k => (k.dx || 0) !== (tk[0].dx || 0) || (k.dy || 0) !== (tk[0].dy || 0))) { PUP.cur = { scene: sn, t: PUP.t }; const v0 = pupVal(id) || PUP_ZERO, cx = (bq[0] + bq[2]) / 2, cy = (bq[1] + bq[3]) / 2;
+        const pts = tk.map(k => { PUP.cur = { scene: sn, t: k.t }; const v = pupVal(id) || PUP_ZERO; return [cx + v.dx - v0.dx, cy + v.dy - v0.dy]; }); PUP.cur = { scene: sn, t: PUP.t };
+        octx.setLineDash([]); octx.strokeStyle = 'rgba(239,228,208,.7)'; octx.lineWidth = 1.5; octx.beginPath(); pts.forEach((q, i) => i ? octx.lineTo(q[0], q[1]) : octx.moveTo(q[0], q[1])); octx.stroke(); octx.fillStyle = '#efe4d0'; for (const q of pts) { octx.beginPath(); octx.arc(q[0], q[1], 3, 0, 7); octx.fill(); } octx.lineWidth = 2; } }
+    const b = id && pupBoxOf(id); if (b) { PUP.cur = { scene: sn, t: PUP.t }; box(b, capNow ? '#ff4d4d' : '#ff7a2a', (pupVal(id) || {}).v === 0 ? [10, 8] : null); octx.setLineDash([]); octx.fillStyle = '#ff7a2a';
       octx.fillRect(b[2] - 9, b[3] - 9, 18, 18); octx.beginPath(); octx.arc((b[0] + b[2]) / 2, b[1] - 26, 9, 0, 7); octx.fill(); octx.beginPath(); octx.moveTo((b[0] + b[2]) / 2, b[1]); octx.lineTo((b[0] + b[2]) / 2, b[1] - 26); octx.stroke(); }
     // the chosen element's pins (filled once pulled) and, when it is bent, its pivot
     const pe = id && pupEntry(sn, id), F = id && PUP.frames[id];
     if (pe && F && (pe.pins || pe.soft)) { PUP.cur = { scene: sn, t: PUP.t }; const v = pupVal(id) || PUP_ZERO; octx.setLineDash([]);
       if (pe.soft && v.b) { const o = toStage(F, 0, 0); octx.strokeStyle = '#efe4d0'; octx.beginPath(); octx.moveTo(o[0] - 9, o[1]); octx.lineTo(o[0] + 9, o[1]); octx.moveTo(o[0], o[1] - 9); octx.lineTo(o[0], o[1] + 9); octx.stroke(); }
-      for (const q of pe.pins || []) { const s_ = pinAt(id, q), d = (v.p || {})[q.k]; octx.beginPath(); octx.arc(s_[0], s_[1], 8, 0, 7); octx.fillStyle = d && (d[0] || d[1]) ? '#ff7a2a' : '#0a0809'; octx.fill(); octx.strokeStyle = '#efe4d0'; octx.stroke(); } }
+      for (const q of pe.pins || []) { const s_ = pinAt(id, q), d = (v.p || {})[q.k]; octx.beginPath(); octx.arc(s_[0], s_[1], 8, 0, 7); octx.fillStyle = d && (d[0] || d[1]) ? '#5fd3c4' : '#0a0809'; octx.fill(); octx.strokeStyle = '#efe4d0'; octx.stroke(); if (q.k === PUP.pinSel) { octx.beginPath(); octx.arc(s_[0], s_[1], 13, 0, 7); octx.strokeStyle = '#5fd3c4'; octx.stroke(); } } }
     // versions
     const vl = $('#ppVlist'); vl.innerHTML = ''; PUP.versions.slice().reverse().forEach(v => { const row = mk('div', { class: 'row' }); row.append(mk('span', {}, `${String(v.name).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))} <em>${new Date(v.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</em>`), mk('button', { type: 'button', class: 'tile act', 'data-v': v.at, 'data-a': 'useV' }, 'go back to'), mk('button', { type: 'button', class: 'tile act', 'data-v': v.at, 'data-a': 'dropV' }, 'forget')); vl.append(row); });
   };
@@ -3961,8 +4040,13 @@ function pupInit() {
     // it starts where the drawing already is, so setting a pin moves nothing
     const D = PUP.defs[id]; if (D && D.V) { const o = [0, 0]; arapPoint(D.G, D.V, q.at[0] - D.g.x0, q.at[1] - D.g.y0, o, 0); const d = [o[0] + D.g.x0 - q.at[0], o[1] + D.g.y0 - q.at[1]]; if (Math.hypot(d[0], d[1]) > .5) { const b = e.base || (e.base = {}); (b.p || (b.p = {}))[q.k] = [+d[0].toFixed(1), +d[1].toFixed(1)]; } }
     return q; };
-  const pinDrop = q => { const e = pupEntry(pupScene(), PUP.sel); if (!e || !e.pins) return; e.pins = e.pins.filter(x => x.k !== q.k); pupCommit(); pupRender(); };
-  const pick = id => { PUP.sel = id; PUP.mom = null; PUP.key = null; pupSync(); };
+  const pinDrop = q => { const e = pupEntry(pupScene(), PUP.sel); if (!e || !e.pins) return; if (PUP.pinSel === q.k) PUP.pinSel = null; e.pins = e.pins.filter(x => x.k !== q.k); pupCommit(); pupRender(); };
+  const delKeys = () => { const e = PUP.sel && pupEntry(pupScene(), PUP.sel), K = e && e.keys || []; if (!K.length) return [];
+    if (PUP.ksel.length > 1) return K.filter(k => k.t !== undefined && PUP.ksel.some(t => Math.abs(t - k.t) < 1e-6));
+    if (PUP.key !== null && K[PUP.key]) return [K[PUP.key]]; if (PUP.mom) return K.filter(k => k.m === PUP.mom);
+    return K.filter(k => k.t !== undefined && Math.abs(k.t - PUP.t) < .06); };
+  const pinSel = () => { const e = PUP.sel && pupEntry(pupScene(), PUP.sel); return e && e.pins && e.pins.find(q => q.k === PUP.pinSel) || null; };
+  const pick = id => { PUP.sel = id; PUP.mom = null; PUP.key = null; PUP.ksel = []; PUP.pinSel = null; pupSync(); };
   const seek = t => { PUP.t = clamp(t, 0, pupLen()); PUP.playing = false; pupRender(); };
   // ----- the stage: choose, drag, size, turn
   const fr = e => { const r = st.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
@@ -3970,48 +4054,98 @@ function pupInit() {
   const hit = p => { let best = null, ba = 1e12; for (const id of PUP.order.slice().reverse()) { if (id === 'room') continue; const b = PUP.boxes[id]; if (b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]) { const a = (b[2] - b[0]) * (b[3] - b[1]); if (a < ba * .98) { ba = a; best = id; } } } return best; };
   let drag = null;
   ov.addEventListener('pointerdown', e => { const p = fr(e), b = PUP.sel && pupBoxOf(PUP.sel); let kind = 'move';
-    const hq = pinHit(p); if (hq) { if (e.altKey) return pinDrop(hq); try { ov.setPointerCapture(e.pointerId); } catch (x) {} drag = { kind: 'pin', pin: hq.k, p, moved: false }; return; }
-    if (PUP.pinMode && canDeform(PUP.sel) && b && p[0] >= b[0] - 20 && p[0] <= b[2] + 20 && p[1] >= b[1] - 20 && p[1] <= b[3] + 20) { const q = pinAdd(p); try { ov.setPointerCapture(e.pointerId); } catch (x) {} drag = { kind: 'pin', pin: q.k, p, moved: false, fresh: true }; pupRender(); return; }
+    const hq = pinHit(p); if (!hq && PUP.pinSel) PUP.pinSel = null; if (hq) { if (e.altKey) return pinDrop(hq); PUP.pinSel = hq.k; try { ov.setPointerCapture(e.pointerId); } catch (x) {} drag = { kind: 'pin', pin: hq.k, p, moved: false }; return; }
+    if (PUP.pinMode && canDeform(PUP.sel) && b && p[0] >= b[0] - 20 && p[0] <= b[2] + 20 && p[1] >= b[1] - 20 && p[1] <= b[3] + 20) { const q = pinAdd(p); PUP.pinSel = q.k; try { ov.setPointerCapture(e.pointerId); } catch (x) {} drag = { kind: 'pin', pin: q.k, p, moved: false, fresh: true }; pupRender(); return; }
     if (b && Math.abs(p[0] - b[2]) < 16 && Math.abs(p[1] - b[3]) < 16) kind = 'size'; else if (b && Math.hypot(p[0] - (b[0] + b[2]) / 2, p[1] - (b[1] - 26)) < 16) kind = 'turn';
     else { const id = (b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]) ? PUP.sel : hit(p); if (!id) { pick(null); return; } if (id !== PUP.sel) pick(id); }
     const bb = pupBoxOf(PUP.sel) || [p[0] - 50, p[1] - 50, p[0] + 50, p[1] + 50], c = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
     drag = { kind, p, c, k0: null, d0: Math.hypot(p[0] - c[0], p[1] - c[1]) || 1, a0: Math.atan2(p[1] - c[1], p[0] - c[0]), moved: false };
-    PUP.playing = false; try { ov.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
-  ov.addEventListener('pointermove', e => { const p = fr(e);
-    if (!drag) { const h = hit(p); if (h !== PUP.hov) { PUP.hov = h; pupSync(); } return; }
-    if (e.pointerType !== 'touch' && !(e.buttons & 1)) { finish(); return; }
-    if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 2) return; drag.moved = true;
-    pupEdit(k => { if (!drag.k0) drag.k0 = { dx: k.dx || 0, dy: k.dy || 0, s: k.s === undefined ? 1 : k.s, r: k.r || 0 };      // the adjustment is only made once the pointer moves
+    try { ov.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+  const applyDrag = (k, p) => { if (!drag.k0) drag.k0 = { dx: k.dx || 0, dy: k.dy || 0, s: k.s === undefined ? 1 : k.s, r: k.r || 0 };      // the adjustment is only made once the pointer moves
       if (drag.kind === 'pin') { const F = PUP.frames[PUP.sel]; if (!F) return; const a0 = toEl(F, drag.p), a1 = toEl(F, p), D = PUP.defs[PUP.sel]; let d = [a1[0] - a0[0], a1[1] - a0[1]];
         if (D && D.b) { const q = (pupEntry(pupScene(), PUP.sel).pins || []).find(x => x.k === drag.pin), a = q ? -D.b * ss(D.soft.pin, D.soft.reach, Math.hypot(q.at[0], q.at[1])) : 0, c = Math.cos(a), s_ = Math.sin(a); d = [d[0] * c - d[1] * s_, d[0] * s_ + d[1] * c]; }      // under a bend, the pull is turned back into the unbent drawing
         if (!drag.p0) drag.p0 = ((k.p || {})[drag.pin] || [0, 0]).slice(); (k.p || (k.p = {}))[drag.pin] = [drag.p0[0] + d[0], drag.p0[1] + d[1]]; }
       else if (drag.kind === 'move') { k.dx = drag.k0.dx + p[0] - drag.p[0]; k.dy = drag.k0.dy + p[1] - drag.p[1]; }
       else if (drag.kind === 'size') k.s = drag.k0.s * Math.hypot(p[0] - drag.c[0], p[1] - drag.c[1]) / drag.d0;
-      else { let d = Math.atan2(p[1] - drag.c[1], p[0] - drag.c[0]) - drag.a0; d = Math.atan2(Math.sin(d), Math.cos(d)); k.r = drag.k0.r + d; } }); });
-  const finish = () => { if (!drag) return; const m = drag.moved || drag.fresh; drag = null; if (m) pupCommit(); else { pupClean(); pupSync(); } };
+      else { let d = Math.atan2(p[1] - drag.c[1], p[0] - drag.c[0]) - drag.a0; d = Math.atan2(Math.sin(d), Math.cos(d)); k.r = drag.k0.r + d; } };
+  /* ----- capture: a drag made while the panel plays is written down as it happens, as keys along the timeline.
+     One key follows the pointer every frame and is left behind each tenth of a second; what was keyed in the stretch passed is
+     replaced. On release the run is thinned to the keys that matter (those a straight line between their neighbours would miss). */
+  const capStart = () => { const id = PUP.sel, e = pupEnsure(id); PUP.cur = { scene: pupScene(), t: PUP.t }; const now = pupVal(id) || PUP_ZERO, b = Object.assign({}, PUP_ZERO, e.base);
+    const K0 = { dx: now.dx - b.dx, dy: now.dy - b.dy, s: now.s / (b.s || 1), r: now.r - b.r }; if (now.b - (b.b || 0)) K0.b = +(now.b - (b.b || 0)).toFixed(4);
+    for (const n of Object.keys(now.p || {})) { const B = (b.p || {})[n] || [0, 0], d = [now.p[n][0] - B[0], now.p[n][1] - B[1]]; if (d[0] || d[1]) (K0.p || (K0.p = {}))[n] = d; }
+    const p = drag.cur || drag.p; drag.p = p; drag.k0 = { dx: K0.dx, dy: K0.dy, s: K0.s, r: K0.r }; drag.p0 = ((K0.p || {})[drag.pin] || [0, 0]).slice();      // from what shows now, so nothing jumps
+    if (drag.c) { drag.d0 = Math.hypot(p[0] - drag.c[0], p[1] - drag.c[1]) || 1; drag.a0 = Math.atan2(p[1] - drag.c[1], p[0] - drag.c[0]); }
+    drag.cap = { id, t0: PUP.t, K0, keys: new Set(), live: null, froze: -1 }; };
+  const capRound = k => { for (const n of ['dx', 'dy']) k[n] = +(+k[n]).toFixed(1); k.r = +(+k.r).toFixed(4); k.s = +clamp(k.s, .2, 4).toFixed(3); if (k.p) for (const n of Object.keys(k.p)) k.p[n] = [+k.p[n][0].toFixed(1), +k.p[n][1].toFixed(1)]; };
+  PUP.tick = () => {                                                       // once a frame while playing
+    if (!drag) return; if (!drag.cap) { if (PUP.playing && drag.moved && !drag.capDone && PUP.sel) capStart(); else return; }
+    const cap = drag.cap, e = pupEnsure(cap.id), t = PUP.t;
+    if (!cap.live) { cap.live = JSON.parse(JSON.stringify(cap.K0)); cap.live.c = 1; (e.keys || (e.keys = [])).push(cap.live); cap.keys.add(cap.live); }
+    cap.live.t = +t.toFixed(2); applyDrag(cap.live, drag.cur || drag.p); capRound(cap.live);
+    e.keys = e.keys.filter(k => k.t === undefined || cap.keys.has(k) || k.t < cap.t0 - .005 || k.t > t + .005);
+    if (t - cap.froze >= .1) { cap.froze = t; cap.live = null; }
+    if (!PUP.playing) capEnd();
+  };
+  const capVec = (k, pins) => { const v = [(k.dx || 0) / 2, (k.dy || 0) / 2, Math.log(k.s === undefined ? 1 : k.s) / .012, (k.r || 0) / .012]; for (const n of pins) { const d = (k.p || {})[n] || [0, 0]; v.push(d[0] / 2, d[1] / 2); } return v; };
+  const capEnd = () => { const cap = drag && drag.cap; if (!cap) return; drag.cap = null; drag.capDone = true; const e = pupEntry(pupScene(), cap.id); if (!e || !e.keys) return;
+    const ks = [...cap.keys].sort((a, b) => a.t - b.t), pins = [...new Set(ks.flatMap(k => Object.keys(k.p || {})))], V = ks.map(k => capVec(k, pins)), keep = new Set([0, ks.length - 1]);
+    const split = (a, b) => { if (b - a < 2) return; let worst = 0, wi = -1; for (let i = a + 1; i < b; i++) { const f = (ks[i].t - ks[a].t) / Math.max(1e-4, ks[b].t - ks[a].t); let d = 0; for (let c = 0; c < V[i].length; c++) d = Math.max(d, Math.abs(V[i][c] - lerp(V[a][c], V[b][c], f))); if (d > worst) { worst = d; wi = i; } } if (worst > 1) { keep.add(wi); split(a, wi); split(wi, b); } };
+    split(0, ks.length - 1); const kept = new Set(ks.filter((k, i) => keep.has(i))); e.keys = e.keys.filter(k => !cap.keys.has(k) || kept.has(k));
+    PUP.keyMode = true; PUP.mom = null; PUP.key = null; PUP.cap = { id: cap.id, scene: pupScene(), t0: cap.t0, t1: PUP.t, n: kept.size }; pupCommit(); };
+  PUP.capEnd = capEnd; PUP.capOn = () => !!(drag && drag.cap);
+  ov.addEventListener('pointermove', e => { const p = fr(e); if (drag) drag.cur = p;
+    if (!drag) { const h = hit(p); if (h !== PUP.hov) { PUP.hov = h; pupSync(); } return; }
+    if (e.pointerType !== 'touch' && !(e.buttons & 1)) { finish(); return; }
+    if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 2) return; drag.moved = true;
+    if (PUP.playing || drag.cap || drag.capDone) return;                   // while it plays, the drag is captured frame by frame (PUP.tick)
+    pupEdit(k => applyDrag(k, p)); });
+  const finish = () => { if (!drag) return; if (drag.cap) capEnd(); const m = (drag.moved && !drag.capDone) || drag.fresh; drag = null; if (m) pupCommit(); else { pupClean(); pupSync(); } };
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) ov.addEventListener(n, finish);
   ov.addEventListener('pointerleave', () => { if (PUP.hov) { PUP.hov = null; pupSync(); } });
   ov.addEventListener('wheel', e => { if (!PUP.sel) return; e.preventDefault(); const f = Math.exp(-e.deltaY * .0015); pupEdit(k => { if (e.shiftKey) k.r = (k.r || 0) + e.deltaY * .0015; else k.s = (k.s === undefined ? 1 : k.s) * f; }); clearTimeout(ov._w); ov._w = setTimeout(pupCommit, 350); }, { passive: false });
   list.addEventListener('click', e => { const id = e.target.dataset.id; if (id) pick(id === PUP.sel ? null : id); });
   // ----- the timeline: scrub, choose a moment, retime a moment or a key
   let td = null;
-  track.addEventListener('pointerdown', e => { const m = e.target.dataset.m, ki = e.target.dataset.k; try { track.setPointerCapture(e.pointerId); } catch (x) {}
-    if (m !== undefined) td = { m, x: e.clientX, moved: false }; else if (ki !== undefined) td = { ki: +ki, x: e.clientX, moved: false }; else { td = { scrub: 1 }; PUP.mom = null; PUP.key = null; seek(tOf(e)); } });
+  const tkeys = () => ((pupEntry(pupScene(), PUP.sel) || {}).keys || []), inSel = k => k.t !== undefined && PUP.ksel.some(t => Math.abs(t - k.t) < 1e-6);
+  const boxEl = mk('i', { class: 'psel' });
+  track.addEventListener('pointerdown', e => { const m = e.target.dataset.m, ki = e.target.dataset.k, r = track.getBoundingClientRect(), ruler = e.clientY - r.top < 14;
+    if (ki !== undefined && e.shiftKey) { const k = tkeys()[+ki]; if (k) { if (inSel(k)) PUP.ksel = PUP.ksel.filter(t => Math.abs(t - k.t) > 1e-6); else PUP.ksel.push(k.t); PUP.key = null; pupSync(); } return; }      // shift-click: in or out of the chosen keys
+    try { track.setPointerCapture(e.pointerId); } catch (x) {}
+    if (m !== undefined) td = { m, x: e.clientX, moved: false };
+    else if (ki !== undefined) { const k = tkeys()[+ki]; td = { ki: +ki, x: e.clientX, t0: tOf(e), moved: false, grp: k && inSel(k) && PUP.ksel.length > 1 ? tkeys().filter(inSel).map(q => ({ k: q, t0: q.t })) : null }; }
+    else if (ruler || !PUP.sel) { td = { scrub: 1 }; PUP.mom = null; PUP.key = null; seek(tOf(e)); }
+    else td = { box: 1, x: e.clientX, t0: tOf(e), add: e.shiftKey ? PUP.ksel.slice() : [], moved: false }; });
   track.addEventListener('pointermove', e => { if (!td) return; if (e.pointerType !== 'touch' && !(e.buttons & 1)) { tend(); return; }
     if (td.scrub) { seek(tOf(e)); return; } if (!td.moved && Math.abs(e.clientX - td.x) < 3) return; td.moved = true; const sn = pupScene(), id = PUP.sel, t = tOf(e);
+    if (td.box) { const r = track.getBoundingClientRect(), x0 = clamp(Math.min(td.x, e.clientX) - r.left, 0, r.width), x1 = clamp(Math.max(td.x, e.clientX) - r.left, 0, r.width), a = Math.min(td.t0, t), b = Math.max(td.t0, t);
+      boxEl.style.left = x0 + 'px'; boxEl.style.width = (x1 - x0) + 'px'; if (!boxEl.parentNode) track.append(boxEl);
+      PUP.ksel = td.add.concat(tkeys().filter(k => k.t !== undefined && k.t >= a - 1e-6 && k.t <= b + 1e-6 && !td.add.some(q => Math.abs(q - k.t) < 1e-6)).map(k => k.t)); PUP.key = null; PUP.mom = null; pupSync(); return; }
     if (td.m !== undefined) { const M = pupMarks(sn, id), i = M.findIndex(q => q.k === td.m), lo = i > 0 ? M[i - 1].u + .05 : 0, hi = i + 1 < M.length ? M[i + 1].u - .05 : pupLen(), en = pupEnsure(id); (en.marks || (en.marks = {}))[td.m] = +clamp(t, lo, hi).toFixed(2); PUP.mom = td.m; PUP.t = en.marks[td.m]; }
-    else { const k = (pupEnsure(id).keys || [])[td.ki]; if (k) { k.t = +t.toFixed(2); PUP.t = k.t; } }
+    else if (td.grp) { const L = pupLen(); let d = t - td.t0; d = clamp(d, -Math.min(...td.grp.map(g => g.t0)), L - Math.max(...td.grp.map(g => g.t0)));      // the chosen keys keep their spacing and stay inside the panel
+      for (const g of td.grp) g.k.t = +(g.t0 + d).toFixed(2); PUP.ksel = td.grp.map(g => g.k.t); const k = tkeys()[td.ki]; if (k) PUP.t = k.t; }
+    else { const k = (pupEnsure(id).keys || [])[td.ki]; if (k) { k.t = +t.toFixed(2); PUP.t = k.t; PUP.ksel = [k.t]; } }
     PUP.playing = false; pupRender(); });
-  const tend = () => { if (!td) return; const d = td; td = null; if (d.scrub) return;
-    if (d.moved) { pupCommit(); return; }
+  const tend = () => { if (!td) return; const d = td; td = null; boxEl.remove(); if (d.scrub) return;
+    if (d.box) { if (!d.moved) { PUP.ksel = []; PUP.mom = null; PUP.key = null; seek(d.t0); } else pupSync(); return; }      // a click in the lane moves the playhead there
+    if (d.moved) { if (d.grp) PUP.key = null; pupCommit(); return; }
     if (d.m !== undefined) { PUP.mom = PUP.mom === d.m ? null : d.m; PUP.key = null; const m = pupMarks(pupScene(), PUP.sel).find(q => q.k === d.m); if (m) seek(m.u); else pupSync(); }
-    else { const k = ((pupEntry(pupScene(), PUP.sel) || {}).keys || [])[d.ki]; PUP.mom = null; PUP.key = d.ki; if (k) seek(k.t); } };
+    else { const k = tkeys()[d.ki]; PUP.mom = null; PUP.key = d.ki; if (k) { PUP.ksel = [k.t]; seek(k.t); } } };
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(n, tend);
+  for (const n of ['mousedown', 'dragstart', 'selectstart']) track.addEventListener(n, e => e.preventDefault());      // no text selection or native drag on the timeline: either would cancel the press
+  // zoom about the pointer (wheel, or a pinch on a trackpad); pan sideways (a sideways scroll, or shift and the wheel)
+  const zoomAt = (z, fx) => { const L = pupLen(), t = PUP.v0 + fx * L / PUP.zoom; PUP.zoom = clamp(z, 1, 60); PUP.v0 = t - fx * L / PUP.zoom; pupSync(); };
+  track.addEventListener('wheel', e => { e.preventDefault(); const r = track.getBoundingClientRect(), L = pupLen(), span = L / PUP.zoom;
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { PUP.v0 += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / r.width * span; pupSync(); }
+    else zoomAt(PUP.zoom * Math.exp(-e.deltaY * (e.ctrlKey ? .012 : .004)), clamp((e.clientX - r.left) / r.width)); }, { passive: false });
+  track.addEventListener('dblclick', e => { if (e.target.dataset.m !== undefined || e.target.dataset.k !== undefined || !PUP.sel) return; PUP.t = clamp(tOf(e), 0, pupLen()); act('addKey'); });
   // ----- buttons
-  const play = () => { if (PUP.playing) { PUP.playing = false; frozen = true; if (voice) try { voice.pause(); } catch (e) {} pupSync(); return; }
+  const play = () => { if (PUP.playing) { if (PUP.capEnd) PUP.capEnd(); PUP.playing = false; frozen = true; if (voice) try { voice.pause(); } catch (e) {} pupSync(); return; }
     if (PUP.t >= pupLen() - .1) PUP.t = 0; PUP.scrub = true; try { window.__uts.set(si, PUP.t, { mode: 'play' }); } finally { PUP.scrub = false; } PUP.playing = true; frozen = false; lastNow = performance.now(); pupSync(); };
-  const panel = d => { const i = clamp(si + d, 0, SEGS.length - 1); if (i === si) return; PUP.playing = false; PUP.sel = PUP.mom = null; PUP.t = Math.min(PUP.t, 4); si = i; segTimes(i); PUP.t = Math.min((SEGS[i]._len || 8) * .5, 8); pupDraw(); };
+  const panel = d => { const i = clamp(si + d, 0, SEGS.length - 1); if (i === si) return; PUP.playing = false; PUP.sel = PUP.mom = null; PUP.ksel = []; PUP.zoom = 1; PUP.v0 = 0; PUP.t = Math.min(PUP.t, 4); si = i; segTimes(i); PUP.t = Math.min((SEGS[i]._len || 8) * .5, 8); pupDraw(); };
   const act = (a, b) => { const sn = pupScene(), id = PUP.sel;
+    if (a === 'zi' || a === 'zo' || a === 'zf') { const L = pupLen(), span = L / PUP.zoom, fx = PUP.t >= PUP.v0 && PUP.t <= PUP.v0 + span ? (PUP.t - PUP.v0) / span : .5; return a === 'zf' ? zoomAt(1, 0) : zoomAt(PUP.zoom * (a === 'zi' ? 1.6 : 1 / 1.6), fx); }
+    if (a === 'push') return pushNow();
     if (a === 'undo') return pupStep(-1); if (a === 'redo') return pupStep(1); if (a === 'done') return toggle(false);
     if (a === 'whole') { PUP.mom = null; PUP.key = null; PUP.keyMode = false; pupSave(); return pupSync(); }
     if (a === 'keepV') { const n = ($('#ppVname').value || '').trim() || `version ${PUP.versions.length + 1}`; PUP.versions.push({ name: n, at: Date.now(), data: JSON.stringify(PUP.data) }); $('#ppVname').value = ''; pupSave(); return pupSync(); }
@@ -4020,13 +4154,18 @@ function pupInit() {
     if (a === 'resetPanel') return sure(b, () => { delete PUP.data.scenes[sn]; pupCommit(); pupRender(); });
     if (a === 'resetAll') return sure(b, () => { PUP.data = { v: 1, scenes: {} }; pupCommit(); pupRender(); });
     if (!id) return;
+    if (a === 'addKey') { PUP.keyMode = true; PUP.mom = null; PUP.cur = { scene: sn, t: PUP.t }; const k = pupTarget(true); if (!k) return; k.h = 1; pupCommit(); PUP.key = ((pupEntry(sn, id) || {}).keys || []).indexOf(k); if (PUP.key < 0) PUP.key = null; return pupRender(); }
+    if (a === 'delKey') { const D = delKeys(), e = pupEntry(sn, id); if (!D.length || !e) return; e.keys = e.keys.filter(k => !D.includes(k)); PUP.ksel = []; PUP.key = null; pupCommit(); return pupRender(); }
+    if (a === 'delPin') { const q = pinSel(); if (q) pinDrop(q); return; }
     if (a === 'resetEl') return sure(b, () => { const sc = PUP.data.scenes[sn]; if (sc) delete sc[id]; PUP.mom = PUP.key = null; pupCommit(); pupRender(); });
-    if (a === 'clear') { const e = pupEntry(sn, id); if (e) { if (PUP.mom) e.keys = (e.keys || []).filter(k => k.m !== PUP.mom); else if (PUP.key !== null && e.keys && e.keys[PUP.key]) { e.keys.splice(PUP.key, 1); PUP.key = null; } else if (PUP.keyMode) e.keys = (e.keys || []).filter(k => !(k.t !== undefined && Math.abs(k.t - PUP.t) < .06)); else delete e.base; } pupCommit(); return pupRender(); }
+    if (a === 'clear') { const e = pupEntry(sn, id); if (e) { if (PUP.ksel.length > 1) { e.keys = (e.keys || []).filter(k => !(k.t !== undefined && PUP.ksel.some(t => Math.abs(t - k.t) < 1e-6))); PUP.ksel = []; PUP.key = null; } else if (PUP.mom) e.keys = (e.keys || []).filter(k => k.m !== PUP.mom); else if (PUP.key !== null && e.keys && e.keys[PUP.key]) { e.keys.splice(PUP.key, 1); PUP.key = null; } else if (PUP.keyMode) e.keys = (e.keys || []).filter(k => !(k.t !== undefined && Math.abs(k.t - PUP.t) < .06)); else delete e.base; } pupCommit(); return pupRender(); }
     if (a === 's-' || a === 's+') pupEdit(k => { k.s = (k.s === undefined ? 1 : k.s) * (a === 's+' ? 1.04 : 1 / 1.04); });
     else if (a === 'r-' || a === 'r+') pupEdit(k => { k.r = (k.r || 0) + (a === 'r+' ? .035 : -.035); });
     else if (a === 'b-' || a === 'b+') { if (!canDeform(id)) return; const e = pupEnsure(id);
       if (!e.soft) { const F = PUP.frames[id], bx = pupBoxOf(id), L = bx ? Math.max(...[[bx[0], bx[1]], [bx[2], bx[1]], [bx[2], bx[3]], [bx[0], bx[3]]].map(c => Math.hypot(...toEl(F, c)))) : 300; e.soft = { pin: +(L * .1).toFixed(1), reach: +(L * .8).toFixed(1) }; }
       pupEdit(k => { k.b = (k.b || 0) + (a === 'b+' ? .05 : -.05); }); }
+    else if (a === 'vis') { if (id === 'figure' || id === 'room') return; PUP.cur = { scene: sn, t: PUP.t }; const shown = (pupVal(id) || PUP_ZERO).v !== 0, whole = !PUP.mom && !PUP.keyMode; if (whole && !shown) for (const q of (pupEntry(sn, id) || {}).keys || []) delete q.v;      /* shown through the whole panel: no key hides it either */
+      pupEdit(k => { if (whole && !shown) delete k.v; else k.v = shown ? 0 : 1; }); }
     else if (a === 'z-' || a === 'z+') pupEdit(k => { k.z = (k.z || 0) + (a === 'z+' ? 1 : -1); });
     else return; pupCommit(); };
   dock.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b); });
@@ -4044,14 +4183,17 @@ function pupInit() {
     if ((e.metaKey || e.ctrlKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); return pupStep(e.shiftKey ? 1 : -1); }
     if ((e.metaKey || e.ctrlKey) && k === 'y') { e.preventDefault(); return pupStep(1); }
     if (e.metaKey || e.ctrlKey) return;
+    if (k === 'Escape' && PUP.ksel.length > 1) { PUP.ksel = []; return pupSync(); }
     if (k === 'Escape' || k === 'p' || k === 'P') { if (PUP.sel && k === 'Escape') pick(null); else toggle(false); return; }
-    if (k === ' ') { e.preventDefault(); return play(); }
+    if (k === ' ') { e.preventDefault(); if (e.repeat) return; return play(); }
     if (k === ',' || k === '.') return seek(PUP.t + (k === '.' ? 1 : -1) / 12);
     if (!PUP.sel) return; const st_ = e.shiftKey ? 10 : 2, mv_ = { ArrowLeft: [-st_, 0], ArrowRight: [st_, 0], ArrowUp: [0, -st_], ArrowDown: [0, st_] }[k];
     if (mv_) { e.preventDefault(); pupEdit(q => { q.dx = (q.dx || 0) + mv_[0]; q.dy = (q.dy || 0) + mv_[1]; }); clearTimeout(ov._w); ov._w = setTimeout(pupCommit, 350); return; }
+    if (k === 'k' || k === 'K') return act('addKey');
+    if (k === 'h' || k === 'H') return act('vis');
     if (k === 'w' || k === 'W') { if (canDeform(PUP.sel)) { PUP.pinMode = !PUP.pinMode; pupSync(); } return; }
     if (k === '[') return act('z-'); if (k === ']') return act('z+'); if (k === '-' || k === '_') return act('s-'); if (k === '=' || k === '+') return act('s+');
-    if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); return act('clear'); }
+    if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); return pinSel() ? act('delPin') : delKeys().length ? act('delKey') : act('clear'); }
   }, true);
   addEventListener('resize', () => { if (PUP.on) pupSync(); });
 }
@@ -4369,7 +4511,7 @@ function drawFrame() {
   pupBegin(s.scene, st.title || st.unlit ? 0 : segT, false);                 // Puppet Mode's adjustments for this panel, at this moment
   const R = lastR = SCENES[s.scene](st);
   pupEnd(); pupDom();
-  if (PUP.on && PUP.playing) { PUP.t = segT; if (segT >= pupLen()) { PUP.playing = false; frozen = true; if (voice) try { voice.pause(); } catch (e) {} } pupSync(); }
+  if (PUP.on && PUP.playing) { PUP.t = segT; if (segT >= pupLen()) { PUP.playing = false; frozen = true; if (voice) try { voice.pause(); } catch (e) {} } if (PUP.tick) PUP.tick(); pupSync(); }
   // the cursor as a mote of ember in the room: drawn into the picture, so it takes the grain, the light and the palette
   const st_ = $('#stage'), lighterOn = st_.classList.contains('lighter'), mote = STIR.mouse && STIR.inside && !lighterOn;
   st_.classList.toggle('mote', mote);
