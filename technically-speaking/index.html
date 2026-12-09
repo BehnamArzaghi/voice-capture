@@ -207,7 +207,7 @@ fieldset:hover>legend .info,details:hover>summary .info,:is(#panel,#advPanel) he
     <div class="only-vv"><label for="c-capIdiom">idiom</label><select id="c-capIdiom"><option value="studio">studio</option><option value="game">game</option></select></div>
   </fieldset>
   <fieldset data-sec="moving"><legend>moving</legend>
-    <label for="c-hand">hand</label><select id="c-hand"><option value="two">two fingers</option><option value="pinch">pinch</option></select>
+    <label for="c-hand">hand</label><select id="c-hand"><option value="both">both, changing</option><option value="two">two fingers</option><option value="pinch">pinch</option></select>
     <div class="row"><label class="chk" for="c-peek"><input type="checkbox" id="c-peek"> peek</label></div>
     <div class="chips" data-tip="scene&#10;&#10;Go straight to a scene."><span class="mn">scene</span><div id="scenes"></div></div>
   </fieldset>
@@ -1972,7 +1972,7 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 
 
 const DEF = { pix: 2.5, line: .4, boil: 2.3, palette: 'wake', warmth: .85, shadow: 2.9, key: 1, levels: 12, liquid: 2.4, hold: 2,     // Behnam's settings, 8 Dec 2026
   swirlKind: 'marble', swirlHue: 'ultraviolet', swirlAmt: 3.85, seed: 492, captions: true, sound: true,
-  notes: false, amb: 1.15, vox: 'tape', react: 1.1, bgVol: .7, money: .5, peek: true, hand: 'two', preset: '', capLook: 'Studio', capGround: 'picture', capIdiom: 'studio', inkAlpha: 0, inkGrow: 0, inkCol: '#2e0a2a', formLight: .8, mats: {}, mTex: .55, mLight: .7, mFlow: .6, blow: .6 };
+  notes: false, amb: 1.15, vox: 'tape', react: 1.1, bgVol: .7, money: .5, peek: true, hands: 'both', preset: '', capLook: 'Studio', capGround: 'picture', capIdiom: 'studio', inkAlpha: 0, inkGrow: 0, inkCol: '#2e0a2a', formLight: .8, mats: {}, mTex: .55, mLight: .7, mFlow: .6, blow: .6 };
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('uts.style') || '{}')); } catch (e) {}
 if (!S.mats || typeof S.mats !== 'object') S.mats = {};
@@ -2871,7 +2871,7 @@ function pose(name, x, y, o = {}) {
 // bent toward where the incoming one will be, they change places at `cross` (halfway unless given), and the incoming one relaxes into its own shape.
 // Handles: the shoulder, the elbow, the hand, and the cigarette's tip (which keeps its place on the hand). Each bone turns about its
 // own joint and takes the other drawing's length on the way, so the hand travels the arc a forearm would carry it on.
-function poseTween(A, B, u, cross = .5) {
+function poseTween(A, B, u, cross = .5, opt = {}) {
   if (u <= 0) return pose(A[0], A[1], A[2], A[3]); if (u >= 1) return pose(B[0], B[1], B[2], B[3]);
   const PA = pose(A[0], A[1], A[2], Object.assign({}, A[3], { dry: 1 })), PB = pose(B[0], B[1], B[2], Object.assign({}, B[3], { dry: 1 })), cur = u < cross ? A : B;
   if (PA.none || PB.none || !PA.hand || !PB.hand || !arapMesh(cur[0])) return pose(cur[0], cur[1], cur[2], cur[3]);
@@ -2885,7 +2885,10 @@ function poseTween(A, B, u, cross = .5) {
   const P = cur === A ? PA : PB;
   if (P.tip) {                                                             // the hand and what it holds ride the forearm of the drawing in use, unbent
     const b0 = sub(P.hand, P[root]), b1 = sub(T.hand, T[root]), da = Math.atan2(b1[1], b1[0]) - Math.atan2(b0[1], b0[0]), k = Math.hypot(b1[0], b1[1]) / (Math.hypot(b0[0], b0[1]) || 1);
-    const q = sub(P.tip, P.hand), c = Math.cos(da) * k, n = Math.sin(da) * k; T.tip = [T.hand[0] + q[0] * c - q[1] * n, T.hand[1] + q[0] * n + q[1] * c]; }
+    const q = sub(P.tip, P.hand), c = Math.cos(da) * k, n = Math.sin(da) * k; T.tip = [T.hand[0] + q[0] * c - q[1] * n, T.hand[1] + q[0] * n + q[1] * c];
+    if (opt.tip && PA.tip && PB.tip) {                                       // opt.tip: both drawings hold the same thing, so its end is carried across the change and the wrist gives
+      const rig = Q => { const b0 = sub(Q.hand, Q[root]), da = Math.atan2(b1[1], b1[0]) - Math.atan2(b0[1], b0[0]), k = Math.hypot(b1[0], b1[1]) / (Math.hypot(b0[0], b0[1]) || 1), q = sub(Q.tip, Q.hand), c = Math.cos(da) * k, n = Math.sin(da) * k;
+        return [T.hand[0] + q[0] * c - q[1] * n, T.hand[1] + q[0] * n + q[1] * c]; }, ta = rig(PA), tb = rig(PB); T.tip = [lerp(ta[0], tb[0], s), lerp(ta[1], tb[1], s)]; } }
   const out = pose(cur[0], cur[1], cur[2], Object.assign({}, cur[3], { warp: T }));
   if (!T.tip) out.tip = T.hand;
   return out;
@@ -2943,8 +2946,8 @@ const SCENES = {
       else X(mx, my, 0, 1.5, 1.5, () => stub(2, 2, -66.7, 22.7, glow)); };
     // After the drag a hand comes up, takes the cigarette from his lips and holds it while he talks.
     const cg0 = CELS.prop_cigarette ? pose('prop_cigarette', mx + 6, my - 16, { flip: true, rot: -.7, s: SC * .5, kind: 'prop', dry: 1 }) : null, mt = cg0 && cg0.tip ? cg0.tip : [mx - 100, my + 34];
-    // Two drawings of that hand: the cigarette between two raised fingers (S.hand 'two'), or pinched (S.hand 'pinch').
-    const HN = S.hand === 'pinch' && CELS.arm_cig_talk ? 'arm_cig_talk' : CELS.arm_cig_talk_b ? 'arm_cig_talk_b' : 'arm_cig_talk', HK = HN === 'arm_cig_talk_b' ? { cut: [[-60, 28.5, 43.5, 41], [79.5, 28.5, 99, 39.5]], swing: .3 } : { cut: [-60, 16.5, 28.5, 26.8], swing: .22 };
+    // Two drawings of that hand: the cigarette between two raised fingers, or pinched. S.hands: 'both' (it changes its hold as he talks), 'two' or 'pinch'.
+    const HN = S.hands === 'pinch' && CELS.arm_cig_talk ? 'arm_cig_talk' : CELS.arm_cig_talk_b ? 'arm_cig_talk_b' : 'arm_cig_talk', HK = HN === 'arm_cig_talk_b' ? { cut: [[-60, 28.5, 43.5, 41], [79.5, 28.5, 99, 39.5]], swing: .3 } : { cut: [-60, 16.5, 28.5, 26.8], swing: .22 };
     // It comes up slowly during the drag, the forearm turning about an elbow that stays put below the frame; it moves with his voice while
     // he talks; when he is done it puts the cigarette back between his lips and goes down again.
     const LEN = (typeof SEGS !== 'undefined' && SEGS[0] && SEGS[0]._len) || 30.85, hasHand = !!(CELS[HN] && CELS[HN].meta) && !st.unlit && !st.title;
@@ -2956,20 +2959,27 @@ const SCENES = {
       fill([880, 900, 930, 720, 1080, 652, 1300, 662, 1600, 740, 1600, 900], matCol('coat', SHIRT), .16);
     if (!shut && !took) cig();
     if (up > .002) {
-      const cb = celU(HN, 'butt'), ct = celU(HN, 'tip'), ce = celU(HN, 'el'), cdir = Math.atan2(ct[1] - cb[1], ct[0] - cb[0]);
-      const H1 = SCENES._h1 && SCENES._h1.n === HN ? SCENES._h1 : (SCENES._h1 = { n: HN, l: 0, p: 0, c: st.c });
-      if (!H1.e) {                                                           // once: the size and the elbow that put the hand's cigarette on the one in his mouth
-        H1.s = HN === 'arm_cig_talk_b' ? Math.hypot(mt[0] - (mx + 6), mt[1] - (my - 16)) / Math.hypot(ct[0] - cb[0], ct[1] - cb[1]) * 1.2 : SC * .7;
-        let r0 = Math.atan2(mt[1] - (my - 16), mt[0] - (mx + 6)) - cdir; H1.r = Math.atan2(Math.sin(r0), Math.cos(r0));
-        const vx = (ct[0] - ce[0]) * H1.s, vy = (ct[1] - ce[1]) * H1.s, c = Math.cos(H1.r), n = Math.sin(H1.r); H1.e = [mt[0] - (vx * c - vy * n), mt[1] - (vx * n + vy * c)];
+      const HS = SCENES._h1 || (SCENES._h1 = { l: 0, p: 0, c: st.c, by: {} });
+      // once for each drawing: the size and the elbow that put its cigarette on the one in his mouth
+      const D = n => { if (HS.by[n]) return HS.by[n]; const cb = celU(n, 'butt'), ct = celU(n, 'tip'), ce = celU(n, 'el'), cdir = Math.atan2(ct[1] - cb[1], ct[0] - cb[0]), d = { n };
+        d.s = n === 'arm_cig_talk_b' ? Math.hypot(mt[0] - (mx + 6), mt[1] - (my - 16)) / Math.hypot(ct[0] - cb[0], ct[1] - cb[1]) * 1.2 : SC * .7;
+        const r0 = Math.atan2(mt[1] - (my - 16), mt[0] - (mx + 6)) - cdir; d.r = Math.atan2(Math.sin(r0), Math.cos(r0)); d.swing = n === 'arm_cig_talk_b' ? .3 : .22;
+        const vx = (ct[0] - ce[0]) * d.s, vy = (ct[1] - ce[1]) * d.s, c = Math.cos(d.r), q = Math.sin(d.r); d.e = [mt[0] - (vx * c - vy * q), mt[1] - (vx * q + vy * c)]; return HS.by[n] = d; };
+      const dt = clamp(st.c - HS.c, 0, .25); HS.c = st.c;                    // the voice, eased: pitch lifts the hand, loudness opens the gesture
+      if (typeof VF !== 'undefined') { HS.l += ((VF.l || 0) - HS.l) * (1 - Math.exp(-dt * 6)); HS.p += ((VF.p || 0) - HS.p) * (1 - Math.exp(-dt * 4)); }
+      const a = ss(0, 1, away), talk = a * (.13 * HS.p + .09 * HS.l + .015 * Math.sin(st.c * 1.1));
+      const O = (d, more) => Object.assign({ at: 'el', s: d.s, rot: d.r - 1.25 * (1 - up) - d.swing * a + talk, ch: 'r', dir: 1, fore: true, note: 'enters from outside the frame' }, more);
+      let A;
+      if (!took) {                                                           // empty-handed (coming up, going down) the two-finger hand has a drawing of its own; the pinch has its cigarette cut away
+        const d = D(HN), EN = HN + '_empty', bare = CELS[EN] && CELS[EN].meta ? EN : null;
+        A = pose(bare || HN, d.e[0], d.e[1], O(d, { cut: bare ? null : HK.cut, swap: bare || HN !== 'arm_cig_talk_b' ? null : { white: matCol('skin', '#e7ba96') } }));
+      } else {
+        // While he talks the hold changes between the two drawings; each change is bent across, as the arms are in the last panel.
+        const both = (S.hands || 'both') === 'both' && CELS.arm_cig_talk && CELS.arm_cig_talk.meta && CELS.arm_cig_talk_b && CELS.arm_cig_talk_b.meta;
+        let w = 0; if (both) for (const [t0, to] of [[12.2, 1], [19.2, 0], [24.4, 1], [28.4, 0]]) if (t >= t0) w = to ? ss(0, 1, (t - t0) / .75) : 1 - ss(0, 1, (t - t0) / .75);      // 0 two fingers, 1 pinch
+        if (both && w > 0) { const d0 = D('arm_cig_talk_b'), d1 = D('arm_cig_talk'); A = poseTween([d0.n, d0.e[0], d0.e[1], O(d0)], [d1.n, d1.e[0], d1.e[1], O(d1)], w, .5, { tip: 1 }); }
+        else { const d = D(HN); A = pose(HN, d.e[0], d.e[1], O(d)); }
       }
-      const dt = clamp(st.c - H1.c, 0, .25); H1.c = st.c;                    // the voice, eased: pitch lifts the hand, loudness opens the gesture
-      if (typeof VF !== 'undefined') { H1.l += ((VF.l || 0) - H1.l) * (1 - Math.exp(-dt * 6)); H1.p += ((VF.p || 0) - H1.p) * (1 - Math.exp(-dt * 4)); }
-      const a = ss(0, 1, away), talk = a * (.13 * H1.p + .09 * H1.l + .015 * Math.sin(st.c * 1.1));
-      // empty-handed (coming up, going down) the two-finger hand has a drawing of its own; the pinch has its cigarette cut away
-      const EN = HN + '_empty', bare = !took && CELS[EN] && CELS[EN].meta ? EN : null;
-      const A = pose(bare || HN, H1.e[0], H1.e[1], { at: 'el', s: H1.s, rot: H1.r - 1.25 * (1 - up) - HK.swing * a + talk, ch: 'r', dir: 1, fore: true, cut: took || bare ? null : HK.cut,
-        swap: took || bare || HN !== 'arm_cig_talk_b' ? null : { white: matCol('skin', '#e7ba96') }, note: 'enters from outside the frame' });
       if (took && A.tip) { ex = A.tip[0]; ey = A.tip[1]; }
     }
     if (CELS.prop_cigarette || took) ember(ex, ey, glow, 1.5);
@@ -4058,7 +4068,7 @@ const PK = ['palette', 'warmth', 'key', 'shadow', 'levels', 'swirlHue', 'inkCol'
 const TIPS = { mTex: MACROS.mTex.tip, mLight: MACROS.mLight.tip, mFlow: MACROS.mFlow.tip, pix: 'Size of the picture’s pixels.', line: 'Thickness of the drawn line.', boil: 'How much the line shivers from frame to frame.', levels: 'How many steps each colour is cut into.', hold: 'How many frames each drawing is held.',
   palette: 'The colour of shadow, light and smoke. Point at one to try it.', warmth: 'How warm the lamps and the flame burn.', key: 'How fast the room falls dark away from the light.', shadow: 'How deep the unlit parts go.',
   liquid: 'How much the picture flows.', react: 'How far the voice pushes line, light and colour.', money: 'How hard “show me the money” lands.',
-  swirlKind: 'The shape of the flames between scenes.', swirlHue: 'The colours of the flames between scenes.', swirlAmt: 'How hard the room twists as it turns.', blow: 'How far a moving cursor pushes the flames, slowly, like breath on smoke.', hand: 'Which drawing of the hand holds the cigarette while he talks in the first panel.',
+  swirlKind: 'The shape of the flames between scenes.', swirlHue: 'The colours of the flames between scenes.', swirlAmt: 'How hard the room twists as it turns.', blow: 'How far a moving cursor pushes the flames, slowly, like breath on smoke.', hand: 'How the hand holds the cigarette while he talks in the first panel: changing between two holds, or keeping one.',
   sound: 'Room sound and effects under the voice.', amb: 'Loudness of the rooms.', vox: 'What the voice is heard through.', bgVol: 'Loudness of your own sound.',
   captions: 'The spoken lines, drawn as they are said.', notes: 'The unspoken footnotes. N also switches them.', capLook: 'How the spoken lines are drawn.', capGround: 'On the picture, or on paper of their own.', capIdiom: 'The drawing manner of the Via Voce looks.',
   peek: 'Right edge: the next scene shows through once the narration ends. Left edge: the one before. Click to go.',
@@ -4232,7 +4242,7 @@ function boot() {
   $('#c-peek').addEventListener('change', e => { S.peek = e.target.checked; $('#hint').classList.toggle('on', mode === 'wait' && !S.peek); saveStyle(); });
   tipsInit();
   $('#c-capIdiom').addEventListener('change', e => { S.capIdiom = e.target.value; saveStyle(); vvBuild(); });
-  if ($('#c-hand')) { $('#c-hand').value = S.hand || 'two'; $('#c-hand').addEventListener('change', e => { S.hand = e.target.value; saveStyle(); }); }
+  if ($('#c-hand')) { $('#c-hand').value = S.hands || 'both'; $('#c-hand').addEventListener('change', e => { S.hands = e.target.value; saveStyle(); }); }
   $('#c-cels').addEventListener('change', async e => { for (const f of e.target.files) addCel(f.name, await f.text()); const ok = saveCels(); buildPanel(); celList(ok ? '' : 'Too large to keep between visits: loaded for this session only.'); e.target.value = ''; });
   $('#celClear').addEventListener('click', () => { for (const o of [CELS, CEL_SRC, CEL_LOG]) for (const k of Object.keys(o)) delete o[k]; for (const [f, t] of Object.entries(window.BAKED_CELS || {})) addCel(f, t, false); saveCels(); buildPanel(); celList(); });
   $('#scenes').innerHTML = SEGS.map((s, i) => `<button type="button" class="tile" data-i="${i}" data-tip="${i + 1} · ${s.scene}\n\nGoes to this scene.">${i + 1}</button>`).join('');
