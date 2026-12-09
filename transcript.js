@@ -2096,10 +2096,13 @@
     const sky = +pp.sun ? "linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : pal.bg, lin = +pp.sun ? "#fbf3e4" : pal.ink;  // a sunset look: its sky, and the words in their light ink
     const el = h("button", { type: "button", class: "lk", "data-look": saved ? saved.id : name, style: `--lbg:${sky};--lin:${lin};--c:${acc};font-family:'${pp.font}'`,
       "data-tip": `${nm}\n\n${saved ? "A look saved in the studio." : NOTES[name] || "A look."}` }, h("i", { "aria-hidden": "true" }), nm);
-    const full = () => Object.assign(VC.params(saved ? saved.params : { preset: name }), kept());
+    const own = saved ? "sun" in (saved.params || {}) : "sun" in (VC.PRESETS[name] || {});
+    const full = () => Object.assign(VC.params(saved ? saved.params : { preset: name }), kept(), own ? {} : groundKept());
     pick(el, () => look(full(), `look · ${nm}`)); hoverLook(el, full);
     return el;
   }
+  /* the ground is chosen apart from the look (under colour): a look that sets no ground of its own keeps the Sunset and its dials */
+  const groundKept = () => (+P.sun ? Object.fromEntries(Object.keys(VC.DEFAULTS).filter((k) => /^sun/.test(k)).map((k) => [k, P[k]])) : {});
   /* + saves the current look under a name: the chip grows in place into the name's field (Enter keeps it, Esc lets it go) */
   function saveChip() {
     const b = h("button", { type: "button", class: "lk xadd", "aria-label": "save this look", "data-tip": "save this look\n\nUnder a name, for any recording; it joins these looks." }, "+");
@@ -2151,7 +2154,9 @@
     const pals = h("div", { class: "pals" });
     Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, "aria-label": n, "data-tip": n.toLowerCase(), "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` });
       pick(b, () => look({ palette: n }, `colour · ${n.toLowerCase()}`)); hoverLook(b, () => ({ palette: n })); pals.append(b); });
-    host.append(sec("colour", "colour", "The ground, the ink and the accent of the captions.", pals));
+    const grounds = window.SUN ? ctlOpts("ground", "sun", [[0, "plain", "The look's own paper under the captions."], [1, "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. Any look keeps it until plain is chosen."]], null,
+      (b, v) => b.prepend(h("i", { class: "xgsw", "aria-hidden": "true", style: v ? "background:linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : "background:var(--pbg,var(--surface))" }))) : null;
+    host.append(sec("colour", "colour", "The ground, the ink and the accent of the captions. On the sunset ground the lighter of the palette's two inks writes the words.", grounds, pals));
     // type: every face as Aa in itself; the name of the one under the pointer (or the chosen one) on the line under them
     const fonts = h("div", { class: "fonts" }), fname = h("p", { class: "fnm", "aria-live": "polite" });
     const showF = (n) => { const f = VC.FONTS[n] || {}; fname.replaceChildren(h("b", { style: `font-family:'${n}'` }, n), f.label ? ` · ${f.label.toLowerCase()}` : ""); };
@@ -2198,9 +2203,7 @@
     if (window.SUN) { const on = () => +P.sun === 1;
       const card = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
         set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
-      host.append(sec("sunset", "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
-        h("div", { class: "xrow" }, h("span", { class: "k" }, "ground"), h("div", { class: "opts" },
-          ctlTog("sun", "sunset", "The captions stand in a meadow at sunset, lit by it.", 1, 0, (v) => look({ sun: v }, `sunset · ${v ? "on" : "off"}`)))),
+      host.append(onlyIf(sec("sunset", "sunset", "The meadow under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
           card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
@@ -2210,7 +2213,7 @@
           card("sunContrast", "contrast", "The least contrast the words keep against what lies behind them, lighter or darker as the hour needs.", 1, 7, 0.1),
           card("sunMist", "mist", "How much mist lies in the field and over the words near the horizon.", 0, 2, 0.05),
           card("sunWind", "wind", "How fast the air moves: clouds, mist, gusts in the grass.", 0, 3, 0.05),
-          card("sunLife", "life", "Birds, fireflies and stars: fewer or more.", 0, 2, 0.05)), on)));
+          card("sunLife", "life", "Birds, fireflies and stars: fewer or more.", 0, 2, 0.05)), on)), on));
     }
     ctlSync();
   }
@@ -2222,7 +2225,7 @@
       else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" || k === "sun" ? +v || 0 : v) === el.dataset.v));
     });
     $$("*", host).forEach((el) => { if (el._when) { const sh = !!el._when(); if (el.hidden === sh) el.hidden = !sh; } });
-    host.style.setProperty("--cf", `'${P.font}'`); const th0 = thList()[0]; host.style.setProperty("--thc", th0 ? colOf(th0) : "var(--accent)");
+    host.style.setProperty("--cf", `'${P.font}'`); host.style.setProperty("--pbg", (VC.PALETTES[P.palette] || {}).bg || ""); const th0 = thList()[0]; host.style.setProperty("--thc", th0 ? colOf(th0) : "var(--accent)");
     const em = enMatch(); $$("[data-dir]", host).forEach((b) => b.setAttribute("aria-pressed", String(!!em && b.dataset.dir === em.name)));
     const ad = $(".xep.xadd", host); if (ad && !ad.classList.contains("sure")) { const mine = !!(em && em.id); ad.hidden = !!em && !mine; ad.textContent = mine ? "−" : "+";
       ad.setAttribute("aria-label", mine ? `forget the preset ${em.name}` : "keep these five as a preset");
