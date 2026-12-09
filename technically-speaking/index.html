@@ -2914,6 +2914,10 @@ function pose(name, x, y, o = {}) {
     }
     const ch = o.ch || 'r'; WARP = WV ? { M: WM, v: WV } : null; drawCel(name, { auto: ch, kc: o.flip ? (ch === 'r' ? 'g' : 'r') : ch, fc: o.flip ? ch : (ch === 'r' ? 'g' : 'r'), dir: o.dir === undefined ? -1 : o.dir, cut: o.cut, swap: o.swap }); WARP = null;
   });
+  if (PDEF) { const q_ = [0, 0];                                           // the element is bent or pinned: the points it reports (hand, tip, elbow) go where its drawing went,
+    for (const k of Object.keys(out)) { const P = out[k]; if (!Array.isArray(P) || P.length !== 2 || typeof P[0] !== 'number') continue;      // so what is hung on them (a lit tip, smoke, a light) stays on the drawing
+      const qx = P[0] - ox, qy = P[1] - oy; pupDefPt(PDEF, (qx * cs + qy * sn) / (f * s), (-qx * sn + qy * cs) / s, q_, 0);
+      const X_ = q_[0] * f * s, Y_ = q_[1] * s; out[k] = [ox + X_ * cs - Y_ * sn, oy + X_ * sn + Y_ * cs]; } }
   PUP.noCel = false; pupPop();
   return out;
 }
