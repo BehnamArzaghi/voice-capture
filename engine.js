@@ -62,6 +62,8 @@
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
     spans: [],
+    sunKeys: [],  // the evening set by hand: [[seconds of the recording, hour 0 gold .. 1 night], ...]; between them the hour runs straight (per recording)
+    sunHolds: [],  // paragraphs where playback waits for a tap before going on: "all", or the word indices that start them (per recording)
     styles: [],  // styled words: [{id, a, b, set}], words a..b drawn in line with the look keys in set (per recording)
     // word timing moved in the studio: {word index: [start, end]} in seconds. Per recording.
     times: {},
@@ -386,7 +388,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });

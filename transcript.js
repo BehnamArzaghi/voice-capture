@@ -352,6 +352,7 @@
     AK.forEach((k) => (out[k] = remapObj(P[k], m)));
     const ranges = (L) => (L || []).map((sp) => { let a = sp.a, b = sp.b; while (a <= b && !(m[a] >= 0)) a++; while (b >= a && !(m[b] >= 0)) b--; return a <= b ? Object.assign({}, sp, { a: m[a], b: m[b] }) : null; }).filter(Boolean);
     out.spans = ranges(P.spans); out.styles = ranges(P.styles);
+    if (Array.isArray(P.sunHolds)) out.sunHolds = P.sunHolds.map((i) => m[i]).filter((i) => i >= 0);
     remapUi(m, spl);
     out.adds = B; P = Object.assign({}, P, out);
     return out;
@@ -636,19 +637,43 @@
   // the flames close, and goes on as they open). The label over the picture names the hour and the paragraph. The pointer's
   // movement over the picture is wind in the grass and the mist.
   const SUNON = () => !!(window.SUN && P && +P.sun);
-  let PARAS = null; TXI.hooks.push(() => { PARAS = null; });
+  let PARAS = null, PARAI = null; TXI.hooks.push(() => { PARAS = null; PARAI = null; });
   function paraStarts() {
     if (PARAS) return PARAS; if (typeof base === "undefined" || !base || !data) return []; const keep = [BLK, BLKOF], fl = prefs.flow; prefs.flow = "para";
-    try { makeBlocks(); PARAS = BLK.map((b) => b.s); } finally { prefs.flow = fl; BLK = keep[0]; BLKOF = keep[1]; }
+    try { makeBlocks(); PARAS = BLK.map((b) => b.s); PARAI = BLK.map((b) => b.ids[0]); } finally { prefs.flow = fl; BLK = keep[0]; BLKOF = keep[1]; }
     return PARAS;
   }
+  const paraFirst = () => { paraStarts(); return PARAI || []; };   // the word that starts each paragraph
+  // ---------- holds: paragraphs that wait (P.sunHolds: "all", or the words that start them). Playback stops just before a held
+  // paragraph and the picture says so; the next press of play (the button, space, a tap on the picture, the arrow) goes on, through
+  // a turn of flames on the Sunset ground. A render cannot wait, so a video plays straight through.
+  const HOLD = { wait: -1, passed: -1, at: 0, last: -1 };
+  const holdAll = () => P.sunHolds === "all";
+  function holdsOn() { if (!SUNON()) return []; const W = paraFirst(); if (holdAll()) return W.map((_, k) => k).filter((k) => k > 0); const S = new Set(Array.isArray(P.sunHolds) ? P.sunHolds : []); return W.map((i, k) => (k > 0 && S.has(i) ? k : -1)).filter((k) => k > 0); }
+  const holdT = (k) => { const A = paraStarts(); return Math.max(0, A[k] - 0.3); };
+  function holdWatch() {
+    requestAnimationFrame(holdWatch);
+    const t = au.currentTime || 0, l = HOLD.last; HOLD.last = t;
+    if (au.paused || HOLD.wait >= 0 || l < 0 || t < l || t - l > 1) return;   // only playback running forward: a seek never holds
+    for (const k of holdsOn()) { const ht = holdT(k); if (l < ht && t >= ht && HOLD.passed !== k) { holdAt(k, ht); return; } }
+  }
+  function holdAt(k, ht) { au.pause(); HOLD.wait = k; HOLD.at = ht; if (Math.abs((au.currentTime || 0) - ht) > 0.05) au.currentTime = ht; sunLabel(true); if (sunUI) sunUI.st.classList.add("xheld"); }
+  function holdGo() {
+    const k = HOLD.wait; if (k < 0) return; HOLD.wait = -1; HOLD.passed = k; if (sunUI) sunUI.st.classList.remove("xheld");
+    if (SUNON() && SUN.ok()) { SUN.turn(); clearTimeout(sunHold); sunHold = setTimeout(() => au.play().catch(() => {}), 1250); } else au.play().catch(() => {});
+  }
+  // any way of pressing play while a paragraph waits goes on through the turn
+  au.addEventListener("play", () => { if (HOLD.wait >= 0) { au.pause(); holdGo(); } });
+  au.addEventListener("seeked", () => { if (HOLD.wait >= 0 && Math.abs((au.currentTime || 0) - HOLD.at) > 0.2) { HOLD.wait = -1; if (sunUI) sunUI.st.classList.remove("xheld"); } HOLD.last = au.currentTime || 0; if (HOLD.passed >= 0 && Math.abs((au.currentTime || 0) - holdT(HOLD.passed)) > 0.5) HOLD.passed = -1; });
+  requestAnimationFrame(holdWatch);
   const paraAt = (t) => { const A = paraStarts(); let k = -1; for (let j = 0; j < A.length; j++) { if (A[j] <= t + 0.4) k = j; else break; } return k; };
   let sunHold = 0;
   function paraStep(d) {
     const A = paraStarts(); if (!A.length) return; const t = au.currentTime || 0, k = Math.max(0, paraAt(t));  // before the first word counts as the first paragraph
     let j = d > 0 ? k + 1 : k >= 0 && t - A[k] > 2.5 ? k : k - 1; j = clamp(j, 0, A.length - 1);
     if (d > 0 && j <= k) { toast("the last paragraph"); return; }
-    const go = () => { seek(Math.max(0, A[j] - 0.35)); sunLabel(true); };
+    if (d > 0 && HOLD.wait >= 0) { holdGo(); return; }   // a paragraph waiting: the arrow goes on into it
+    const go = () => { seek(Math.max(0, A[j] - 0.35)); HOLD.passed = j; sunLabel(true); };
     if (SUNON() && SUN.ok()) { const was = !au.paused; SUN.turn(); if (was) au.pause(); clearTimeout(sunHold);
       sunHold = setTimeout(() => { go(); if (was) au.play().catch(() => {}); }, 1250); }   // the new paragraph comes up as the flames open
     else go();
@@ -664,12 +689,12 @@
   function sunLabel(wake) {
     if (!sunUI) return; const on = SUNON() && !thumbOn; sunUI.st.classList.toggle("xsun", on); if (!on) return;
     const A = paraStarts(), t = au.currentTime || 0, k = Math.max(0, paraAt(t)), u = scene ? SUN.hourAt(scene, t) : 0;
-    const txt = `${SUN.phaseOf(u)} · ¶ ${k + 1} of ${A.length}`; if (sunUI.lab.textContent !== txt) sunUI.lab.textContent = txt;
-    sunUI.pv.disabled = k <= 0 && t - (A[0] || 0) <= 2.5; sunUI.nx.disabled = k >= A.length - 1;
+    const txt = HOLD.wait >= 0 ? `${SUN.phaseOf(u)} · ¶ ${HOLD.wait + 1} waits · tap to go on` : `${SUN.phaseOf(u)} · ¶ ${k + 1} of ${A.length}`; if (sunUI.lab.textContent !== txt) sunUI.lab.textContent = txt;
+    sunUI.pv.disabled = k <= 0 && t - (A[0] || 0) <= 2.5; sunUI.nx.disabled = k >= A.length - 1 && HOLD.wait < 0;
     if (wake) { sunUI.st.classList.add("xwake"); clearTimeout(sunLabel.t); sunLabel.t = setTimeout(() => sunUI.st.classList.remove("xwake"), 2200); }
   }
   if (sunUI) { au.addEventListener("timeupdate", () => sunLabel(false)); au.addEventListener("seeked", () => sunLabel(false)); TXI.hooks.push(() => sunLabel(false)); setInterval(() => sunLabel(false), 600); }
-  TXI.paraStarts = paraStarts; TXI.paraStep = paraStep;
+  TXI.paraStarts = paraStarts; TXI.paraStep = paraStep; TXI.paraFirst = paraFirst; TXI.holdsOn = holdsOn; TXI.hold = HOLD;
 
 
   // ---------- the text surface. On a computer the transcript is one editable text (contenteditable). Every edit is read from the

@@ -549,9 +549,21 @@ void main(){
   }
   function skyAt(K, p) { let i = 0; while (i < SKY_STOPS.length - 2 && p > SKY_STOPS[i + 1][1]) i++; const a = SKY_STOPS[i], b = SKY_STOPS[i + 1]; return mix(K[a[0]], K[b[0]], clamp((p - a[1]) / (b[1] - a[1]))); }
   /* the hour of a moment of the recording: gold at its first word, night at its end */
+  /* the hour at a time of the recording: gold at the first word, night at the end, through the hours set by hand (P.sunKeys,
+     [[t, u], ...]) in between; a key within half a second of either end takes that end's place. Straight lines between points,
+     held past the last. */
+  function hourPoints(scene) {
+    if (scene._sunP) return scene._sunP;
+    const o = scene.onsets || [], a = o.length ? o[0] : 0, b = Math.max(a + 1, +scene.duration || (o.length ? o[o.length - 1] : 1));
+    const K = (Array.isArray(scene.P && scene.P.sunKeys) ? scene.P.sunKeys : []).filter((k) => Array.isArray(k) && isFinite(+k[0]) && isFinite(+k[1]))
+      .map((k) => [+k[0], clamp(+k[1])]).sort((x, y) => x[0] - y[0]);
+    const pts = []; if (!K.some((k) => k[0] <= a + .5)) pts.push([a, 0]); pts.push(...K); if (!K.some((k) => k[0] >= b - .5)) pts.push([b, 1]);
+    return (scene._sunP = pts);
+  }
   function hourAt(scene, t) {
-    if (scene._sun == null) { const o = scene.onsets || [], a = o.length ? o[0] : 0, b = Math.max(a + 1, +scene.duration || (o.length ? o[o.length - 1] : 1)); scene._sun = [a, b]; }
-    return clamp((t - scene._sun[0]) / (scene._sun[1] - scene._sun[0]));
+    const p = hourPoints(scene); if (t <= p[0][0]) return p[0][1];
+    for (let i = 1; i < p.length; i++) if (t <= p[i][0]) { const [t0, u0] = p[i - 1], [t1, u1] = p[i]; return t1 > t0 ? lerp(u0, u1, (t - t0) / (t1 - t0)) : u1; }
+    return p[p.length - 1][1];
   }
 
   // Where everything stands: drawn from the seed, so a new seed is a new meadow under a new sky.
@@ -827,7 +839,7 @@ void main(){
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
-    hourAt, phaseOf: (u) => PHASES[nearPhase(u)],
+    hourAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),
