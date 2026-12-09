@@ -1864,7 +1864,31 @@ async def t_selstyle(p, base):
         await b.close()
 
 
-GROUPS = {"selstyle": t_selstyle, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+async def t_full(p, base):
+    """The whole picture: in the video view the timeline and the transcript fold away and the picture grows; F, Esc or the button bring them back"""
+    for name, w, hh, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, hh, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open", timeout=30000); await pg.wait_for_timeout(400)
+        if mob: await pg.tap("#txswap")
+        else: await pg.keyboard.press("2")
+        await pg.wait_for_timeout(600)
+        cvw = "document.getElementById('cv').getBoundingClientRect().width"; vis = "[document.getElementById('txtl').offsetParent !== null, !!document.getElementById('txc').offsetParent, document.getElementById('txpb').offsetParent !== null]"
+        w0 = await pg.evaluate(cvw)
+        if mob: await pg.tap("#stage .xfull")
+        else: await pg.keyboard.press("f")
+        await pg.wait_for_timeout(600)
+        C(await pg.evaluate(vis) == [False, False, True] and await pg.evaluate(cvw) >= w0, f"full {name}: the timeline and the transcript fold away, the play bar stays, the picture keeps or gains room")
+        if not mob: C(await pg.evaluate(cvw) > w0 * 1.3, "full desk: the picture grows into the room")
+        if mob: await pg.tap("#stage .xfull")
+        else: await pg.keyboard.press("Escape")
+        await pg.wait_for_timeout(500)
+        C(await pg.evaluate(vis) == [True, True, True], f"full {name}: they come back")
+        C(not errs, f"full {name}: no page errors", errs[:3])
+        await b.close()
+
+
+GROUPS = {"selstyle": t_selstyle, "full": t_full, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

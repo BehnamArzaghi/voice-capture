@@ -2433,6 +2433,7 @@
       if (TXI.timing && TXI.timing.isOpen()) return;
       if (!$("#txhist").hidden) { e.preventDefault(); closeHist(); return; }
       if (inText) { textKey(e); return; }
+      if (prefs.full && TX.view === "video" && $("#txsel").hidden && $("#txspan").hidden && $("#txdeck").hidden) { e.preventDefault(); fullSet(false); return; }   // the whole picture: back
       e.preventDefault(); if (!$("#txsel").hidden) closeSel(true); else if (!$("#txspan").hidden) closeSpan(); else if (!$("#txdeck").hidden && CLOSERS.txdeck) CLOSERS.txdeck(); else if (TXI.timeline) TXI.timeline.clear(); return;
     }
     if (TXI.timing && TXI.timing.isOpen()) return;
@@ -2441,6 +2442,7 @@
     if ((e.key === "=" || e.key === "+" || e.key === "-") && TX.view === "video" && TXI.timeline) { e.preventDefault(); TXI.timeline.zoomBy(e.key === "-" ? 1 / 1.6 : 1.6); return; }
     if (!mod && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); setView(["transcript", "video", "thumbnail"][+e.key - 1]); return; }
     if (!mod && (e.key === "[" || e.key === "]")) { e.preventDefault(); paraStep(e.key === "]" ? 1 : -1); return; }
+    if (!mod && (e.key === "f" || e.key === "F") && TX.view === "video") { e.preventDefault(); fullSet(!prefs.full); return; }
     const onSlider = !!(e.target.closest && e.target.closest("[role=slider],.ds-meter,#txrate")), onCtl = onSlider || !!(e.target.closest && e.target.closest("button,a,select"));
     const held = EDIT ? [] : !$("#txsel").hidden ? TX.held : [];
     if (e.key === "l" && !mod && held.length) { e.preventDefault(); openSel(held, null, "look"); setTimeout(() => { const b = $("#txsel .lkc"); if (b) b.focus(); }, 30); return; }
@@ -2589,9 +2591,23 @@
     if (ti && v === "thumbnail" && ti.parentElement !== $("#txtinfo")) $("#txtinfo").append(ti);
     $("#txtinfo").hidden = v !== "thumbnail";
     const host = v === "transcript" ? $("#txpic") : $("#txvbox"); if (STG && STG.parentElement !== host) host.append(STG);
-    tx.dataset.col = !narrow && v !== "transcript" ? "on" : "off"; panels();
+    tx.dataset.col = !narrow && v !== "transcript" ? "on" : "off"; tx.dataset.full = v === "video" && prefs.full ? "1" : "0"; fullUI(); panels();
     requestAnimationFrame(() => { try { resize(); } catch (e) {} dirty = true; mmDraw(); drawScrub(); selDraw(); if (TXI.timeline) TXI.timeline.draw(); });
   }
+  /* the whole picture: in the video view, the timeline and the transcript fold away and the picture takes their room (the play bar
+     stays). The button sits in the picture's top right corner; F, or Esc to come back. Kept per device (prefs.full). */
+  const fullBtn = (() => { const st = document.getElementById("stage"); if (!st) return null;
+    const b = h("button", { type: "button", class: "xfull", "aria-pressed": "false" }); b.addEventListener("click", (e) => { e.stopPropagation(); fullSet(!prefs.full); });
+    for (const ev of ["pointerdown", "pointerup"]) b.addEventListener(ev, (e) => e.stopPropagation()); st.append(b); return b; })();
+  function fullUI() {
+    if (!fullBtn) return; const on = TX.view === "video" && !!prefs.full; fullBtn.hidden = TX.view !== "video"; fullBtn.setAttribute("aria-pressed", String(on));
+    fullBtn.setAttribute("aria-label", on ? "show the timeline and transcript" : "the whole picture");
+    fullBtn.dataset.tip = on ? "back\n\nThe timeline and the transcript come back. F or Esc." : "the whole picture\n\nThe timeline and the transcript fold away. F.";
+    fullBtn.innerHTML = on ? `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"/></svg>`
+      : `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg>`;
+  }
+  function fullSet(on) { prefs.full = !!on; savePrefs(); layout(); }
+  TXI.fullSet = fullSet;
   /* transcript / video: one button; the open one is larger, lit and on the left. A tap on the small one opens it, a tap on the
      large one swaps; from the thumbnail, the one tapped opens. The icons trade places from where they were (FLIP). */
   TX.main = TX.view === "video" ? "video" : "transcript";

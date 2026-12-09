@@ -876,3 +876,18 @@ html[data-idiom="game"] #txscope { border-radius: 0; }
 #tx .skcard button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,var(--accent) 14%,transparent)}
 #tx .skcard .rm{opacity:.8;color:var(--accent-text)}
 [data-idiom="game"] #tx .skey,[data-idiom="game"] #tx .evband,[data-idiom="game"] #tx .skcard{border-radius:0}
+
+/* the whole picture (video view): the timeline and the transcript fold away; the play bar stays */
+#tx #stage .xfull{position:absolute;right:8px;top:8px;z-index:5;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius);background:color-mix(in srgb,#000 30%,transparent);color:#fbf3e4;opacity:0;cursor:pointer;transition:opacity var(--duration-settle) var(--i-ease),background var(--duration-tap) var(--i-ease)}
+#tx #stage .xfull[hidden]{display:none}
+#tx #stage:hover .xfull,#tx #stage .xfull:focus-visible,#tx #stage .xfull[aria-pressed=true]{opacity:.85}
+#tx #stage .xfull:hover{opacity:1;background:color-mix(in srgb,#000 46%,transparent)}
+@media (hover:none){#tx #stage .xfull{opacity:.6}}
+[data-idiom="game"] #tx #stage .xfull{border-radius:0}
+#tx[data-full="1"] #txtl,#tx[data-full="1"] #txtinfo{display:none}
+#tx[data-full="1"][data-col="on"] #txcol,#tx[data-full="1"][data-col="on"] #txgc{display:none!important}
+#tx[data-full="1"] .xstage > #txlogw{display:none}
+@media (max-width:899px){
+  #tx[data-full="1"][data-view="video"] #txvid{flex:1!important}
+  #tx[data-full="1"][data-view="video"] #txvbox{height:auto;flex:1}
+}
