@@ -3609,6 +3609,7 @@ function glideTick() {
   if (!left && GLIDE._dirty) { GLIDE._dirty = false; saveStyle(); } else if (left) GLIDE._dirty = true;
 }
 const PEEK = { a: 0, c: 0, d: 1 };
+const SWC = { p: null, c: 0 };
 // right edge: the next scene, once this one's narration has finished; left edge: the previous scene, at any time
 function peekWant() {
   if (!S.peek) return 0;
@@ -3644,7 +3645,9 @@ function paint(R, o) {
   gl.uniform3f(U('uCam'), cam.c[0] / H, cam.c[1] / H, cam.z); f2('uShake', [shk[0] / H, shk[1] / H]);
   stirUniforms();
   f1('uTrans', k); gl.uniform1i(U('uKind'), !trans && R.kind !== undefined ? R.kind : kind); f3('uC1', hue[0]); f3('uC2', hue[1]); f3('uC3', hue[2]);
-  f2('uSwC', [R.swc[0] / H, R.swc[1] / H]); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key') === undefined ? .85 : mv('key'));
+  // the flames' centre glides from one scene's to the next: a jump there showed as a broken frame in the middle of a turn
+  if (!o.next) { if (!SWC.p) SWC.p = R.swc.slice(); const k2 = 1 - Math.exp(-clamp(clock - SWC.c, 0, .25) * 1.1); SWC.c = clock; SWC.p[0] += (R.swc[0] - SWC.p[0]) * k2; SWC.p[1] += (R.swc[1] - SWC.p[1]) * k2; }
+  f2('uSwC', [(SWC.p || R.swc)[0] / H, (SWC.p || R.swc)[1] / H]); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key') === undefined ? .85 : mv('key'));
   const veil = o.next ? .06 : mode === 'title' ? .5 : mode === 'wait' ? .14 + .3 * ss(0, 7, waitT) * (.75 + .25 * Math.sin(clock * .8)) : mode === 'end' ? .2 + .5 * ss(SEGS[si]._len + 2, SEGS[si]._len + 8, segT) : .06;
   f1('uVeil', Math.max(veil, R.veil || 0) * (Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35)); f1('uFade', !o.next && mode === 'title' ? .85 : 1); f1('uPeek', o.next ? 0 : PEEK.a); f1('uBlow', S.blow === undefined ? .6 : S.blow); f1('uPeekDir', PEEK.d);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
