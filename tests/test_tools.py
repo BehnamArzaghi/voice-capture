@@ -288,5 +288,20 @@ sc = evaluate.score(hyp, ref)
 C(sc["words"] == 3 and abs(sc["wer"] - 1 / 3) < 1e-3 and sc["onset"]["n"] == 2 and sc["onset"]["within50"] == 0.5 and sc["hand"] == {"n": 1, "median_ms": 200, "p90_ms": 200,
   "within50": 0.0, "within100": 0.0, "over500": 0}, "evaluate: word errors skip fillers and punctuation; hand-timed words are scored on their own", sc)
 
+import ts_push  # noqa: E402
+tsj = json.dumps({"v": 1, "scenes": {"light": {"hand": {"base": {"dx": -6.5, "evil": "x"}, "keys": [{"t": 2, "r": 0.1, "p": {"p1": [1, 2], "px": "no"}}, "junk"],
+                                                        "pins": [{"k": "p1", "at": [3, 4]}], "grid": {"x0": 0, "y0": 0, "cell": 10, "nx": 4, "ny": 4}}}, "nowhere": {"a": {"base": {"dx": 1}}}}}, separators=(",", ":"))
+tsf = os.path.join(tempfile.mkdtemp(), "puppet.json")
+tsr = ts_push.take(json.dumps({"at": "t1", "json": tsj, "len": len(tsj), "sum": ts_push.fnv(tsj), "elements": 1}), tsf)
+tsk = json.load(open(tsf))
+C(ts_push.fnv("a") == "e40c292c" and tsr["elements"] == 1 and tsr["changed"] and "warnings" not in tsr and list(tsk["scenes"]) == ["light"]
+  and tsk["scenes"]["light"]["hand"]["base"] == {"dx": -6.5} and tsk["scenes"]["light"]["hand"]["keys"] == [{"r": 0.1, "t": 2, "p": {"p1": [1, 2]}}],
+  "technically speaking: a pushed set-up is taken with only the fields Puppet Mode writes", tsk)
+try:
+    ts_push.take(json.dumps({"at": "t1", "json": tsj.replace("-6.5", "-6.8"), "len": len(tsj), "sum": ts_push.fnv(tsj)}), tsf); tsbad = False
+except ValueError:
+    tsbad = True
+C(tsbad and json.load(open(tsf)) == tsk, "technically speaking: a copy with one character wrong is refused, and the file is left as it was")
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)

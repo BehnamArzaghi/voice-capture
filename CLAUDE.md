@@ -31,6 +31,8 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 | `tools/vc.py` | Analysis, alignment and rendering (headless Chrome running `engine.js`) |
 | `tools/evaluate.py` | Scores the pipeline (word errors, word timing) on recordings kept outside the repo in `EVAL_DIR` |
 | `tools/notion_batch.py` | Many Notion updates in one command (needs `NOTION_TOKEN`; desktop runs) |
+| `technically-speaking/` | Technically Speaking, Behnam's short animated piece: a built page (`index.html`), its sounds, and `puppet.json`, the animation set-up it plays. Not part of the app (see its section below) |
+| `tools/ts_push.py` | Takes a set-up pushed from the piece's Puppet Mode into `technically-speaking/puppet.json`, checking the copy |
 | `tests/` | Browser tests (Playwright) and pipeline checks, on a synthetic recording |
 
 ## Test before every push
@@ -52,6 +54,17 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
 - Keep commit messages short. In the body, say what changed for Behnam.
 - End the message with the attribution lines the session asks for (Co-Authored-By and Claude-Session).
 - After a change to shipped files: `python3 tools/bump.py`, run the tests, push. Tell him to pull to refresh in the app.
+- One exception to testing before a push, by Behnam's decision (Dec 2026): a push that changes only `technically-speaking/puppet.json` runs no tests. `tools/ts_push.py` checks that file.
+
+## Technically Speaking (`technically-speaking/`)
+- A separate page at https://behnamarzaghi.github.io/voice-capture/technically-speaking/. It shares nothing with the app: no `bump.py`, no service-worker entry. `index.html` is built outside the repo; its sources are not here. Do not edit it by hand.
+- The piece also lives as a claude.ai artifact (slug `efe5c1a2-616c-4d5a-b30a-31fe2e6edeaa`), which has Puppet Mode: Behnam moves, sizes, turns, layers, bends, pins, hides and retimes the parts there. The public page has no Puppet Mode. It plays `puppet.json`, read at load and checked field by field (`pupSane`); a missing or broken file means the piece plays as built.
+- Pushing a set-up. Behnam presses "push to site" in the artifact, which writes the document `puppet/push` to the artifact's store, then says "push" in a chat. The whole job is three steps, about a minute:
+  1. Read the document: the artifact tools' `db_get` with the slug and path `puppet/push`.
+  2. From the repo root, paste the document's line exactly as returned (keep every backslash) into `python3 tools/ts_push.py <<'DOC'` ... `DOC`. It verifies the copy against the length and checksum the button wrote, keeps only the fields Puppet Mode writes, and writes `puppet.json`. If it refuses the copy, paste again; never edit the text to make it pass. Then commit that one file and push (no tests, see Commit and push). Say in the commit body which push it is (its `at`) and how many elements it holds.
+  3. Tell the artifact it is live: `db_write` with op `set` on `puppet/pushed`, data `{at: <the document's at>, commit: <short sha>, doneAt: <now, ISO>}` (pass `ifVersion` from a `db_get` of `puppet/pushed` when it exists). The artifact's dock then reads "live" for that push.
+- If `puppet/push` has the same `at` as `puppet/pushed`, there is nothing new: say so and stop.
+- The set-up is animation data only (offsets, sizes, angles, times, pin places). It holds no recordings or transcripts.
 
 ## Styles (Arzaghi2.0)
 - Every page loads `arzaghi.js` (in `<head>`, before first paint), then `arzaghi.css`, then `app.css`; `ui.js` before the page script. `arzaghi.js` puts `data-theme` (style: typewriter, manuscript, poster, mission, night, score, ticker, plain) and `data-idiom` (`studio` = rounded lines, `game` = pixel frames) on `<html>`, remembered per device (`arzaghi-style`, `arzaghi-idiom`; older `log.style`/`log.idiom` choices carry over). The Library's Settings holds the picker (`Arzaghi.picker`).
