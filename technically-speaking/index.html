@@ -2099,7 +2099,8 @@ void main(){ v=vec2(a.x*.5+.5, .5-a.y*.5); gl_Position=vec4(a,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float;
 in vec2 v; out vec4 o;
-uniform sampler2D uA,uD,uS,uNext;
+uniform sampler2D uA,uD,uS,uNext,uF;
+uniform float uFl;
 uniform float uPeek,uPeekDir,uBlow;
 uniform float uT,uSeed,uSmoke,uIdea,uIdeaWarp,uTrans,uSwAmt,uLiquid,uLevels,uVeil,uSat,uHalo,uHalo2,uFade,uEcho,uKey,uClar;
 uniform int uKind;
@@ -2230,7 +2231,14 @@ vec3 scene(vec2 uv,vec2 p){
             +(texture(uS,iu+d1v).r+texture(uS,iu-d1v).r+texture(uS,iu+d2v).r+texture(uS,iu-d2v).r)*mix(.09,.08,cl);
   idea*=mix(2.6,1.,cl);                                             // spread thin, it needs lifting to stay visible as haze
   idea*=mix(.1+1.9*fbm(p*4.5-vec2(0.,uT*.4)),.45+1.*fbm(p*8.-vec2(0.,uT*.5)),cl)*uIdea;
-  float sm=plume(p)*uSmoke+fbm(p*2.+vec2(uT*.05,0.))*.045;
+  float sm;
+  if(uFl>.5){                                                       // the smoke the air has carried; its grain still runs along the plume
+    vec4 fl=texture(uF,uv); vec2 fv=(fl.gb-.5)*2.,dir=normalize(uPlume),q=p-uEmber;
+    float y=dot(q,dir),x=dot(q,vec2(-dir.y,dir.x))-dot(fv,vec2(-dir.y,dir.x))*.06;
+    float tex=fbm(vec2(x*7.,y*5.-uT*.9)),fil=pow(1.-abs(sin(x*36./(1.+max(y,0.)*4.)+tex*5.)),3.);
+    sm=(1.-exp(-fl.r*4.4))*(.45+.9*tex)*(.6+.7*fil);
+  } else sm=plume(p)*uSmoke;
+  sm+=fbm(p*2.+vec2(uT*.05,0.))*.045;
   vec3 smc=uSmokeCol*(.2+uL1c.rgb*l1*1.5+uL2c.rgb*l2*.6)+uC2*.1;
   col=mix(col,smc,clamp(sm,0.,1.)*.85);
   vec3 idc=mix(uSmokeCol,uC3,.45)*(.55+l1*.6+l2*.4)+uC2*.22;
@@ -2385,13 +2393,14 @@ function parseSVG(text) {
       else if (t === 'line') { src = new Path2D(); src.moveTo(num(c, 'x1'), num(c, 'y1')); src.lineTo(num(c, 'x2'), num(c, 'y2')); if (!s.stroke) s.stroke = '#000'; s.fill = 'none'; }
       else { warn.add(t + ' ignored'); continue; }
       const path = new Path2D(); path.addPath(src, m);
+      const dsrc = t === 'path' ? c.getAttribute('d') || '' : null;
       let fill = s.fill === undefined ? '#000' : s.fill, stroke = s.stroke;
       if (/^url\(/.test(fill)) { warn.add('gradient or pattern fill replaced by grey'); fill = '#888'; }
       if (fill === 'none' || fill === 'transparent') fill = null;
       if (!stroke || stroke === 'none' || /^url\(/.test(stroke)) stroke = null;
       if (!fill && !stroke) continue;
       const role = s.role || (s.emit > 0 ? 'emit' : 'draw'); if (role === 'key' || role === 'fill') hasLight = true;
-      items.push({ path, fill, stroke, sw: (s.sw === undefined ? 1 : s.sw) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), rule: s.rule === 'evenodd' ? 'evenodd' : 'nonzero', al: s.al === undefined ? 1 : s.al, role, key: s.key, fillr: s.fillr, emit: s.emit, mat: s.mat });
+      items.push({ path, fill, stroke, sw: (s.sw === undefined ? 1 : s.sw) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), rule: s.rule === 'evenodd' ? 'evenodd' : 'nonzero', al: s.al === undefined ? 1 : s.al, role, key: s.key, fillr: s.fillr, emit: s.emit, mat: s.mat, d: dsrc, m: { a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f } });
     }
   };
   walk(svg, new DOMMatrix().translate(-vb[0], -vb[1]), {});
@@ -2418,29 +2427,30 @@ function celItems(c, o) {
   const k = o.k || 1, shift = c.w * .26 * (o.dir === undefined ? -1 : o.dir), j = BOIL && !o.room ? BOIL / (SCL * k) * .7 : 0;
   const ch = { r: 'rgba(255,0,0,', g: 'rgba(0,255,0,', b: 'rgba(0,0,255,' };
   c.items.forEach((it, i) => {
+    const pth = WARP && it.d ? warpPath(it) : it.path;
     gA.save(); gD.save();
     if (j) { const dx = hash(i * 7 + 1, bseed) * j, dy = hash(i * 7 + 2, bseed) * j; gA.translate(dx, dy); gD.translate(dx, dy); }
     if (it.role === 'draw' || it.role === 'emit') {
       const md = MATS[it.mat] || {}, isInk = it.mat === 'ink';
       const em = it.role === 'emit' ? (it.emit === undefined ? .6 : it.emit) : (md.emit || 0);
       if (isInk) {                                                       // the line layer: strength, weight and colour are dials
-        if (S.inkAlpha > 0) { gA.globalAlpha = Math.min(1, S.inkAlpha); gA.fillStyle = gA.strokeStyle = S.inkCol || it.fill; gA.fill(it.path, it.rule);
-          if (mv('inkGrow') > 0) { gA.lineWidth = mv('inkGrow') * 2 / (k * SCL); gA.lineJoin = 'round'; gA.stroke(it.path); } gA.globalAlpha = 1; }
+        if (S.inkAlpha > 0) { gA.globalAlpha = Math.min(1, S.inkAlpha); gA.fillStyle = gA.strokeStyle = S.inkCol || it.fill; gA.fill(pth, it.rule);
+          if (mv('inkGrow') > 0) { gA.lineWidth = mv('inkGrow') * 2 / (k * SCL); gA.lineJoin = 'round'; gA.stroke(pth); } gA.globalAlpha = 1; }
       } else if (it.fill) {
-        gA.globalAlpha = it.al; gA.fillStyle = (it.mat && S.mats && S.mats[it.mat]) || it.fill; gA.fill(it.path, it.rule); gA.globalAlpha = 1;
+        gA.globalAlpha = it.al; gA.fillStyle = (it.mat && S.mats && S.mats[it.mat]) || it.fill; gA.fill(pth, it.rule); gA.globalAlpha = 1;
         gD.globalCompositeOperation = 'source-over';
         const kk = it.key !== undefined ? it.key : md.key !== undefined ? md.key : o.room ? .85 : .25, ff = it.fillr !== undefined ? it.fillr : md.fill !== undefined ? md.fill : o.room ? .6 : .5;
         const lk = mv('key') === undefined ? .85 : mv('key'), rk = o.room ? 1 - .42 * Math.min(1, lk) : 1 + .8 * lk;      // low key: the walls take less of the lamps, the figure more
         gD.fillStyle = em ? dcol(o.room ? kk * .5 * rk : 0, o.room ? ff * .5 * rk : 0, em) : dcol((c.hasLight && !o.room ? kk * .45 : kk) * rk, (c.hasLight && !o.room ? ff * .7 : ff) * rk, 0);
-        gD.fill(it.path, it.rule);
+        gD.fill(pth, it.rule);
         if (!c.hasLight && !o.room && !em && it.key === undefined) {      // automatic lit side
-          gD.save(); gD.clip(it.path, it.rule); gD.translate(shift, 0); gD.globalCompositeOperation = 'lighter';
-          gD.fillStyle = ch[o.auto || 'r'] + '.7)'; gD.fill(it.path, it.rule); gD.restore();
+          gD.save(); gD.clip(pth, it.rule); gD.translate(shift, 0); gD.globalCompositeOperation = 'lighter';
+          gD.fillStyle = ch[o.auto || 'r'] + '.7)'; gD.fill(pth, it.rule); gD.restore();
         }
       }
-      if (it.stroke && !isInk) { gA.strokeStyle = it.stroke; gA.lineWidth = it.sw * mv('line'); gA.lineCap = gA.lineJoin = 'round'; gA.stroke(it.path); }
-    } else if (it.role === 'shade') { gD.globalCompositeOperation = 'source-over'; gD.fillStyle = dcol(.08, .5, 0); gD.fill(it.path, it.rule); }
-    else { gD.globalCompositeOperation = 'lighter'; gD.fillStyle = ch[it.role === 'key' ? (o.kc || 'r') : (o.fc || 'g')] + (it.al * (mv('formLight') === undefined ? .55 : mv('formLight'))) + ')'; gD.fill(it.path, it.rule); }
+      if (it.stroke && !isInk) { gA.strokeStyle = it.stroke; gA.lineWidth = it.sw * mv('line'); gA.lineCap = gA.lineJoin = 'round'; gA.stroke(pth); }
+    } else if (it.role === 'shade') { gD.globalCompositeOperation = 'source-over'; gD.fillStyle = dcol(.08, .5, 0); gD.fill(pth, it.rule); }
+    else { gD.globalCompositeOperation = 'lighter'; gD.fillStyle = ch[it.role === 'key' ? (o.kc || 'r') : (o.fc || 'g')] + (it.al * (mv('formLight') === undefined ? .55 : mv('formLight'))) + ')'; gD.fill(pth, it.rule); }
     gA.restore(); gD.restore();
   });
 }
@@ -2485,6 +2495,162 @@ function bootCels() {
   for (const [f, t] of Object.entries(window.BAKED_CELS || {})) addCel(f, t, false);
   try { for (const [f, t] of Object.entries(JSON.parse(localStorage.getItem('uts.cels') || '{}'))) addCel(f, t); } catch (e) {}
   SKIN = matCol('skin', SKIN);                                         // leftover drawn shapes take the traced skin tone
+}
+
+/* ============================================================
+   AS-RIGID-AS-POSSIBLE DEFORMATION of a cel.
+   The drawing stays the skeleton; a coarse grid laid over it is the rubber. A few handles (the cel's own recorded points:
+   shoulder, elbow, hand, cigarette tip) are moved, and every other grid corner goes where the grid is bent least: each corner
+   keeps its neighbours at their drawn distances, turned by one best-fit rotation per corner. Solved by alternating the two
+   halves (fit the rotations; solve the positions), a few rounds a frame, starting from the frame before.
+   Every point of every path then rides inside its grid square.
+   ============================================================ */
+const ARAP = {};
+let WARP = null;                                                       // set while a deformed cel is being drawn
+// A path's commands, in the cel's own coordinates (the tracer writes only M, L, C, Z)
+function pathCmds(d, m) {
+  const out = [], re = /([MLCZ])([^MLCZ]*)/gi; let k;
+  while ((k = re.exec(d))) { const n = (k[2].match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number), p = new Float32Array(n.length);
+    for (let i = 0; i + 1 < n.length; i += 2) { p[i] = m.a * n[i] + m.c * n[i + 1] + m.e; p[i + 1] = m.b * n[i] + m.d * n[i + 1] + m.f; }
+    out.push([k[1].toUpperCase(), p]); }
+  return out;
+}
+function arapMesh(name) {
+  if (ARAP[name] !== undefined) return ARAP[name];
+  const c = CELS[name]; ARAP[name] = null; if (!c || !c.meta || c.meta.flip || c.items.some(it => (it.role === 'draw' || it.role === 'emit') && !it.d)) return null;
+  const cell = Math.max(c.w, c.h) / 14, nx = Math.ceil(c.w / cell) + 2, ny = Math.ceil(c.h / cell) + 2, R = 4;       // one square of margin all round
+  // which squares the drawing touches
+  const cv = document.createElement('canvas'); cv.width = nx * R; cv.height = ny * R; const g = cv.getContext('2d', { willReadFrequently: true });
+  g.setTransform(R / cell, 0, 0, R / cell, R, R); g.fillStyle = '#000'; for (const it of c.items) if (it.role === 'draw' || it.role === 'emit') g.fill(it.path);
+  const px = g.getImageData(0, 0, nx * R, ny * R).data, occ0 = new Uint8Array(nx * ny), occ = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { let any = 0; for (let y = 0; y < R && !any; y++) for (let x = 0; x < R; x++) if (px[((j * R + y) * nx * R + i * R + x) * 4 + 3] > 20) { any = 1; break; } occ0[j * nx + i] = any; }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { let any = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < nx && y < ny && occ0[y * nx + x]) any = 1; } occ[j * nx + i] = any; }
+  // corners in use, and the springs between them (sides, and both diagonals at half weight)
+  const vid = new Int32Array((nx + 1) * (ny + 1)).fill(-1), rest = [], E = new Map();
+  const V = (i, j) => { const k = j * (nx + 1) + i; if (vid[k] < 0) { vid[k] = rest.length / 2; rest.push((i - 1) * cell, (j - 1) * cell); } return vid[k]; };
+  const edge = (a, b, w) => { const k = a < b ? a * 65536 + b : b * 65536 + a; E.set(k, Math.max(E.get(k) || 0, w)); };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (occ[j * nx + i]) { const a = V(i, j), b = V(i + 1, j), d = V(i, j + 1), e = V(i + 1, j + 1);
+    edge(a, b, 1); edge(d, e, 1); edge(a, d, 1); edge(b, e, 1); edge(a, e, .5); edge(b, d, .5); }
+  const n = rest.length / 2, nb = Array.from({ length: n }, () => []); for (const [k, w] of E) { const a = Math.floor(k / 65536), b = k % 65536; nb[a].push([b, w]); nb[b].push([a, w]); }
+  // handles: the nearest corner to each recorded point
+  const H = {}, hp = { sh: [c.meta.ox, c.meta.oy] }; for (const k of ['el', 'hand', 'tip']) if (c.pts[k]) hp[k] = c.pts[k];
+  const fixed = new Int32Array(n).fill(-1); let nh = 0;
+  for (const [k, q] of Object.entries(hp)) { let best = -1, bd = 1e9; for (let i = 0; i < n; i++) { if (fixed[i] >= 0) continue; const d = Math.hypot(rest[2 * i] - q[0], rest[2 * i + 1] - q[1]); if (d < bd) { bd = d; best = i; } }
+    if (best < 0) return null; fixed[best] = nh++; H[k] = { v: best, q, off: [rest[2 * best] - q[0], rest[2 * best + 1] - q[1]] }; }
+  // the positions' half of the solve: one matrix, factored once (Cholesky)
+  const free = [], fi = new Int32Array(n).fill(-1); for (let i = 0; i < n; i++) if (fixed[i] < 0) { fi[i] = free.length; free.push(i); }
+  const m = free.length, A = new Float64Array(m * m), EPS = 1e-3;
+  for (let r = 0; r < m; r++) { const i = free[r]; let s = EPS; for (const [j, w] of nb[i]) { s += w; if (fi[j] >= 0) A[r * m + fi[j]] -= w; } A[r * m + r] += s; }
+  for (let j = 0; j < m; j++) { let s = A[j * m + j]; for (let k = 0; k < j; k++) s -= A[j * m + k] * A[j * m + k]; if (s <= 0) return null; const d = Math.sqrt(s); A[j * m + j] = d;
+    for (let i = j + 1; i < m; i++) { let t = A[i * m + j]; for (let k = 0; k < j; k++) t -= A[i * m + k] * A[j * m + k]; A[i * m + j] = t / d; } }
+  return ARAP[name] = { c, cell, nx, ny, occ, vid, rest: Float64Array.from(rest), n, nb, H, fixed, free, fi, m, L: A, EPS, v: null, at: -9 };
+}
+// Move the handles (targets in the cel's own coordinates) and settle the grid. Returns the corners' new positions.
+function arapSolve(M, T) {
+  const { rest, n, nb, free, fi, m, L, EPS } = M, keys = Object.keys(M.H).filter(k => T[k]);
+  const cold = !M.v || M.at < FR - 2, v = cold ? Float64Array.from(rest) : M.v, ang = new Float64Array(n), bx = new Float64Array(m), by = new Float64Array(m);
+  const round = f => {
+    for (const k of keys) { const h = M.H[k]; v[2 * h.v] = lerp(h.q[0], T[k][0], f) + h.off[0]; v[2 * h.v + 1] = lerp(h.q[1], T[k][1], f) + h.off[1]; }
+    for (let i = 0; i < n; i++) { let sn = 0, cs = 0; for (const [j, w] of nb[i]) { const rx = rest[2 * i] - rest[2 * j], ry = rest[2 * i + 1] - rest[2 * j + 1], dx = v[2 * i] - v[2 * j], dy = v[2 * i + 1] - v[2 * j + 1]; sn += w * (rx * dy - ry * dx); cs += w * (rx * dx + ry * dy); } ang[i] = Math.atan2(sn, cs); }
+    for (let r = 0; r < m; r++) { const i = free[r]; let X_ = EPS * v[2 * i], Y_ = EPS * v[2 * i + 1];
+      for (const [j, w] of nb[i]) { const rx = rest[2 * i] - rest[2 * j], ry = rest[2 * i + 1] - rest[2 * j + 1], c = (Math.cos(ang[i]) + Math.cos(ang[j])) / 2, s = (Math.sin(ang[i]) + Math.sin(ang[j])) / 2;
+        X_ += w * (c * rx - s * ry); Y_ += w * (s * rx + c * ry); if (fi[j] < 0) { X_ += w * v[2 * j]; Y_ += w * v[2 * j + 1]; } }
+      bx[r] = X_; by[r] = Y_; }
+    for (const b of [bx, by]) {                                          // forward and back through the factored matrix
+      for (let i = 0; i < m; i++) { let t = b[i]; for (let k = 0; k < i; k++) t -= L[i * m + k] * b[k]; b[i] = t / L[i * m + i]; }
+      for (let i = m - 1; i >= 0; i--) { let t = b[i]; for (let k = i + 1; k < m; k++) t -= L[k * m + i] * b[k]; b[i] = t / L[i * m + i]; } }
+    for (let r = 0; r < m; r++) { v[2 * free[r]] = bx[r]; v[2 * free[r] + 1] = by[r]; }
+  };
+  if (cold) for (let s = 1; s <= 6; s++) for (let k = 0; k < 3; k++) round(s / 6);      // from the drawn shape, in stages
+  for (let k = 0; k < 4; k++) round(1);
+  M.v = v; M.at = FR; return v;
+}
+// Where a point of the drawing goes: it keeps its place inside its grid square (the nearest square in use, if its own is not).
+function arapPoint(M, v, x, y, out, o) {
+  const { cell, nx, ny, occ, vid } = M; let i = Math.floor(x / cell) + 1, j = Math.floor(y / cell) + 1;
+  i = i < 0 ? 0 : i >= nx ? nx - 1 : i; j = j < 0 ? 0 : j >= ny ? ny - 1 : j;
+  if (!occ[j * nx + i]) { let bi = -1, bj = -1, bd = 1e9; for (let r = 1; r <= 4 && bi < 0; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const X_ = i + a, Y_ = j + b;
+      if (X_ >= 0 && Y_ >= 0 && X_ < nx && Y_ < ny && occ[Y_ * nx + X_]) { const d = a * a + b * b; if (d < bd) { bd = d; bi = X_; bj = Y_; } } }
+    if (bi < 0) { out[o] = x; out[o + 1] = y; return; } i = bi; j = bj; }
+  const s = x / cell + 1 - i, t = y / cell + 1 - j, a = vid[j * (nx + 1) + i] * 2, b = vid[j * (nx + 1) + i + 1] * 2, d = vid[(j + 1) * (nx + 1) + i] * 2, e = vid[(j + 1) * (nx + 1) + i + 1] * 2;
+  out[o] = (v[a] * (1 - s) + v[b] * s) * (1 - t) + (v[d] * (1 - s) + v[e] * s) * t; out[o + 1] = (v[a + 1] * (1 - s) + v[b + 1] * s) * (1 - t) + (v[d + 1] * (1 - s) + v[e + 1] * s) * t;
+}
+function warpPath(it) {
+  if (!it.cmd) it.cmd = pathCmds(it.d, it.m);
+  const p = new Path2D(), q = new Float32Array(6), { M, v } = WARP;
+  for (const [op, a] of it.cmd) {
+    if (op === 'Z') { p.closePath(); continue; }
+    const step = op === 'C' ? 6 : 2;
+    for (let i = 0; i + step <= a.length; i += step) { for (let k = 0; k < step; k += 2) arapPoint(M, v, a[i + k], a[i + k + 1], q, k);
+      if (op === 'M' && i === 0) p.moveTo(q[0], q[1]); else if (op === 'C') p.bezierCurveTo(q[0], q[1], q[2], q[3], q[4], q[5]); else p.lineTo(q[0], q[1]); }
+  }
+  return p;
+}
+
+/* ============================================================
+   SMOKE AS A SMALL FLUID (stable fluids, after Stam; run on the processor at 160 x 90 squares).
+   Each frame: the air carries itself along (advect), takes its pushes (the cigarette's stream, a slow lift, the cursor's
+   movement), is made to neither pile up nor thin out (project), and then carries the smoke (advect), which thins with age.
+   The shader reads one small texture: how much smoke, and which way the air is going.
+   ============================================================ */
+const FL = { nx: 160, ny: 90, imp: [], boost: 0, t: 0, c: null, on: 1, V0: 60, lift: 26, wav: 7, life: 5.5, drag: .55, src: 1.05, push: .42 };
+const FLI = (i, j) => i + (FL.nx + 2) * j;
+function flInit() {
+  const n = (FL.nx + 2) * (FL.ny + 2); for (const k of ['u', 'v', 'u0', 'v0', 'd', 'd0', 'p', 'div']) FL[k] = new Float32Array(n);
+  FL.px = new Uint8Array(FL.nx * FL.ny * 4);
+  FL.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, FL.tex);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, FL.nx, FL.ny, 0, gl.RGBA, gl.UNSIGNED_BYTE, FL.px);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uF'), 4);
+}
+function flReset(boost) { for (const k of ['u', 'v', 'd']) FL[k].fill(0); FL.imp.length = 0; FL.boost = boost || 0; }
+function flAdvect(dst, src, u, v, dt) {
+  const { nx, ny } = FL, W2 = nx + 2;
+  for (let j = 1; j <= ny; j++) for (let i = 1; i <= nx; i++) { const k = i + W2 * j;
+    let x = i - dt * u[k], y = j - dt * v[k]; x = x < .5 ? .5 : x > nx + .5 ? nx + .5 : x; y = y < .5 ? .5 : y > ny + .5 ? ny + .5 : y;
+    const i0 = x | 0, j0 = y | 0, s = x - i0, t = y - j0, a = i0 + W2 * j0;
+    dst[k] = (src[a] * (1 - s) + src[a + 1] * s) * (1 - t) + (src[a + W2] * (1 - s) + src[a + W2 + 1] * s) * t; }
+}
+function flProject(iter) {
+  const { nx, ny, u, v, p, div } = FL, W2 = nx + 2;
+  for (let j = 1; j <= ny; j++) for (let i = 1; i <= nx; i++) { const k = i + W2 * j; div[k] = -.5 * (u[k + 1] - u[k - 1] + v[k + W2] - v[k - W2]); p[k] = 0; }
+  for (let n = 0; n < iter; n++) for (let j = 1; j <= ny; j++) for (let i = 1; i <= nx; i++) { const k = i + W2 * j; p[k] = (div[k] + p[k - 1] + p[k + 1] + p[k - W2] + p[k + W2]) * .25; }
+  for (let j = 1; j <= ny; j++) for (let i = 1; i <= nx; i++) { const k = i + W2 * j; u[k] -= .5 * (p[k + 1] - p[k - 1]); v[k] -= .5 * (p[k + W2] - p[k - W2]); }
+}
+// One step. R is the scene's answer for this frame: where the ember is, how much it smokes, which way the smoke leaves.
+function flStep(dt, R) {
+  const { nx, ny, u, v, u0, v0, d, d0 } = FL, W2 = nx + 2; FL.t += dt;
+  // the air carries itself
+  u0.set(u); v0.set(v); flAdvect(u, u0, u0, v0, dt); flAdvect(v, v0, u0, v0, dt);
+  // the source: a thin stream leaving the ember (or the mouth), a little unsteady
+  const amt = Math.min(2, R.smoke || 0), pl = R.plume || [0, -1], mag = Math.hypot(pl[0], pl[1]) || 1, dx = pl[0] / mag, dy = pl[1] / mag;
+  if (amt > .01) { const ex = R.ember[0] / W * nx + .5, ey = R.ember[1] / H * ny + .5, rad = 1.3 + .6 * Math.min(2.5, mag), V0 = FL.V0 * Math.min(2.6, mag);
+    const puff = .72 + .28 * Math.sin(FL.t * 5.1 + 1.7 * Math.sin(FL.t * 1.9)), r3 = Math.ceil(rad * 2.5);
+    for (let j = Math.max(1, Math.floor(ey - r3)); j <= Math.min(ny, ey + r3); j++) for (let i = Math.max(1, Math.floor(ex - r3)); i <= Math.min(nx, ex + r3); i++) {
+      const g = Math.exp(-((i - ex) * (i - ex) + (j - ey) * (j - ey)) / (rad * rad)), k = i + W2 * j;
+      d[k] = Math.max(d[k], Math.min(1.9, amt * FL.src) * puff * g); u[k] += (dx * V0 - u[k]) * g * .6; v[k] += (dy * V0 - v[k]) * g * .6; } }
+  // a slow lift along the plume's way, a waver so the stream meanders, and the air's own drag
+  const lift = FL.lift * dt, wav = FL.wav * dt, t = FL.t, drag = Math.exp(-dt * FL.drag);
+  for (let j = 1; j <= ny; j++) { const w1 = Math.sin(j * .21 + t * 1.3 + 2 * Math.sin(t * .37)), w2 = Math.sin(j * .09 - t * .8);
+    for (let i = 1; i <= nx; i++) { const k = i + W2 * j, q = d[k]; if (q > .002) { const w = (w1 + .6 * w2 + .5 * Math.sin(i * .17 + t * .9)) * wav * q; u[k] += dx * lift * q - dy * w; v[k] += dy * lift * q + dx * w; } u[k] *= drag; v[k] *= drag; } }
+  // the cursor's movement pushes the air it passes through (never the cursor at rest)
+  const K = FL.push * (S.blow === undefined ? .6 : S.blow) / .6;
+  for (const m of FL.imp) { let sp = Math.hypot(m.vx, m.vy), c = sp > 95 ? 95 / sp : 1; const tx = m.vx * c * K, ty = m.vy * c * K, rad = 7, r3 = 16;
+    for (let j = Math.max(1, Math.floor(m.y - r3)); j <= Math.min(ny, m.y + r3); j++) for (let i = Math.max(1, Math.floor(m.x - r3)); i <= Math.min(nx, m.x + r3); i++) {
+      const g = Math.exp(-((i - m.x) * (i - m.x) + (j - m.y) * (j - m.y)) / (rad * rad)) * .8, k = i + W2 * j; u[k] += (tx - u[k]) * g; v[k] += (ty - v[k]) * g; } }
+  FL.imp.length = 0;
+  flProject(12);
+  // the air carries the smoke, and the smoke thins
+  d0.set(d); flAdvect(d, d0, u, v, dt); const fade = Math.exp(-dt / FL.life); for (let k = 0; k < d.length; k++) d[k] *= fade;
+}
+function flFrame(R) {
+  const dt = clamp(clock - (FL.c === null ? clock : FL.c), 0, .12); FL.c = clock;
+  if (dt > 0) flStep(dt, R);
+  for (let n = Math.min(4, FL.boost); n > 0; n--, FL.boost--) flStep(.085, R);              // a new scene's smoke catches up under the flames
+  const { nx, ny, u, v, d, px } = FL, W2 = nx + 2;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = i + 1 + W2 * (j + 1), o = (j * nx + i) * 4;
+    px[o] = Math.min(255, d[k] * 127.5); px[o + 1] = Math.max(0, Math.min(255, 127.5 + u[k] * 2.1)); px[o + 2] = Math.max(0, Math.min(255, 127.5 + v[k] * 2.1)); px[o + 3] = 255; }
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, FL.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RGBA, gl.UNSIGNED_BYTE, px);
 }
 
 /* ============================================================
@@ -2736,12 +2902,18 @@ function pose(name, x, y, o = {}) {
   const c = CELS[name], s = o.s || 1, f = o.flip ? -1 : 1, r = o.rot || 0, cs = Math.cos(r), sn = Math.sin(r);
   if (!c || !c.meta) {                                                     // no art: a plain drawn arm in a neutral bend, so the scene still reads
     const el = [x + f * 30 * s, y + 380 * s], hd = [x + f * 260 * s, y + 250 * s], tip = [x + f * 330 * s, y + 210 * s];
-    if (/^arm_/.test(name)) { arm(x, y, el[0], el[1], 60 * s, 52 * s, SHIRT, o.ch || 'r', -1); arm(el[0], el[1], hd[0], hd[1], 44 * s, 36 * s, SKIN, o.ch || 'r', -1); }
+    if (/^arm_/.test(name) && !o.dry) { arm(x, y, el[0], el[1], 60 * s, 52 * s, SHIRT, o.ch || 'r', -1); arm(el[0], el[1], hd[0], hd[1], 44 * s, 36 * s, SKIN, o.ch || 'r', -1); }
     return { sh: [x, y], el, hand: hd, tip, none: true };
   }
   const map = q => { const X_ = f * q[0] * s, Y_ = q[1] * s; return [X_ * cs - Y_ * sn, X_ * sn + Y_ * cs]; };
   const a = map(o.at ? celU(name, o.at) || [0, 0] : [0, 0]), ox = x - a[0], oy = y - a[1], out = { sh: [ox, oy] };
   for (const k of Object.keys(c.pts || {})) { const q = map(celU(name, k)); out[k] = [ox + q[0], oy + q[1]]; }
+  if (o.dry) return out;
+  // warp: handle targets in this frame ({sh, hand, tip}); the drawing is bent to meet them, as rigidly as it can be
+  let WM = null, WV = null;
+  if (o.warp && (WM = arapMesh(name))) { const m = c.meta, T = {};
+    for (const k of Object.keys(o.warp)) { const P = o.warp[k], qx = P[0] - ox, qy = P[1] - oy, X_ = (qx * cs + qy * sn) / (f * s), Y_ = (-qx * sn + qy * cs) / s; T[k] = [m.ox + X_ * m.s, m.oy + Y_ * m.s]; out[k] = P.slice(); }
+    WV = arapSolve(WM, T); }
   X(ox, oy, r, f * s, s, () => {
     rlog(o.kind || 'pose', name, { note: o.note || '', placed: o.at || 'sh', fore: !!o.fore });
     const el = celU(name, 'el'), hd = celU(name, 'hand');
@@ -2752,8 +2924,31 @@ function pose(name, x, y, o = {}) {
       for (const g of [gA, gD]) { g.beginPath(); g.moveTo(el[0] - b[0] * T, el[1] - b[1] * T); g.lineTo(el[0] + b[0] * T, el[1] + b[1] * T);
         g.lineTo(el[0] + b[0] * T + n[0] * T, el[1] + b[1] * T + n[1] * T); g.lineTo(el[0] - b[0] * T + n[0] * T, el[1] - b[1] * T + n[1] * T); g.closePath(); g.clip(); }
     }
-    const ch = o.ch || 'r'; drawCel(name, { auto: ch, kc: o.flip ? (ch === 'r' ? 'g' : 'r') : ch, fc: o.flip ? ch : (ch === 'r' ? 'g' : 'r'), dir: o.dir === undefined ? -1 : o.dir });
+    const ch = o.ch || 'r'; WARP = WV ? { M: WM, v: WV } : null; drawCel(name, { auto: ch, kc: o.flip ? (ch === 'r' ? 'g' : 'r') : ch, fc: o.flip ? ch : (ch === 'r' ? 'g' : 'r'), dir: o.dir === undefined ? -1 : o.dir }); WARP = null;
   });
+  return out;
+}
+// Between two pose drawings. A and B are [name, x, y, o]; u runs 0 (A as drawn) to 1 (B as drawn). The outgoing drawing is
+// bent toward where the incoming one will be, they change places at `cross` (halfway unless given), and the incoming one relaxes into its own shape.
+// Handles: the shoulder, the elbow, the hand, and the cigarette's tip (which keeps its place on the hand). Each bone turns about its
+// own joint and takes the other drawing's length on the way, so the hand travels the arc a forearm would carry it on.
+function poseTween(A, B, u, cross = .5) {
+  if (u <= 0) return pose(A[0], A[1], A[2], A[3]); if (u >= 1) return pose(B[0], B[1], B[2], B[3]);
+  const PA = pose(A[0], A[1], A[2], Object.assign({}, A[3], { dry: 1 })), PB = pose(B[0], B[1], B[2], Object.assign({}, B[3], { dry: 1 })), cur = u < cross ? A : B;
+  if (PA.none || PB.none || !PA.hand || !PB.hand || !arapMesh(cur[0])) return pose(cur[0], cur[1], cur[2], cur[3]);
+  const s = u, sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const swing = (a, b) => { const la = Math.hypot(a[0], a[1]), lb = Math.hypot(b[0], b[1]), a0 = Math.atan2(a[1], a[0]); let da = Math.atan2(b[1], b[0]) - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) > 2.5) return [lerp(a[0], b[0], s), lerp(a[1], b[1], s)];          // near opposite: fold straight across, as an arm bends at the elbow, not round the long way
+    const l = lerp(la, lb, s); return [Math.cos(a0 + da * s) * l, Math.sin(a0 + da * s) * l]; };
+  const T = { sh: [lerp(PA.sh[0], PB.sh[0], s), lerp(PA.sh[1], PB.sh[1], s)] }; let root = 'sh';
+  if (PA.el && PB.el) { const e = swing(sub(PA.el, PA.sh), sub(PB.el, PB.sh)); T.el = [T.sh[0] + e[0], T.sh[1] + e[1]]; root = 'el'; }      // two bones: each turns about its own joint
+  const h = swing(sub(PA.hand, PA[root]), sub(PB.hand, PB[root])); T.hand = [T[root][0] + h[0], T[root][1] + h[1]];
+  const P = cur === A ? PA : PB;
+  if (P.tip) {                                                             // the hand and what it holds ride the forearm of the drawing in use, unbent
+    const b0 = sub(P.hand, P[root]), b1 = sub(T.hand, T[root]), da = Math.atan2(b1[1], b1[0]) - Math.atan2(b0[1], b0[0]), k = Math.hypot(b1[0], b1[1]) / (Math.hypot(b0[0], b0[1]) || 1);
+    const q = sub(P.tip, P.hand), c = Math.cos(da) * k, n = Math.sin(da) * k; T.tip = [T.hand[0] + q[0] * c - q[1] * n, T.hand[1] + q[0] * n + q[1] * c]; }
+  const out = pose(cur[0], cur[1], cur[2], Object.assign({}, cur[3], { warp: T }));
+  if (!T.tip) out.tip = T.hand;
   return out;
 }
 // The glow at a cigarette's burning end (the cigarette itself is in the art).
@@ -3037,14 +3232,18 @@ const SCENES = {
     X(OX, NY, 0, SC, SC, () => {
       const [L, Rr] = shPts('torso_front', [[-233, 170], [233, 170]]);
       // arms beside the body go under the coat's shoulders
-      let AL = drag ? null : pose('arm_shrug_cig', L[0], L[1], { rot: lerp(-.3, .1, shr), ch: 'g' });
-      if (point) pose('arm_point', Rr[0], Rr[1], { rot: -.38, ch: 'r' }); else pose('arm_shrug', Rr[0], Rr[1], { rot: lerp(.27, -.12, shr), ch: 'r' });
+      const ud = dr, up = pt;                              // how far each change of pose has gone
+      const HO = { mouth: dr > .5 ? 0 : exh > .2 && d < 5.6 ? .55 : st.mouth, oh: exh > .2 && d < 5.6, eye: st.blink || (dr > .6 && glow > .2) ? 1 : .1, side: 1, gx: pt * .9 - .2, smirk: pt };
+      const hy = 100 + shr * 20, hr = -.03 + shr * .09 - dr * .03;
+      M = rigHead('front', 0, hy, hr, yaw, Object.assign({ dry: 1 }, HO));
+      const cigA = ['arm_shrug_cig', L[0], L[1], { rot: lerp(-.3, .1, shr), ch: 'g' }], cigB = ['arm_drag', M[0] - 44, M[1] + 100, { at: 'hand', rot: -.05, ch: 'g', note: 'in front of the body' }];
+      let AL = ud < .45 ? poseTween(cigA, cigB, ud, .45) : null;                       // the raised arm is in front of the coat, so it takes over as the hand reaches the coat's edge
+      poseTween(['arm_shrug', Rr[0], Rr[1], { rot: lerp(.27, -.12, shr), ch: 'r' }], ['arm_point', Rr[0], Rr[1], { rot: -.38, ch: 'r' }], up);
       rigTorso('front', { side: 1, drop: 100 });
       // the head sinks toward the shoulders in the shrug, and turns to the hand for the drag
-      M = rigHead('front', 0, 100 + shr * 20, -.03 + shr * .09 - dr * .03, yaw,
-        { mouth: dr > .5 ? 0 : exh > .2 && d < 5.6 ? .55 : st.mouth, oh: exh > .2 && d < 5.6, eye: st.blink || (dr > .6 && glow > .2) ? 1 : .1, side: 1, gx: pt * .9 - .2, smirk: pt });
+      M = rigHead('front', 0, hy, hr, yaw, HO);
       // the last drag: the arm comes up in front of the body, fingers at the lips
-      if (drag) AL = pose('arm_drag', M[0] - 44, M[1] + 100, { at: 'hand', rot: -.05, ch: 'g', note: 'in front of the body' });
+      if (ud >= .45) AL = poseTween(cigA, cigB, ud, .45);
       E = AL.tip; ember(E[0], E[1], .7 + glow * 1.4 + .15 * Math.sin(st.c * 2.2));
     });
     const EW = [OX + E[0] * SC, NY + E[1] * SC], mouth = [OX + M[0] * SC, NY + M[1] * SC];
@@ -3471,6 +3670,23 @@ function audioAt(i, t) {
   for (const [pt, pd] of s._pads || []) { if (t >= pt + pd) a -= pd; else if (t > pt) { a -= t - pt; hold = true; } }
   return { a: Math.min(a, s.a1), hold };
 }
+// How far into the recording the voice may go right now: the end of this panel's stretch, or the gesture it is waiting on.
+function voiceLimit() {
+  const s = SEGS[si], T = segTimes(si); let lim = s.a1;
+  s.beats.forEach((b, j) => { if (b.pad && segT < T[j].t + b.pad) lim = Math.min(lim, b.at); });
+  return lim;
+}
+// Asked by the recording itself as it plays (it keeps time when the page is hidden and frames stop).
+function voiceGuard() {
+  if (!voice || voice.paused || mode === 'mark' || !baked()) return;
+  if (mode !== 'play' || voice.currentTime >= voiceLimit() + .03) voice.pause();
+}
+// With the page hidden no frames are drawn, so the clock is kept by a timer: beats, holds and the panel's end still happen.
+function hiddenTick() {
+  if (!document.hidden || frozen) return;
+  const now = performance.now(), dt = Math.min(2, (now - lastNow) / 1000 || 0); lastNow = now;
+  if (dt > 0) { try { step(dt); } catch (e) {} } voiceGuard();
+}
 function speakingAt(a) {
   const w = (window.CAPTIONS || {}).words; if (!w) return false;
   let lo = 0, hi = w.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (w[m].s <= a) lo = m; else hi = m - 1; }
@@ -3490,6 +3706,7 @@ function lighterTick() {
   lighter.volume = (S.sound ? 1 : 0) * (1 - ss(6.5, 7.5, a));                                        // out from under the first word
 }
 function enter(i) {
+  flReset(i === 0 ? 0 : 40);
   si = i; segT = 0; bi = -1; actAt = {}; pend = [];
   if (idea) { ideaOut = { n: idea.n, t: clock }; idea = null; }
   SEGS[i]._vp = 0; $('#say').innerHTML = ''; $('#notes').innerHTML = ''; $('#hint').classList.remove('on'); document.querySelectorAll('#scenes .tile').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i))); if (i !== 0) $('#stage').classList.remove('lighter');
@@ -3579,6 +3796,7 @@ const STIR = { fx: .5, fy: .5, inside: false, mouse: false, last: null, t: 0, v:
 function windMove(e) {
   const r = $('#stage').getBoundingClientRect(); if (!r.width) return;
   const p = [(e.clientX - r.left) / r.width * 16 / 9, (e.clientY - r.top) / r.height], n = performance.now() / 1000;
+  { const fx = (e.clientX - r.left) / r.width, fy = p[1], dtm = Math.max(.008, n - (STIR.ft || n - .016)); if (STIR.ft && n - STIR.ft < .2) { const vx = (fx - STIR.fx) / dtm * FL.nx, vy = (fy - STIR.fy) / dtm * FL.ny; if (Math.hypot(vx, vy) > 6 && FL.imp.length < 40) FL.imp.push({ x: fx * FL.nx + .5, y: fy * FL.ny + .5, vx, vy }); } STIR.ft = n; }
   STIR.fx = (e.clientX - r.left) / r.width; STIR.fy = p[1]; STIR.inside = true; if (e.pointerType === 'mouse') STIR.mouse = true;
   if (STIR.last && n - STIR.t < .25) {
     const dt = Math.max(.008, n - STIR.t); for (let i = 0; i < 2; i++) STIR.v[i] += ((p[i] - STIR.last[i]) / dt - STIR.v[i]) * .35;
@@ -3649,7 +3867,7 @@ function paint(R, o) {
   if (!o.next) { if (!SWC.p) SWC.p = R.swc.slice(); const k2 = 1 - Math.exp(-clamp(clock - SWC.c, 0, .25) * 1.1); SWC.c = clock; SWC.p[0] += (R.swc[0] - SWC.p[0]) * k2; SWC.p[1] += (R.swc[1] - SWC.p[1]) * k2; }
   f2('uSwC', [(SWC.p || R.swc)[0] / H, (SWC.p || R.swc)[1] / H]); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key') === undefined ? .85 : mv('key'));
   const veil = o.next ? .06 : mode === 'title' ? .5 : mode === 'wait' ? .14 + .3 * ss(0, 7, waitT) * (.75 + .25 * Math.sin(clock * .8)) : mode === 'end' ? .2 + .5 * ss(SEGS[si]._len + 2, SEGS[si]._len + 8, segT) : .06;
-  f1('uVeil', Math.max(veil, R.veil || 0) * (Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35)); f1('uFade', !o.next && mode === 'title' ? .85 : 1); f1('uPeek', o.next ? 0 : PEEK.a); f1('uBlow', S.blow === undefined ? .6 : S.blow); f1('uPeekDir', PEEK.d);
+  f1('uVeil', Math.max(veil, R.veil || 0) * (Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35)); f1('uFade', !o.next && mode === 'title' ? .85 : 1); f1('uPeek', o.next ? 0 : PEEK.a); f1('uFl', o.next ? 0 : FL.on); f1('uBlow', S.blow === undefined ? .6 : S.blow); f1('uPeekDir', PEEK.d);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
@@ -3684,6 +3902,7 @@ function drawFrame() {
     MOTE.trail.forEach(([x, y], i) => { if (i && Math.hypot(x - MOTE.trail[i - 1][0], y - MOTE.trail[i - 1][1]) < 1) return;
       const r = (i ? 4.5 - i * .5 : 6) * (1 + .12 * Math.sin(clock * 5.3)); emis(ell(x, y, r, r, 8), i ? '#ff9a4a' : '#ffe2b0', i ? .5 * (1 - i / 7) : 1); });
     BOIL = b0; gD.globalCompositeOperation = 'source-over'; }
+  flFrame(R);
   ambTick(R, st); voxTick(st);
   gS.setTransform(1, 0, 0, 1, 0, 0); gS.fillStyle = '#000'; gS.fillRect(0, 0, 400, 225);                        // the smoke-image layer stays empty: the images are gone
   paint(R, {});
@@ -3845,7 +4064,7 @@ const PK = ['palette', 'warmth', 'key', 'shadow', 'levels', 'swirlHue', 'inkCol'
 const TIPS = { mTex: MACROS.mTex.tip, mLight: MACROS.mLight.tip, mFlow: MACROS.mFlow.tip, pix: 'Size of the picture’s pixels.', line: 'Thickness of the drawn line.', boil: 'How much the line shivers from frame to frame.', levels: 'How many steps each colour is cut into.', hold: 'How many frames each drawing is held.',
   palette: 'The colour of shadow, light and smoke. Point at one to try it.', warmth: 'How warm the lamps and the flame burn.', key: 'How fast the room falls dark away from the light.', shadow: 'How deep the unlit parts go.',
   liquid: 'How much the picture flows.', react: 'How far the voice pushes line, light and colour.', money: 'How hard “show me the money” lands.',
-  swirlKind: 'The shape of the flames between scenes.', swirlHue: 'The colours of the flames between scenes.', swirlAmt: 'How hard the room twists as it turns.', blow: 'How far a moving cursor pushes the flames, slowly, like breath on smoke.',
+  swirlKind: 'The shape of the flames between scenes.', swirlHue: 'The colours of the flames between scenes.', swirlAmt: 'How hard the room twists as it turns.', blow: 'How far a moving cursor pushes the smoke and the flames.',
   sound: 'Room sound and effects under the voice.', amb: 'Loudness of the rooms.', vox: 'What the voice is heard through.', bgVol: 'Loudness of your own sound.',
   captions: 'The spoken lines, drawn as they are said.', notes: 'The unspoken footnotes. N also switches them.', capLook: 'How the spoken lines are drawn.', capGround: 'On the picture, or on paper of their own.', capIdiom: 'The drawing manner of the Via Voce looks.',
   peek: 'Right edge: the next scene shows through once the narration ends. Left edge: the one before. Click to go.',
@@ -4001,8 +4220,8 @@ function boot() {
   }
   resize();
   if (!glInit()) { $('#nogl').classList.add('on'); return; }
-  bootCels(); buildPanel(); celList();
-  if (SEGS[0].a0 !== undefined && window.VOICE_URL) { voice = new Audio(window.VOICE_URL); voice.preload = 'auto'; voice.addEventListener('error', () => { voice = null; }); }
+  bootCels(); flInit(); buildPanel(); celList();
+  if (SEGS[0].a0 !== undefined && window.VOICE_URL) { voice = new Audio(window.VOICE_URL); voice.preload = 'auto'; voice.addEventListener('error', () => { voice = null; }); voice.addEventListener('timeupdate', voiceGuard); }
   if (window.LIGHTER_URL) { lighter = new Audio(window.LIGHTER_URL); lighter.preload = 'auto'; lighter.addEventListener('error', () => { lighter = null; }); }
   // loading: "Click to begin" waits until the voice, the lighter, the ambience and the fonts are in (or 15 s, whichever first)
   if (window.AMBIENCE_URL && !bg) bgLoad(null);
@@ -4054,14 +4273,14 @@ function boot() {
   $('#markBtn').addEventListener('click', markStart);
   if (CUES) $('#cueOut').value = JSON.stringify(CUES);
   if (window.PUBLIC) { const c = $('#advPanel'), b = $('#advBtn'); if (c) c.remove(); if (b) b.remove(); buildPanel._ab = null; }   // the public page: no advanced column or workshop tools
-  segTimes(0); requestAnimationFrame(loop);
+  segTimes(0); requestAnimationFrame(loop); setInterval(hiddenTick, 250);
 }
 // test hook: freeze a moment
 window.__uts = { S, audio() { if (!AC) return null; const o = { state: AC.state, room: ambScene, bed: amb ? amb.src.length : 0, vox: S.vox, routed: !!(voice && voice._src) };
     if (vox) { const b = new Float32Array(vox.an.fftSize); vox.an.getFloatTimeDomainData(b); o.rms = Math.sqrt(b.reduce((a, v) => a + v * v, 0) / b.length); } return o; },
   set(i, t, o = {}) { trans = null; idea = ideaOut = null; enter(i); mode = o.mode || 'play'; $('#lightme').classList.toggle('on', mode === 'unlit'); $('#title').classList.remove('on');
-  const fd = 1 / 12; for (let x = 0; x < t; x += fd) step(fd); if (o.trans !== undefined) { trans = { t: o.trans, to: i, from: i, sw: 1 }; } clock += o.dc || 0; drawFrame(); },
-  stop() { frozen = true; } };
+  const fd = 1 / 12; for (let x = 0; x < t; x += fd) step(fd); if (o.roll !== 0) { const R0 = SCENES[SEGS[si].scene]({ t: segT, c: clock, title: false, unlit: false, mouth: 0, blink: false, at: n => actAt[n] === undefined ? -1 : segT - actAt[n], echo: 0, a: null, peek: true }); flReset(0); for (let k = 0; k < (o.roll || 45); k++) flStep(.085, R0); FL.c = null; } if (o.trans !== undefined) { trans = { t: o.trans, to: i, from: i, sw: 1 }; } clock += o.dc || 0; drawFrame(); },
+  stop() { frozen = true; }, go() { frozen = false; lastNow = performance.now(); } };
 boot();
 
 
