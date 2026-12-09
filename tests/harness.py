@@ -127,6 +127,14 @@ async def drive(route):
     return await route.fulfill(status=404, json={"error": {"message": "not found"}})
 
 
+async def font_file(route):
+    """glyphs.js reads font files from github.com/google/fonts; the tests serve the renderer's local copies (vc.py setup)."""
+    from urllib.parse import unquote
+    f = os.path.join(vc.FONT_DIR, unquote(route.request.url.split("?")[0].rsplit("/", 1)[-1]))
+    if os.path.exists(f): return await route.fulfill(path=f, content_type="font/ttf", headers={"Access-Control-Allow-Origin": "*"})
+    return await route.fulfill(status=404, body="")
+
+
 INIT = """(() => { const S=(k,v)=>localStorage.setItem('vc.'+k, JSON.stringify(v));
 S('token',{value:'x',exp:Date.now()+3.6e6}); S('scopes','https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly');
 S('folderId','INBOX'); S('folderFor','Voice Notes Inbox'); S('folderName','Voice Notes Inbox'); S('email','test@example.com');
@@ -139,6 +147,7 @@ async def page(p, w, h, mobile=False):
     await ctx.add_init_script(INIT)
     for pat in ("https://www.googleapis.com/**", "https://fonts.googleapis.com/**", "https://fonts.gstatic.com/**"):
         await ctx.route(pat, drive)
+    await ctx.route("https://raw.githubusercontent.com/google/fonts/**", font_file)
     pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("console", lambda m: errs.append("console: " + m.text) if m.type == "error" and "ERR_FAILED" not in m.text and "404" not in m.text else None)

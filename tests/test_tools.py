@@ -108,6 +108,15 @@ mid = [open(f, "rb").read() for f in f1]
 C(mid[1] != mid[0] and mid[1] != mid[2] and mid[3] != mid[2], "stretch: the edges are drawn through their transitions", hexs)
 C(all(open(x, "rb").read() == open(y, "rb").read() for x, y in zip(f1, f2)), "stretch: transitions render the same frames every time")
 
+# the sunset's cel letters in a render: their outlines (HarfBuzz reading the renderer's own font files) load before the first
+# frame, so the frames differ from the browser's letters and repeat exactly
+json.dump({"preset": "Sunset", "sunLetters": "cel", "font": "Workbench"}, open(f"{w}/cel.json", "w"))
+json.dump({"preset": "Sunset", "sunLetters": "drawn", "font": "Workbench"}, open(f"{w}/drawn.json", "w"))
+tc = [ws[12]["s"] + 0.3]
+c1 = vc.frames(w, f"{w}/cel.json", tc, f"{w}/c1"); c2 = vc.frames(w, f"{w}/cel.json", tc, f"{w}/c2"); c0 = vc.frames(w, f"{w}/drawn.json", tc, f"{w}/c0")
+C(open(c1[0], "rb").read() == open(c2[0], "rb").read() and open(c1[0], "rb").read() != open(c0[0], "rb").read(),
+  "sunset: cel letters render from the font files, and the same way every time")
+
 # cuts and moved words (the studio's P.cuts and P.times): subtitles in video time, and the sound without the cuts
 cuts = vc.norm_cuts({"cuts": [[5, 6], [2, 3], [2.5, 3.5], [10, 10.005], ["x"]]}, 60)
 C(cuts == [[2, 3.5], [5, 6]], "cuts: sorted, merged; the too short and the malformed dropped", cuts)
@@ -303,5 +312,18 @@ except ValueError:
     tsbad = True
 C(tsbad and json.load(open(tsf)) == tsk, "technically speaking: a copy with one character wrong is refused, and the file is left as it was")
 
+# every caption font has its file in both places: the renderer's list (vc.FONT_FILES) and the engine's (VC.FONTS[f].gh, which
+# glyphs.js reads for outlines); the two must name the same files
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); console.log(JSON.stringify(Object.fromEntries(Object.entries(VC.FONTS).map(([k, f]) => [k, f.gh]))))",
+                         os.path.join(HERE, "..", "engine.js")], capture_output=True, text=True, timeout=30)
+    gh = json.loads(js.stdout)
+except Exception:
+    gh = "no node"
+if gh != "no node":
+    want = {k: (v if isinstance(v, str) else [list(x) for x in v]) for k, v in vc.FONT_FILES.items()}
+    C(gh == want, "fonts: the engine and the renderer name the same font files", sorted(set(gh) ^ set(want)))
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
+

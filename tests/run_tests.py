@@ -1780,6 +1780,26 @@ async def t_sunset(p, base):
                 C(await pg.evaluate("SUN.words().on") == 0, "sunset desk: at 0 the words and the field stand apart")
                 ok = await pg.evaluate("(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d'); g.setTransform(320 / scene.W, 0, 0, 320 / scene.W, 0, 0); VC.draw(g, scene, 3); const d = g.getImageData(0, 0, 4, 4).data; return d[3] === 255; })()")
                 C(ok, "sunset desk: another canvas (the scrub's preview) gets the hour's sky")
+                # the letters: five ways of making them in the field; cel draws outlines from the font file (glyphs.js, HarfBuzz)
+                C(await pg.evaluate("[...document.querySelectorAll('#txctl [data-sec=sunset] [data-k=sunLetters]')].filter(e => e.offsetParent).map(e => e.dataset.v).join()") == "drawn,stamped,sown,cel,ember",
+                  "sunset desk: letters offer drawn, stamped, sown, cel and ember")
+                fo = await pg.evaluate("[SUN.fontOf('92px \"Grenze Gotisch\"'), SUN.fontOf('italic bold 40.5px Fraunces, serif'), SUN.fontOf('300 12px Inter')]")
+                C([[f["weight"], f["size"], f["style"], f["fam"]] for f in fo] == [[400, 92, "normal", "Grenze Gotisch"], [700, 40.5, "italic", "Fraunces"], [300, 12, "normal", "Inter"]],
+                  "sunset desk: a context's font is read back as the browser writes it (400 and normal left out)", fo)
+                await pg.evaluate("(() => { const w = data.words[30]; au.currentTime = w.s + .3; dirty = true; })()"); await pg.wait_for_timeout(500)
+                grab = "(() => { const c = new OffscreenCanvas(scene.W, scene.H), x = c.getContext('2d'); VC.draw(x, scene, au.currentTime); const d = x.getImageData(0, 0, c.width, c.height).data; let h = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 53) { h = (h * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) | 0; n++; } return [h, n]; })()"
+                if gl:
+                    seen = {}
+                    for m in ("drawn", "stamped", "sown", "cel", "ember"):
+                        await pg.evaluate(f"setP({{sunLetters: '{m}'}})"); await pg.wait_for_timeout(2500 if m == "cel" else 400)
+                        seen[m] = (await pg.evaluate(grab))[0]
+                    C(len(set(seen.values())) == 5, "sunset desk: each way of making the letters draws a different picture", seen)
+                    C(await pg.evaluate("GLYPHS.status(window.__studio.P.font)") == "ok", "sunset desk: cel letters load the look's font as outlines", await pg.evaluate("GLYPHS.status(window.__studio.P.font)"))
+                    g = await pg.evaluate("(() => { const g = GLYPHS.glyph(window.__studio.P.font, 400, 'normal', 'm', null, 92); return g && [g.cmds.length > 4, g.adv > 0]; })()")
+                    C(g == [True, True], "sunset desk: an outline has points and an advance", g)
+                    a0 = await pg.evaluate("(async () => { await GLYPHS.want('Workbench'); const g = GLYPHS.glyph('Workbench', 400, 'normal', 'm', {BLED: 0}); const h = GLYPHS.glyph('Workbench', 400, 'normal', 'm', {BLED: 70}); return g && h ? [JSON.stringify(g.cmds) !== JSON.stringify(h.cmds), SUN.axes.includes('Workbench')] : null; })()")
+                    C(a0 == [True, True], "sunset desk: a variable font's other axes reach the outlines (Workbench's bleed), which a canvas cannot set", a0)
+                    await pg.evaluate("setP({sunLetters: 'drawn', font: 'Fraunces'})")
             C(not errs, f"sunset {name}: no page errors", errs[:3])
             await b.close()
     finally:

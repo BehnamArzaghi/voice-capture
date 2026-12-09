@@ -2,20 +2,27 @@
 (function (root) {
   const ASPECTS = { "16:9": [1920, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350] };
   const FONTS = {
-    "EB Garamond": { w: [400, 800], gf: "EB+Garamond:wght@400..800", file: "EBGaramond[wght].ttf", label: "Classic serif" },
-    "Newsreader": { w: [200, 800], gf: "Newsreader:opsz,wght@6..72,200..800", file: "Newsreader[opsz,wght].ttf", label: "Editorial serif" },
-    "Fraunces": { w: [100, 900], gf: "Fraunces:opsz,wght@9..144,100..900", file: "Fraunces[SOFT,WONK,opsz,wght].ttf", label: "Soft serif" },
-    "Source Serif 4": { w: [200, 900], gf: "Source+Serif+4:opsz,wght@8..60,200..900", file: "SourceSerif4[opsz,wght].ttf", label: "Modern serif" },
-    "Hanken Grotesk": { w: [100, 900], gf: "Hanken+Grotesk:wght@100..900", file: "HankenGrotesk[wght].ttf", label: "Humanist sans" },
-    "Inter": { w: [100, 900], gf: "Inter:opsz,wght@14..32,100..900", file: "Inter[opsz,wght].ttf", label: "Neutral sans" },
-    "DM Sans": { w: [100, 1000], gf: "DM+Sans:opsz,wght@9..40,100..1000", file: "DMSans[opsz,wght].ttf", label: "Geometric sans" },
-    "Bricolage Grotesque": { w: [200, 800], gf: "Bricolage+Grotesque:opsz,wght@12..96,200..800", file: "BricolageGrotesque[opsz,wdth,wght].ttf", label: "Expressive sans" },
+    "EB Garamond": { w: [400, 800], gf: "EB+Garamond:wght@400..800", file: "EBGaramond[wght].ttf", label: "Classic serif", gh: "ofl/ebgaramond/EBGaramond[wght].ttf" },
+    "Newsreader": { w: [200, 800], gf: "Newsreader:opsz,wght@6..72,200..800", file: "Newsreader[opsz,wght].ttf", label: "Editorial serif", gh: "ofl/newsreader/Newsreader[opsz,wght].ttf" },
+    "Fraunces": { w: [100, 900], gf: "Fraunces:opsz,wght@9..144,100..900", file: "Fraunces[SOFT,WONK,opsz,wght].ttf", label: "Soft serif", gh: "ofl/fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf" },
+    "Source Serif 4": { w: [200, 900], gf: "Source+Serif+4:opsz,wght@8..60,200..900", file: "SourceSerif4[opsz,wght].ttf", label: "Modern serif", gh: "ofl/sourceserif4/SourceSerif4[opsz,wght].ttf" },
+    "Hanken Grotesk": { w: [100, 900], gf: "Hanken+Grotesk:wght@100..900", file: "HankenGrotesk[wght].ttf", label: "Humanist sans", gh: "ofl/hankengrotesk/HankenGrotesk[wght].ttf" },
+    "Inter": { w: [100, 900], gf: "Inter:opsz,wght@14..32,100..900", file: "Inter[opsz,wght].ttf", label: "Neutral sans", gh: "ofl/inter/Inter[opsz,wght].ttf" },
+    "DM Sans": { w: [100, 1000], gf: "DM+Sans:opsz,wght@9..40,100..1000", file: "DMSans[opsz,wght].ttf", label: "Geometric sans", gh: "ofl/dmsans/DMSans[opsz,wght].ttf" },
+    "Bricolage Grotesque": { w: [200, 800], gf: "Bricolage+Grotesque:opsz,wght@12..96,200..800", file: "BricolageGrotesque[opsz,wdth,wght].ttf", label: "Expressive sans", gh: "ofl/bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf" },
     // Via Voce voices (static families: weights outside the list are clamped, never synthesized)
-    "IM Fell English": { w: [400, 400], gf: "IM+Fell+English:ital@0;1", file: "IMFeENrm28P.ttf", label: "Broadside serif", italic: true },
-    "IBM Plex Mono": { w: [400, 600], gf: "IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400", file: "IBMPlexMono-Regular.ttf", label: "Technical mono", italic: true },
-    "Special Elite": { w: [400, 400], gf: "Special+Elite", file: "SpecialElite-Regular.ttf", label: "Inked typewriter" },
-    "Silkscreen": { w: [400, 700], gf: "Silkscreen:wght@400;700", file: "Silkscreen-Regular.ttf", label: "1-bit pixel stamp" },
-    "Syne Tactile": { w: [400, 400], gf: "Syne+Tactile", file: "SyneTactile-Regular.ttf", label: "Calligraphic marginalia" },
+    "IM Fell English": { w: [400, 400], gf: "IM+Fell+English:ital@0;1", file: "IMFeENrm28P.ttf", label: "Broadside serif", italic: true, gh: [["ofl/imfellenglish/IMFeENrm28P.ttf", 400, "normal"], ["ofl/imfellenglish/IMFeENit28P.ttf", 400, "italic"]] },
+    "IBM Plex Mono": { w: [400, 600], gf: "IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400", file: "IBMPlexMono-Regular.ttf", label: "Technical mono", italic: true, gh: [["ofl/ibmplexmono/IBMPlexMono-Regular.ttf", 400, "normal"], ["ofl/ibmplexmono/IBMPlexMono-Medium.ttf", 500, "normal"], ["ofl/ibmplexmono/IBMPlexMono-SemiBold.ttf", 600, "normal"], ["ofl/ibmplexmono/IBMPlexMono-Italic.ttf", 400, "italic"]] },
+    "Special Elite": { w: [400, 400], gf: "Special+Elite", file: "SpecialElite-Regular.ttf", label: "Inked typewriter", gh: [["apache/specialelite/SpecialElite-Regular.ttf", 400, "normal"]] },
+    "Silkscreen": { w: [400, 700], gf: "Silkscreen:wght@400;700", file: "Silkscreen-Regular.ttf", label: "1-bit pixel stamp", gh: [["ofl/silkscreen/Silkscreen-Regular.ttf", 400, "normal"], ["ofl/silkscreen/Silkscreen-Bold.ttf", 700, "normal"]] },
+    "Syne Tactile": { w: [400, 400], gf: "Syne+Tactile", file: "SyneTactile-Regular.ttf", label: "Calligraphic marginalia", gh: [["ofl/synetactile/SyneTactile-Regular.ttf", 400, "normal"]] },
+    // Technically Speaking's worlds (outlines with every axis in the sunset's "cel" letters; the browser draws default axes)
+    "Jacquard 24": { w: [400, 400], gf: "Jacquard+24", file: "Jacquard24-Regular.ttf", label: "Needlework pixels", gh: [["ofl/jacquard24/Jacquard24-Regular.ttf", 400, "normal"]] },
+    "Handjet": { w: [100, 900], gf: "Handjet:wght@100..900", file: "Handjet[ELGR,ELSH,wght].ttf", label: "Modular elements", gh: "ofl/handjet/Handjet[ELGR,ELSH,wght].ttf" },
+    "Doto": { w: [100, 900], gf: "Doto:wght@100..900", file: "Doto[ROND,wght].ttf", label: "Dot matrix", gh: "ofl/doto/Doto[ROND,wght].ttf" },
+    "Workbench": { w: [400, 400], gf: "Workbench", file: "Workbench[BLED,SCAN].ttf", label: "CRT phosphor", gh: "ofl/workbench/Workbench[BLED,SCAN].ttf" },
+    "Grenze Gotisch": { w: [100, 900], gf: "Grenze+Gotisch:wght@100..900", file: "GrenzeGotisch[wght].ttf", label: "Blackletter", gh: "ofl/grenzegotisch/GrenzeGotisch[wght].ttf" },
+    "Pixelify Sans": { w: [400, 700], gf: "Pixelify+Sans:wght@400..700", file: "PixelifySans[wght].ttf", label: "1980s pixel sans", gh: "ofl/pixelifysans/PixelifySans[wght].ttf" },
   };
   const PALETTES = {
     Blush: { bg: "#F4D8CD", ink: "#2B1712", neutral: "#A1857C", accent: "#D9381E" },
@@ -49,6 +56,7 @@
     // nearest seed heads cross in front of the words, "front" = nothing does
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunWordTex: 0,  // how far the scene's grain, flow, boil and colour steps act on the captions (0 = crisp words)
+    sunLetters: "drawn",  // how the letters are made in the field: drawn (the browser's text), stamped, sown, cel, ember
     sunCouple: 0,  // the words in the field: they stir the grass and mist as the cursor does, and the gusts and the cursor move them (0 = apart)
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),

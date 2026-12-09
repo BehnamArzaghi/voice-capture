@@ -47,6 +47,13 @@ FONT_FILES = {  # family -> path in github.com/google/fonts (variable TTFs)
     "Special Elite": [("apache/specialelite/SpecialElite-Regular.ttf", 400, "normal")],
     "Silkscreen": [("ofl/silkscreen/Silkscreen-Regular.ttf", 400, "normal"), ("ofl/silkscreen/Silkscreen-Bold.ttf", 700, "normal")],
     "Syne Tactile": [("ofl/synetactile/SyneTactile-Regular.ttf", 400, "normal")],
+    # Technically Speaking's worlds: needlework pixels, modular elements, dot matrix, CRT, blackletter, 1980s pixels
+    "Jacquard 24": [("ofl/jacquard24/Jacquard24-Regular.ttf", 400, "normal")],
+    "Handjet": "ofl/handjet/Handjet[ELGR,ELSH,wght].ttf",
+    "Doto": "ofl/doto/Doto[ROND,wght].ttf",
+    "Workbench": "ofl/workbench/Workbench[BLED,SCAN].ttf",
+    "Grenze Gotisch": "ofl/grenzegotisch/GrenzeGotisch[wght].ttf",
+    "Pixelify Sans": "ofl/pixelifysans/PixelifySans[wght].ttf",
 }
 
 
@@ -1661,6 +1668,9 @@ async function vcInit(data, P, mediaMap) {
   const m = new OffscreenCanvas(8, 8).getContext("2d");
   MEAS = (t, fam, w, em) => { if (!t) return 0; m.font = `${w} ${em}px "${fam}"`; return m.measureText(t).width; };
   scene = VC.buildScene(data, P, MEAS);
+  // the sunset's cel letters are drawn from the font files: their outlines load before the first frame, so a render repeats
+  const cel = (Q) => Q && +Q.sun === 1 && Q.sunLetters === "cel";
+  if (window.GLYPHS && (cel(scene.P) || (scene.spans || []).some((s) => cel(s.scene && s.scene.P)))) await GLYPHS.ready(scene);
   cv = new OffscreenCanvas(scene.W, scene.H); ctx = cv.getContext("2d");
   const ok = document.fonts.check(`400 40px "${scene.P.font}"`);
   return { W: scene.W, H: scene.H, fontOk: ok, phrases: scene.phrases.length, lines: scene.lines.length };
@@ -1707,9 +1717,14 @@ async function vcThumb(data, TH, P, scale) {
 
 
 def _stage_js():
-    """viavoce.tokens.js + viavoce.js (the Via Voce stage) and sunset.js (the Sunset ground), loaded after the engine in the render page."""
+    """viavoce.tokens.js + viavoce.js (the Via Voce stage), HarfBuzz + glyphs.js (letters as outlines) and sunset.js (the Sunset ground), loaded after the engine in the render page."""
     d = os.path.dirname(ENGINE)
-    return "".join(f"<script>{open(os.path.join(d, n)).read()}</script>" for n in ("viavoce.tokens.js", "viavoce.js", "sunset.js") if os.path.exists(os.path.join(d, n)))
+    # glyphs.js finds HarfBuzz's wasm and the font files through these two (file:// pages read them with XHR)
+    hb = os.path.join(d, "vendor", "harfbuzz")
+    pre = (f"<script>window.VC_HB_WASM={json.dumps('file://' + os.path.join(hb, 'harfbuzz.wasm'))};"
+           f"window.VC_FONT_URL=(p)=>{json.dumps('file://' + FONT_DIR + '/')}+p.split('/').pop();</script>")
+    names = ("viavoce.tokens.js", "viavoce.js", "vendor/harfbuzz/hb.js", "glyphs.js", "sunset.js")
+    return pre + "".join(f"<script>{open(os.path.join(d, n)).read()}</script>" for n in names if os.path.exists(os.path.join(d, n)))
 
 
 def _render_page(out, extra=""):

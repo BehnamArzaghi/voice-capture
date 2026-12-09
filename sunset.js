@@ -30,7 +30,8 @@
     sunFlow: [[0, { liquid: 0, react: 0, swirlAmt: .6, swirlKind: 'ribbons', wind: .3 }],
       [.6, { liquid: 2.4, react: 1.1, swirlAmt: 3.85, swirlKind: 'marble', wind: 1 }],
       [1, { liquid: 3, react: 2, swirlAmt: 5, swirlKind: 'vortex', wind: 2.6 }]] };
-  const KEYS = { sunTex: .55, sunNight: .7, sunFlow: .6, sunPal: '', sunLit: 1, sunContrast: 3, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: 'among', sunWordTex: 0, sunCouple: 0 };
+  const KEYS = { sunTex: .55, sunNight: .7, sunFlow: .6, sunPal: '', sunLit: 1, sunContrast: 3, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: 'among', sunWordTex: 0, sunCouple: 0, sunLetters: 'drawn' };
+  const LETTERS = ['drawn', 'stamped', 'sown', 'cel', 'ember'];
   function macro(at, t) {
     let i = 0; while (i < at.length - 2 && t > at[i + 1][0]) i++;
     const [t0, a] = at[i], [t1, b] = at[i + 1], u = clamp((t - t0) / (t1 - t0)), out = {};
@@ -47,6 +48,7 @@
     if (v.sunPal && PAL[v.sunPal]) s.palette = v.sunPal;
     s.wind *= num(v.sunWind, 1); s.mist = num(v.sunMist, 1); s.life = num(v.sunLife, 1); s.seed = num(v.sunSeed, 492) | 0;
     s.wordTex = num(v.sunWordTex, 0); s.couple = clamp(num(v.sunCouple, 0), 0, 1); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
+    s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
     if (s.pix !== S.pix) want.resize = true;
     S = s; LAYKEY = ''; return S;
   }
@@ -73,9 +75,9 @@
 
   /* ---------- layers: A colour, D light response, F what stands in front of the words (the nearest seed heads) ---------- */
   const mkc = () => doc.createElement('canvas');
-  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), view = mkc();
+  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), cI = mkc(), view = mkc();
   let gA = cA.getContext('2d'), gD = cD.getContext('2d');
-  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gNull = mkc().getContext('2d');
+  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gI = cI.getContext('2d'), gNull = mkc().getContext('2d');
   let gl = null, RW = 640, RH = 360, OW = 0, OH = 0;
   const want = { resize: true };
   function resize() {
@@ -181,7 +183,8 @@ uniform vec3 uL1,uL2,uAmb; uniform vec4 uL1c,uL2c,uMist;
 uniform vec2 uTexel,uMistY,uScTexel;
 uniform float AR,uLit,uContrast,uDepth,uTrans,uRim;
 uniform float uCouple,uGust; uniform vec4 uWind;                     // the field on the words: gusts, and the cursor's wind (where, which way)
-uniform float uTex,uT,uLiquid,uBoil,uStep,uLevels,uSat; uniform vec2 uRes; uniform vec3 uTintS,uTintL;   // the scene's texture on the words (uTex 0..1)
+uniform float uTex,uT,uLiquid,uBoil,uStep,uLevels,uSat; uniform vec2 uRes; uniform vec3 uTintS,uTintL;
+uniform sampler2D uInk; uniform int uMode; uniform vec3 uInkC; uniform float uSeed,uHot,uGrainAmt,uStampN;   // how the letters are made (uMode: 0 drawn, 1 stamped, 2 sown, 3 cel, 4 ember)   // the scene's texture on the words (uTex 0..1)
 float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
@@ -202,16 +205,40 @@ void main(){
     tv+=(vec2(vn(p0*7.+uStep*3.17),vn(p0*7.+uStep*3.17+9.3))-.5)*uBoil*1.5*uTex/vec2(uRes.y*AR,uRes.y);
     vec2 R=mix(1./uTexel,uRes,uTex); tv=(floor(tv*R)+.5)/R;
   }
-  vec4 tx=texture(uText,tv);
-  if(tx.a<.004){ o=vec4(bg,1.); return; }
+  vec4 tx=texture(uText,tv); float ia=0.,edge=0.,tone=1.;
+  vec2 scell=floor(tv*uRes), lodR=vec2(log2(max(1.,1./(uTexel.x*uRes.x))));
+  if(uMode==1){
+    // stamped: every pixel of the scene is letter or not, by how much of it the letter covers, dithered like the grass's
+    // colour steps; a scene pixel of letter with no letter beside it is inked, so each word reads as a sprite of the field
+    vec2 SR=uRes/uStampN; scell=floor(tv*SR); vec2 cc=(scell+.5)/SR, dx=vec2(1./SR.x,0.), dy=vec2(0.,1./SR.y); float L=lodR.x+log2(uStampN);
+    vec4 m=textureLod(uText,cc,L); float th=.2+.6*bayer(scell), on=step(th,m.a);
+    float nb=min(min(textureLod(uText,cc+dx,L).a,textureLod(uText,cc-dx,L).a),min(textureLod(uText,cc+dy,L).a,textureLod(uText,cc-dy,L).a));
+    tx=vec4(m.rgb/max(m.a,.001)*on,on); edge=on*step(nb,.35)*.85;
+  } else if(uMode==2){
+    // sown: the letter is grown out of the grain: an erosion field fixed to the scene's pixels (clumps and single grains,
+    // the grains reseeded at each drawing as the boil runs) eats the edges and pits the body, and the grains vary its tone
+    float st=floor(uStep)*step(.05,uBoil), e=smoothstep(.22,.82,.55*fbm(scell*.11+uSeed)+.45*h1(scell+st*vec2(13.1,7.3)));
+    float k=tx.a*.96-(1.-tx.a)*.4, th=mix(.25,.6,uGrainAmt)+.55*e; tx.a=smoothstep(th,th+.06,k); tone=mix(.78,1.18,h1(scell*1.37+3.1));
+  } else if(uMode==3){ ia=texture(uInk,tv).a; }                        // cel: the outline's ink line, drawn apart
+  else if(uMode==4){
+    // ember: the letters give light: their glow (the letters blurred, from the texture's smaller copies) falls on the ground
+    float L=lodR.x+1.; vec4 g1=textureLod(uText,tv,L+1.),g2=textureLod(uText,tv,L+3.);
+    vec3 gc=mix(g2.rgb/max(g2.a,.001),vec3(1.,.5,.18),.55); float fl=.85+.3*vn(vec2(uT*5.,tv.x*9.));
+    bg*=1.-.45*g1.a*smoothstep(.25,.7,lum(bg))*(1.-uTrans);             // smoke: a bright ground darkens round the letters first
+    bg=min(bg+gc*(g1.a*.45+g2.a*.9)*uHot*fl*(1.-uTrans),vec3(1.));
+    float ed=1.-smoothstep(.55,.95,tx.a); tx.a*=step(h1(scell+floor(uT*9.))*ed*.9,tx.a*.9);   // the edges burn away and back
+  }
+  if(tx.a<.004&&ia<.004){ o=vec4(bg,1.); return; }
   vec2 p=vec2(tv.x*AR,tv.y);
   vec3 alb=tx.rgb/max(tx.a,.001);
   float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
   vec3 face=alb*(uAmb*1.6+uL2c.rgb*l2*.9+uL1c.rgb*l1*.28);
   vec2 dir=uL1.xy-p; dir=normalize(vec2(dir.x/AR,dir.y)+1e-5)*uTexel*uRim;
+  if(uMode==3){ float sh=tx.a*(1.-texture(uText,tv-dir*3.5).a); face*=1.-.38*step(.5,sh); }   // cel: two tones, the side away from the sun in shade
+  if(uMode==4){ face=mix(mix(vec3(1.,.55,.2),vec3(1.,.95,.82),smoothstep(.4,1.,tx.a)),alb,.18)*(.88+.24*vn(vec2(uT*3.,p.x*4.))); }   // ember: lit from within, hot at the core
   float a1=texture(uText,tv+dir).a,a2=texture(uText,tv+dir*2.).a;
   float rim=clamp(tx.a-.55*a1-.45*a2,0.,1.)*clamp(l1,0.,1.4);
-  vec3 wc=mix(alb,face,uLit);
+  vec3 wc=uMode==4?face:mix(alb,face,uLit); wc*=tone;
   float mb=clamp(1.-abs(v.y-uMistY.x)/uMistY.y,0.,1.); wc=mix(wc,uMist.rgb,mb*mb*uMist.a*uLit);
   // the ground behind the word, a little blurred so a letter keeps one tone
   vec3 b=bg*.4; b+=texture(uScene,sv+vec2(uScTexel.x*3.,0.)).rgb*.15; b+=texture(uScene,sv-vec2(uScTexel.x*3.,0.)).rgb*.15;
@@ -220,12 +247,13 @@ void main(){
   if(want>1.){
     float up=want*(lb+.05)-.05, dn=(lb+.05)/want-.05, cr=(max(lt,lb)+.05)/(min(lt,lb)+.05);
     if(cr<want){
-      bool light=lum(alb)>lb ? up<=1. : dn<0.;
+      bool light=uMode==4 || (lum(alb)>lb ? up<=1. : dn<0.);
       if(light){ float g=clamp(up,0.,1.)/max(lt,.02); wc=min(wc*g+vec3(max(0.,up-lt*g)),vec3(1.)); }
       else { wc*=clamp(max(dn,0.)/max(lt,.001),0.,1.); }
     }
   }
   wc=min(wc+uL1c.rgb*rim*1.6*uLit,vec3(1.));                        // the rim after the floor: the sun's edge stays bright on a dark letter
+  if(edge+ia>0.){ vec3 ik=uInkC*(.75+uAmb*1.2+uL2c.rgb*l2*.35); wc=mix(wc,ik,clamp(edge+ia,0.,1.)); tx.a=max(tx.a,ia); }   // ink: the cel's line, the stamp's edge
   if(uTex>0.){                                                       // the scene's colour steps, saturation and tint
     float lm=dot(wc,vec3(.299,.587,.114)); vec3 c=mix(vec3(lm),wc,uSat); c*=mix(uTintS,uTintL,smoothstep(0.,.6,lm));
     c=sqrt(max(c,0.)); c=floor(c*uLevels+.5+(bayer(gl_FragCoord.xy*uRes.x*uTexel.x)-.5)*.4)/uLevels; c*=c;
@@ -250,10 +278,10 @@ void main(){
     const tex = (f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return t; };
-    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR);
+    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR); TX.I = tex(gl.LINEAR);
     fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, TX.scene, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.useProgram(prog); gl.uniform1i(gl.getUniformLocation(prog, 'uA'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uD'), 1);
-    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4);
+    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4); gl.uniform1i(gl.getUniformLocation(comp, 'uInk'), 5);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return true;
   }
@@ -678,6 +706,9 @@ void main(){
   function wordsPass(tw, th, k) {
     if (view.width !== tw || view.height !== th) { view.width = tw; view.height = th; }
     up(3, TX.T, cT);
+    const mode = LETTERS.indexOf(S.letters), mip = mode === 1 || mode === 4;   // stamped and ember read the letters' smaller copies
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+    if (mode === 3) up(5, TX.I, cI);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TX.scene);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
     gl.useProgram(comp); gl.viewport(0, 0, tw, th);
@@ -693,8 +724,62 @@ void main(){
     gl.uniform1f(UCo('uTex'), clamp(S.wordTex, 0, 1)); gl.uniform1f(UCo('uT'), clock); gl.uniform1f(UCo('uLiquid'), mv('liquid')); gl.uniform1f(UCo('uBoil'), mv('boil'));
     gl.uniform1f(UCo('uStep'), bseed % 997); gl.uniform1f(UCo('uLevels'), mv('levels')); gl.uniform1f(UCo('uSat'), pal.sat * (M.sat || 1));
     gl.uniform2f(UCo('uRes'), RW, RH); gl.uniform3f(UCo('uTintS'), pal.ts[0], pal.ts[1], pal.ts[2]); gl.uniform3f(UCo('uTintL'), pal.tl[0], pal.tl[1], pal.tl[2]);
+    const ik = hex3(S.inkCol || '#1c0e0a');
+    gl.uniform1i(UCo('uMode'), Math.max(0, mode)); gl.uniform3f(UCo('uInkC'), ik[0], ik[1], ik[2]); gl.uniform1f(UCo('uSeed'), (S.seed % 97) * 1.37); gl.uniform1f(UCo('uGrainAmt'), S.texDial); gl.uniform1f(UCo('uStampN'), Math.max(1, Math.round(5 / mv('pix'))));
+    gl.uniform1f(UCo('uHot'), .55 + .9 * clamp(SUN.u * 1.2));             // ember: the later the hour, the more the words light the field
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
+
+  /* ---------- cel letters: each letter the engine draws becomes a cel of the field. Its outline comes from the font file
+     (glyphs.js, HarfBuzz), boils with the meadow (every point moved by a smooth noise that is drawn again at each of the scene's
+     drawings), is filled with the letter's colour and inked with the scene's ink colour on a layer of its own, so the words
+     pass can keep the line dark while it lifts the fill to its contrast floor. A variable font's other axes follow the field
+     (AXES). Until a family's outlines have loaded, its letters are the browser's. ---------- */
+  const AXES = {
+    Workbench: (c) => ({ BLED: 70 * clamp(c.u * 1.15), SCAN: lerp(-53, 100, c.tex) * .6 }),     // the phosphor bleeds as night comes
+    // the element's shape follows the flow, through the filled shapes only (2-3 squares, 6-8 rounder), not the hollow ones
+    Handjet: (c) => ({ ELSH: c.flow < .5 ? lerp(2, 3, c.flow * 2) : lerp(6, 8, (c.flow - .5) * 2), ELGR: 1 + c.tex }),
+    Doto: (c) => ({ ROND: 100 * (1 - c.tex) }),                                                  // round dots when clean, square when raw
+  };
+  function vnoise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const hh = (i, j) => hash(i * 7919 + j, 77);
+    return lerp(lerp(hh(xi, yi), hh(xi + 1, yi), sx), lerp(hh(xi, yi + 1), hh(xi + 1, yi + 1), sx), sy);   // -1..1
+  }
+  /* a context's font as the browser writes it back ("italic bold 92px Fraunces", "92px \"Grenze Gotisch\"": 400 and normal are left out) */
+  function fontOf(str) {
+    const m = /^(.*?)([\d.]+)px(?:\s*\/\s*\S+)?\s+(.+)$/.exec(str || ''); if (!m) return null;
+    let style = 'normal', weight = 400;
+    for (const t of m[1].trim().split(/\s+/)) { if (t === 'italic' || t === 'oblique') style = 'italic'; else if (t === 'bold') weight = 700; else if (/^\d+$/.test(t)) weight = +t; }
+    return { style, weight, size: +m[2], fam: m[3].split(',')[0].trim().replace(/^["']|["']$/g, '') };
+  }
+  function celText(text, x, y) {
+    const G = root.GLYPHS, f = fontOf(gT.font);
+    if (!G || !f || !text) return gT.fillText(text, x, y);
+    const { style, weight, size, fam } = f;
+    const c = { u: SUN.u, tex: S.texDial, flow: S.flowDial, night: S.nightDial };
+    const g = G.glyph(fam, weight, style, text, AXES[fam] ? AXES[fam](c) : null, size);
+    if (!g) return gT.fillText(text, x, y);
+    const k = size / g.upem, w = gT.measureText(text).width, al = gT.textAlign;
+    const x0 = x - (al === 'center' ? w / 2 : al === 'right' || al === 'end' ? w : 0) + (w - g.adv * k) / 2;
+    const A = mv('boil') * size * .009, sc = 1 / (size * .3), z = bseed * 1.7, pth = new Path2D();
+    const pt = (X, Y) => { const px = x0 + X * k, py = y - Y * k; return [px + A * vnoise(px * sc, py * sc + z), py + A * vnoise(px * sc + 31.7, py * sc - z)]; };
+    for (const cm of g.cmds) {
+      const op = cm[0];
+      if (op === 'Z') { pth.closePath(); continue; }
+      const q = []; for (let j = 1; j < cm.length; j += 2) q.push(...pt(cm[j], cm[j + 1]));
+      if (op === 'M') pth.moveTo(q[0], q[1]); else if (op === 'L') pth.lineTo(q[0], q[1]);
+      else if (op === 'Q') pth.quadraticCurveTo(q[0], q[1], q[2], q[3]); else if (op === 'C') pth.bezierCurveTo(q[0], q[1], q[2], q[3], q[4], q[5]);
+    }
+    gT.fill(pth, 'nonzero');
+    gI.setTransform(gT.getTransform()); gI.globalAlpha = gT.globalAlpha;
+    gI.lineWidth = size * (.008 + .01 * mv('line')); gI.lineJoin = 'round'; gI.strokeStyle = '#fff'; gI.stroke(pth);
+  }
+  /* the context the engine draws the cel letters through: gT in every respect but fillText */
+  const CELX = new Proxy(gT, {
+    get(o, k) { if (k === 'fillText') return celText; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; },
+    set(o, k, v) { o[k] = v; return true; } });
+
   /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */
   function plain(ctx, scene, t, raw) {
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
@@ -726,7 +811,9 @@ void main(){
     const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
     if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
     gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
-    const boxes = raw(gT, scene, t);
+    const cel = S.letters === 'cel';
+    if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
+    const boxes = raw(cel ? CELX : gT, scene, t);
     couple(boxes, scene, jump || !!turn);
     wordsPass(tw, th, k);
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
@@ -742,8 +829,9 @@ void main(){
     turning: () => !!turn,
     hourAt, phaseOf: (u) => PHASES[nearPhase(u)],
     ok: () => !!(gl || glInit()),
-    keys: KEYS, palettes: Object.keys(PAL),
-    words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),          // for the tests: the words the field feels
+    keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
+    words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),
+    fontOf,          // for the tests: the words the field feels
   };
   root.SUN = SUN;
 })(typeof window !== "undefined" ? window : globalThis);
