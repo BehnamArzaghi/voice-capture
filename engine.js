@@ -48,6 +48,7 @@
     // The three dials (texture, night, flow) and the words' light; sunPal "" = the night dial's palette; sunDepth "among" = the
     // nearest seed heads cross in front of the words, "front" = nothing does
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
+    sunWordTex: 0,  // how far the scene's grain, flow, boil and colour steps act on the captions (0 = crisp words)
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.

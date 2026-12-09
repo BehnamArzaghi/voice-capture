@@ -1736,7 +1736,7 @@ async def t_sunset(p, base):
             C(await pg.evaluate("+window.__studio.P.sun") == 1, f"sunset {name}: the sunset ground under colour puts the captions in the meadow")
             gl = await pg.evaluate("SUN.ok()")
             if not mob:
-                C(await pg.evaluate("[...document.querySelectorAll('#txctl [data-sec=sunset] .fxc')].filter(e => e.offsetParent).length") == 8, "sunset desk: its dials show once it is on")
+                C(await pg.evaluate("[...document.querySelectorAll('#txctl [data-sec=sunset] .fxc')].filter(e => e.offsetParent).length") == 9, "sunset desk: its dials show once it is on")
                 C(await pg.evaluate("recipe().sun") == 1, "sunset desk: the look's recipe keeps it")
             px = await pg.evaluate("(() => { const g = cv.getContext('2d'), d = g.getImageData(0, 0, cv.width, cv.height).data, S = new Set(); for (let i = 0; i < d.length; i += 4 * 97) S.add(d[i] >> 4 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4) << 8); return S.size; })()")
             C(px > 40, f"sunset {name}: the picture is a scene, not a flat ground" + ("" if gl else " (no WebGL2 here: the flat sky)"), px)

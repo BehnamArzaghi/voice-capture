@@ -29,7 +29,7 @@
     sunFlow: [[0, { liquid: 0, react: 0, swirlAmt: .6, swirlKind: 'ribbons', wind: .3 }],
       [.6, { liquid: 2.4, react: 1.1, swirlAmt: 3.85, swirlKind: 'marble', wind: 1 }],
       [1, { liquid: 3, react: 2, swirlAmt: 5, swirlKind: 'vortex', wind: 2.6 }]] };
-  const KEYS = { sunTex: .55, sunNight: .7, sunFlow: .6, sunPal: '', sunLit: 1, sunContrast: 3, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: 'among' };
+  const KEYS = { sunTex: .55, sunNight: .7, sunFlow: .6, sunPal: '', sunLit: 1, sunContrast: 3, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: 'among', sunWordTex: 0 };
   function macro(at, t) {
     let i = 0; while (i < at.length - 2 && t > at[i + 1][0]) i++;
     const [t0, a] = at[i], [t1, b] = at[i + 1], u = clamp((t - t0) / (t1 - t0)), out = {};
@@ -45,7 +45,7 @@
     const s = Object.assign({}, DEF, macro(MACROS.sunTex, num(v.sunTex, .55)), macro(MACROS.sunNight, num(v.sunNight, .7)), macro(MACROS.sunFlow, num(v.sunFlow, .6)));
     if (v.sunPal && PAL[v.sunPal]) s.palette = v.sunPal;
     s.wind *= num(v.sunWind, 1); s.mist = num(v.sunMist, 1); s.life = num(v.sunLife, 1); s.seed = num(v.sunSeed, 492) | 0;
-    s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
+    s.wordTex = num(v.sunWordTex, 0); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
     if (s.pix !== S.pix) want.resize = true;
     S = s; LAYKEY = ''; return S;
   }
@@ -179,17 +179,31 @@ uniform sampler2D uScene,uText,uFore;
 uniform vec3 uL1,uL2,uAmb; uniform vec4 uL1c,uL2c,uMist;
 uniform vec2 uTexel,uMistY,uScTexel;
 uniform float AR,uLit,uContrast,uDepth,uTrans,uRim;
+uniform float uTex,uT,uLiquid,uBoil,uStep,uLevels,uSat; uniform vec2 uRes; uniform vec3 uTintS,uTintL;   // the scene's texture on the words (uTex 0..1)
+float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
+float bayer(vec2 p){ ivec2 i=ivec2(mod(p,4.)); int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(b[i.y*4+i.x])/16.; }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 void main(){
   vec2 sv=vec2(v.x,1.-v.y);                                          // the scene was drawn into a framebuffer: its rows run bottom up
-  vec3 bg=texture(uScene,sv).rgb; vec4 tx=texture(uText,v);
+  vec3 bg=texture(uScene,sv).rgb;
+  // with texture on the words, they are read through the scene's own making: its flow and boil move them, its grain cuts them
+  // into its pixels (toward the scene's pixel size as uTex rises), and at the end its colour steps and tint fall on them too
+  vec2 tv=v, p0=vec2(v.x*AR,v.y);
+  if(uTex>0.){
+    tv+=(vec2(fbm(p0*1.6+uT*.25),fbm(p0*1.6+4.+uT*.25))-.5)*.008*uLiquid*uTex/vec2(AR,1.);
+    tv+=(vec2(vn(p0*7.+uStep*3.17),vn(p0*7.+uStep*3.17+9.3))-.5)*uBoil*1.5*uTex/vec2(uRes.y*AR,uRes.y);
+    vec2 R=mix(1./uTexel,uRes,uTex); tv=(floor(tv*R)+.5)/R;
+  }
+  vec4 tx=texture(uText,tv);
   if(tx.a<.004){ o=vec4(bg,1.); return; }
-  vec2 p=vec2(v.x*AR,v.y);
+  vec2 p=vec2(tv.x*AR,tv.y);
   vec3 alb=tx.rgb/max(tx.a,.001);
   float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
   vec3 face=alb*(uAmb*1.6+uL2c.rgb*l2*.9+uL1c.rgb*l1*.28);
   vec2 dir=uL1.xy-p; dir=normalize(vec2(dir.x/AR,dir.y)+1e-5)*uTexel*uRim;
-  float a1=texture(uText,v+dir).a,a2=texture(uText,v+dir*2.).a;
+  float a1=texture(uText,tv+dir).a,a2=texture(uText,tv+dir*2.).a;
   float rim=clamp(tx.a-.55*a1-.45*a2,0.,1.)*clamp(l1,0.,1.4);
   vec3 wc=mix(alb,face,uLit);
   float mb=clamp(1.-abs(v.y-uMistY.x)/uMistY.y,0.,1.); wc=mix(wc,uMist.rgb,mb*mb*uMist.a*uLit);
@@ -206,6 +220,11 @@ void main(){
     }
   }
   wc=min(wc+uL1c.rgb*rim*1.6*uLit,vec3(1.));                        // the rim after the floor: the sun's edge stays bright on a dark letter
+  if(uTex>0.){                                                       // the scene's colour steps, saturation and tint
+    float lm=dot(wc,vec3(.299,.587,.114)); vec3 c=mix(vec3(lm),wc,uSat); c*=mix(uTintS,uTintL,smoothstep(0.,.6,lm));
+    c=sqrt(max(c,0.)); c=floor(c*uLevels+.5+(bayer(gl_FragCoord.xy*uRes.x*uTexel.x)-.5)*.4)/uLevels; c*=c;
+    wc=mix(wc,c,uTex); tx.a=mix(tx.a,step(.5,tx.a),uTex*uTex);       // and, fully on, the edge of each letter as hard as the grass's
+  }
   float fa=texture(uFore,v).a*uDepth;
   float a=tx.a*(1.-uTrans)*(1.-fa);
   o=vec4(mix(bg,wc,a),1.);
@@ -645,6 +664,9 @@ void main(){
     gl.uniform2f(UCo('uMistY'), (Y0 + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
     gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
     gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
+    gl.uniform1f(UCo('uTex'), clamp(S.wordTex, 0, 1)); gl.uniform1f(UCo('uT'), clock); gl.uniform1f(UCo('uLiquid'), mv('liquid')); gl.uniform1f(UCo('uBoil'), mv('boil'));
+    gl.uniform1f(UCo('uStep'), bseed % 997); gl.uniform1f(UCo('uLevels'), mv('levels')); gl.uniform1f(UCo('uSat'), pal.sat * (M.sat || 1));
+    gl.uniform2f(UCo('uRes'), RW, RH); gl.uniform3f(UCo('uTintS'), pal.ts[0], pal.ts[1], pal.ts[2]); gl.uniform3f(UCo('uTintL'), pal.tl[0], pal.tl[1], pal.tl[2]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */

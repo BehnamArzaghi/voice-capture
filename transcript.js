@@ -2209,6 +2209,7 @@
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
         onlyIf(ctlOpts("palette", "sunPal", [["", "night's", "The palette the night dial chooses."]].concat(SUN.palettes.map((n) => [n, n]))), on),
         onlyIf(ctlOpts("words", "sunDepth", [["among", "among", "The nearest seed heads cross in front of the words."], ["front", "in front", "Nothing stands in front of the words."]]), on),
+        onlyIf(fxGrid(card("sunWordTex", "on words", "How far the scene's texture acts on the captions: its pixel grain, flow, boil and colour steps. At 0 the words stay crisp.", 0, 1, 0.01)), on),
         onlyIf(fxGrid(card("sunLit", "lit", "How far the scene's light acts on the words. At 0 they keep their own colours.", 0, 1, 0.05),
           card("sunContrast", "contrast", "The least contrast the words keep against what lies behind them, lighter or darker as the hour needs.", 1, 7, 0.1),
           card("sunMist", "mist", "How much mist lies in the field and over the words near the horizon.", 0, 2, 0.05),
