@@ -86,10 +86,10 @@ a{color:inherit;text-decoration-color:var(--ember);text-underline-offset:.18em} 
 #lightme.on:hover b{margin:0 .9em;color:var(--paper)}
 @keyframes hover{50%{translate:0 -.55em}}
 #hint::before{content:"";display:inline-block;width:.7em;height:.7em;border-radius:50%;background:var(--ember);margin-right:.8em;animation:pulse 1.8s ease-in-out infinite}
-#end.on{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-end;gap:1.1cqw;inset:47% 19.5cqw auto auto;background:none;pointer-events:none;animation:rise 1.6s ease-out}
-#end .credit{margin:0;font-family:var(--f-cap);font-size:max(11px,1.25cqw);letter-spacing:.12em;text-transform:uppercase;color:var(--paper);text-shadow:0 0 .8em #000}
-#end .tile{align-self:flex-end;margin-left:auto;pointer-events:auto;font-size:max(10px,.9cqw);opacity:.7} #end .tile:hover{opacity:1}
-#theend{position:absolute;right:19.5cqw;top:38%;text-align:right;font-family:var(--f-cap);font-size:max(16px,2.6cqw);letter-spacing:.14em;text-transform:uppercase;color:var(--paper);opacity:0;transition:opacity 2.4s ease;pointer-events:none;text-shadow:0 0 .8em #000}
+#end.on{display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:1.1cqw;inset:45% auto auto 81.2cqw;width:17cqw;text-align:center;background:none;pointer-events:none;animation:rise 1.6s ease-out}
+#end .credit{margin:0;font-family:var(--f-cap);font-size:max(10px,1.05cqw);line-height:1.5;letter-spacing:.12em;text-transform:uppercase;color:var(--paper);text-shadow:0 0 .5em #000,0 0 1.2em #000}
+#end .tile{align-self:center;pointer-events:auto;font-size:max(10px,.9cqw);opacity:.7} #end .tile:hover{opacity:1}
+#theend{position:absolute;left:81.2cqw;width:17cqw;top:36%;text-align:center;font-family:var(--f-cap);font-size:max(14px,2.1cqw);letter-spacing:.14em;text-transform:uppercase;color:var(--paper);opacity:0;transition:opacity 2.4s ease;pointer-events:none;text-shadow:0 0 .5em #000,0 0 1.2em #000}
 #theend.on{opacity:.92}
 #end h2{margin:0;font-weight:400;font-style:italic;font-size:3cqw}
 #allnotes{max-width:70cqw;font-size:max(12px,1.45cqw)} #allnotes li{margin-bottom:.5em}
@@ -116,7 +116,7 @@ button,select,input,textarea{font:inherit;color:inherit}
     <div id="mark"><div><small>Marking cues <span id="markN"></span>. Press Space or click at the start of</small><p id="markLine"></p></div></div>
     <div id="theend" aria-hidden="true">the end</div>
     <div id="end">
-      <p class="credit">made by Behnam Arzaghi</p>
+      <p class="credit">made by<br>Behnam Arzaghi</p>
       <button type="button" class="tile act" id="replay">play again</button>
     </div>
     <div id="nogl"><p>This piece draws with WebGL2, which this browser has switched off or does not support. A current Chrome, Safari, Firefox or Edge will play it.</p></div>
@@ -2316,6 +2316,7 @@ const PART_META = {"head_profile_mouth-closed_eyes-open": {"w": 706, "h": 900, "
    A part with no light groups gets an automatic lit side.
    ============================================================ */
 const CELS = {}, CEL_SRC = {}, CEL_LOG = {};
+let GLOW = null;                                                       // {T, fn}: while set, every cel drawn also takes fn's light, inside its own outline
 // MATS: per-material defaults (colour, light response) shipped with the cels. S.mats holds the viewer's recolours.
 const MATS = Object.assign({}, window.BAKED_MATS || {});
 const matCol = (m, d) => (S.mats && S.mats[m]) || (MATS[m] && MATS[m].colour) || d;
@@ -2415,7 +2416,7 @@ function celItems(c, o) {
         if (S.inkAlpha > 0) { gA.globalAlpha = Math.min(1, S.inkAlpha); gA.fillStyle = gA.strokeStyle = S.inkCol || it.fill; gA.fill(pth, it.rule);
           if (mv('inkGrow') > 0) { gA.lineWidth = mv('inkGrow') * 2 / (k * SCL); gA.lineJoin = 'round'; gA.stroke(pth); } gA.globalAlpha = 1; }
       } else if (it.fill) {
-        gA.globalAlpha = it.al; gA.fillStyle = (it.mat && S.mats && S.mats[it.mat]) || it.fill; gA.fill(pth, it.rule); gA.globalAlpha = 1;
+        gA.globalAlpha = it.al; gA.fillStyle = (o.swap && o.swap[it.mat]) || (it.mat && S.mats && S.mats[it.mat]) || it.fill; gA.fill(pth, it.rule);       // swap: a material painted as another colour for this drawing gA.globalAlpha = 1;
         gD.globalCompositeOperation = 'source-over';
         const kk = it.key !== undefined ? it.key : md.key !== undefined ? md.key : o.room ? .85 : .25, ff = it.fillr !== undefined ? it.fillr : md.fill !== undefined ? md.fill : o.room ? .6 : .5;
         const lk = mv('key') === undefined ? .85 : mv('key'), rk = o.room ? 1 - .42 * Math.min(1, lk) : 1 + .8 * lk;      // low key: the walls take less of the lamps, the figure more
@@ -2440,6 +2441,10 @@ function drawCel(name, o = {}) {
   for (const g of [gA, gD]) { g.save(); g.scale(o.flip ? -k : k, k); g.translate(-m.ox * u, -m.oy * u);
     if (o.cut) { g.beginPath(); g.rect(-1e4, -1e4, 2e4, 2e4); for (const q of (Array.isArray(o.cut[0]) ? o.cut : [o.cut])) g.rect(q[0], q[1], q[2] - q[0], q[3] - q[1]); g.clip('evenodd'); } }      // cut: boxes of the drawing left out (they must not overlap)
   celItems(c, Object.assign({}, o, { k, dir: (o.dir === undefined ? -1 : o.dir) * (o.flip ? -1 : 1) }));
+  if (GLOW) {                                                              // light thrown onto the figure: drawn in the scene's own frame, kept to this drawing's shape
+    const sil = c._sil || (c._sil = (() => { const q = new Path2D(); for (const it of c.items) if ((it.role === 'draw' || it.role === 'emit') && it.mat !== 'ink') q.addPath(it.path); return q; })());
+    const b = BOIL; BOIL = 0; gD.save(); gD.clip(sil); gD.setTransform(GLOW.T); GLOW.fn(); gD.restore(); BOIL = b;
+  }
   gA.restore(); gD.restore(); return true;
 }
 function celHead(view, o, opt) {
@@ -2858,7 +2863,7 @@ function pose(name, x, y, o = {}) {
       for (const g of [gA, gD]) { g.beginPath(); g.moveTo(el[0] - b[0] * T, el[1] - b[1] * T); g.lineTo(el[0] + b[0] * T, el[1] + b[1] * T);
         g.lineTo(el[0] + b[0] * T + n[0] * T, el[1] + b[1] * T + n[1] * T); g.lineTo(el[0] - b[0] * T + n[0] * T, el[1] - b[1] * T + n[1] * T); g.closePath(); g.clip(); }
     }
-    const ch = o.ch || 'r'; WARP = WV ? { M: WM, v: WV } : null; drawCel(name, { auto: ch, kc: o.flip ? (ch === 'r' ? 'g' : 'r') : ch, fc: o.flip ? ch : (ch === 'r' ? 'g' : 'r'), dir: o.dir === undefined ? -1 : o.dir, cut: o.cut }); WARP = null;
+    const ch = o.ch || 'r'; WARP = WV ? { M: WM, v: WV } : null; drawCel(name, { auto: ch, kc: o.flip ? (ch === 'r' ? 'g' : 'r') : ch, fc: o.flip ? ch : (ch === 'r' ? 'g' : 'r'), dir: o.dir === undefined ? -1 : o.dir, cut: o.cut, swap: o.swap }); WARP = null;
   });
   return out;
 }
@@ -2939,20 +2944,29 @@ const SCENES = {
     // After the drag a hand comes up, takes the cigarette from his lips and holds it while he talks.
     const cg0 = CELS.prop_cigarette ? pose('prop_cigarette', mx + 6, my - 16, { flip: true, rot: -.7, s: SC * .5, kind: 'prop', dry: 1 }) : null, mt = cg0 && cg0.tip ? cg0.tip : [mx - 100, my + 34];
     // Two drawings of that hand: the cigarette between two raised fingers (S.hand 'two'), or pinched (S.hand 'pinch').
-    const HN = S.hand === 'pinch' && CELS.arm_cig_talk ? 'arm_cig_talk' : CELS.arm_cig_talk_b ? 'arm_cig_talk_b' : 'arm_cig_talk', HK = HN === 'arm_cig_talk_b' ? { cut: [[-60, 28.5, 43.5, 41], [79.5, 28.5, 99, 39.5]], dx: -70, dy: 96, rot: .12 } : { cut: [-60, 16.5, 28.5, 26.8], dx: -120, dy: 112, rot: .2 };
-    const hasHand = !!(CELS[HN] && CELS[HN].meta) && !st.unlit && !st.title, reach = hasHand ? ss(5.45, 6.05, t) : 0, took = hasHand && t >= 6.05, away = ss(6.05, 7.0, t);
+    const HN = S.hand === 'pinch' && CELS.arm_cig_talk ? 'arm_cig_talk' : CELS.arm_cig_talk_b ? 'arm_cig_talk_b' : 'arm_cig_talk', HK = HN === 'arm_cig_talk_b' ? { cut: [[-60, 28.5, 43.5, 41], [79.5, 28.5, 99, 39.5]], swing: .3 } : { cut: [-60, 16.5, 28.5, 26.8], swing: .22 };
+    // It comes up slowly during the drag, the forearm turning about an elbow that stays put below the frame; it moves with his voice while
+    // he talks; when he is done it puts the cigarette back between his lips and goes down again.
+    const LEN = (typeof SEGS !== 'undefined' && SEGS[0] && SEGS[0]._len) || 30.85, hasHand = !!(CELS[HN] && CELS[HN].meta) && !st.unlit && !st.title;
+    const rise = ss(3.7, 6.0, t), back = ss(LEN + .2, LEN + 1.7, t), lower = ss(LEN + 2.1, LEN + 4.6, t), up = hasHand ? rise * (1 - lower) : 0;
+    const took = hasHand && t >= 6.25 && t < LEN + 1.7, away = ss(6.25, 7.5, t) * (1 - back);
     if (shut && !took) cig();
     rigHead('profile', NX, NY, bow, 0, ho);
     if (!pose('bust_profile', NX + 16, NY - 96, { s: SC, rot: .03, ch: 'g', kind: 'body' }).sh || !CELS.bust_profile)      // the collar stands in front of the neck
       fill([880, 900, 930, 720, 1080, 652, 1300, 662, 1600, 740, 1600, 900], matCol('coat', SHIRT), .16);
     if (!shut && !took) cig();
-    if (reach > 0) {
-      const cb = celU(HN, 'butt'), ct = celU(HN, 'tip'), cdir = Math.atan2(ct[1] - cb[1], ct[0] - cb[0]), AS = HN === 'arm_cig_talk_b' ? Math.hypot(mt[0] - (mx + 6), mt[1] - (my - 16)) / Math.hypot(ct[0] - cb[0], ct[1] - cb[1]) * 1.2 : SC * .7;   // the two-finger hand is sized so its cigarette is about the one in his mouth
-      let r0 = Math.atan2(mt[1] - (my - 16), mt[0] - (mx + 6)) - cdir; r0 = Math.atan2(Math.sin(r0), Math.cos(r0));                  // the hand's cigarette lying along the one in his mouth
-      const l = typeof VF !== 'undefined' ? VF.l || 0 : 0, a = ss(0, 1, away);                                                        // held, it lifts a little with the voice
-      const tx = lerp(mt[0], mt[0] + HK.dx + Math.sin(st.c * .8) * 6, a), ty = lerp(mt[1], mt[1] + HK.dy - 16 * l, a) + (1 - reach) * (1 - reach) * 760;
-      // only the forearm is kept: the upper arm would be outside the frame, or wrongly in it
-      const A = pose(HN, tx, ty, { at: 'tip', s: AS, rot: lerp(r0, HK.rot + .06 * l + .03 * Math.sin(st.c * 1.3), a), ch: 'r', dir: 1, fore: true, cut: took ? null : HK.cut, note: 'enters from outside the frame' });
+    if (up > .002) {
+      const cb = celU(HN, 'butt'), ct = celU(HN, 'tip'), ce = celU(HN, 'el'), cdir = Math.atan2(ct[1] - cb[1], ct[0] - cb[0]);
+      const H1 = SCENES._h1 && SCENES._h1.n === HN ? SCENES._h1 : (SCENES._h1 = { n: HN, l: 0, p: 0, c: st.c });
+      if (!H1.e) {                                                           // once: the size and the elbow that put the hand's cigarette on the one in his mouth
+        H1.s = HN === 'arm_cig_talk_b' ? Math.hypot(mt[0] - (mx + 6), mt[1] - (my - 16)) / Math.hypot(ct[0] - cb[0], ct[1] - cb[1]) * 1.2 : SC * .7;
+        let r0 = Math.atan2(mt[1] - (my - 16), mt[0] - (mx + 6)) - cdir; H1.r = Math.atan2(Math.sin(r0), Math.cos(r0));
+        const vx = (ct[0] - ce[0]) * H1.s, vy = (ct[1] - ce[1]) * H1.s, c = Math.cos(H1.r), n = Math.sin(H1.r); H1.e = [mt[0] - (vx * c - vy * n), mt[1] - (vx * n + vy * c)];
+      }
+      const dt = clamp(st.c - H1.c, 0, .25); H1.c = st.c;                    // the voice, eased: pitch lifts the hand, loudness opens the gesture
+      if (typeof VF !== 'undefined') { H1.l += ((VF.l || 0) - H1.l) * (1 - Math.exp(-dt * 6)); H1.p += ((VF.p || 0) - H1.p) * (1 - Math.exp(-dt * 4)); }
+      const a = ss(0, 1, away), talk = a * (.13 * H1.p + .09 * H1.l + .015 * Math.sin(st.c * 1.1));
+      const A = pose(HN, H1.e[0], H1.e[1], { at: 'el', s: H1.s, rot: H1.r - 1.25 * (1 - up) - HK.swing * a + talk, ch: 'r', dir: 1, fore: true, cut: took ? null : HK.cut, swap: took || HN !== 'arm_cig_talk_b' ? null : { white: matCol('skin', '#e7ba96') }, note: 'enters from outside the frame' });   // empty-handed: its own cigarette is cut away, and the strip of it across the finger is painted as finger
       if (took && A.tip) { ex = A.tip[0]; ey = A.tip[1]; }
     }
     if (CELS.prop_cigarette || took) ember(ex, ey, glow, 1.5);
@@ -3079,7 +3093,7 @@ const SCENES = {
     BOIL = b0;
     // the moon: cloud crosses it and the room dims; its light drifts, and the panes lie on the floor and slide with it
     // It is drawn live: its shape is tonight's (from the date), and it sinks through the window over about two minutes, behind the bars.
-    const ph = moonPhase(), mlit = (1 - Math.cos(TAU * ph)) / 2, mk_ = lerp(.45, 1, mlit), drop = 236 * (1 - Math.pow(1 - clamp(st.t / 110), 2));
+    const ph = moonPhase(), mlit = (1 - Math.cos(TAU * ph)) / 2, mk_ = lerp(.6, 1, mlit), drop = 236 * (1 - Math.pow(1 - clamp(st.t / 110), 2));
     const MX = 1085 + drop * .1, MY = 186 + drop, MR = 44, c1x = lerp(1620, 820, (st.c / 15) % 1), c2x = lerp(1620, 820, ((st.c + 6.5) / 24) % 1), CY = 188;
     const cover = Math.min(1, Math.exp(-Math.pow((c1x - MX) / 130, 2)) + .6 * Math.exp(-Math.pow((c2x - MX) / 90, 2))) * (1 - ss(40, 120, drop)), clear = 1 - .6 * cover;
     if (rc4) { const bb = BOIL; BOIL = 0;
@@ -3108,8 +3122,12 @@ const SCENES = {
       lit(q, 'g', .55 * clear * mk_); lit(q, 'b', .07 * clear * mk_);
     }
     gD.globalCompositeOperation = 'source-over';
-    const SC = .47 * (1 + .04 * hit), NX = 470, NY = 330 + br - 6 * hit;
+    const SC = .47 * (1 + .04 * hit), NX = 470, NY = 510 + br - 6 * hit;      // he sits low in the picture, among the panes of light on the floor
     let E = [0, 0], HD = [0, 300];
+    // The window's light falls across him as well: the same four panes, stood up along the beam, kept to his outline.
+    const WP = (u, h) => [fx0 - 300 + u * 420 + h * 150, 900 - h * 560], wl = clear * mk_ * (1 - .6 * hold);
+    GLOW = { T: gD.getTransform(), fn: () => { for (const [u0, u1] of [[0, .46], [.54, 1]]) for (const [h0, h1] of [[0, .46], [.54, 1]]) {
+      const q = [].concat(WP(u0, h0), WP(u0, h0), WP(u1, h0), WP(u1, h0), WP(u1, h1), WP(u1, h1), WP(u0, h1), WP(u0, h1)); lit(q, 'g', wl); lit(q, 'b', .17 * wl); } } };
     X(NX, NY, -.025 * hold, SC, SC, () => {
       const sh = celU('body_seated-side', 'sh') || [-185, 171];
       // Which hand holds it must read at a glance. The near arm is drawn whole and in front: shoulder, elbow back, forearm down to the knee,
@@ -3123,6 +3141,7 @@ const SCENES = {
       const near = pose('arm_cig_low', sh[0], sh[1], { flip: true, rot: -.5, ch: 'r', dir: 1 });
       E = near.tip; ember(E[0], E[1], .75 + .2 * Math.sin(st.c * 2.2) + .5 * hit);
     });
+    GLOW = null;
     const EW = [NX + E[0] * SC, NY + E[1] * SC], HW = [NX + HD[0] * SC, NY + HD[1] * SC];
     if (hold > 0) for (let i = 0; i < 26; i++) {                                                    // gold off the fingertips, turning as it flies
       const born = i < 6 ? [79.705, 80.115, 80.255][i % 3] + hr(i, 1) * .05 : 80.355 + (i - 6) * .028, age = au - born, life = .9 + hr(i, 2) * .5;
@@ -3749,9 +3768,10 @@ function voiceFeel(a) {
   VF.l1 += (l - VF.l1) * ease(l > VF.l1 ? .05 : .55); VF.l += (VF.l1 - VF.l) * ease(VF.l1 > VF.l ? .05 : .55);   // two easings in a row: an S-shaped glide back
   VF.e1 += (e - VF.e1) * ease(e > VF.e1 ? .08 : .6); VF.e += (VF.e1 - VF.e) * ease(VF.e1 > VF.e ? .08 : .6); VF.p += (p - VF.p) * ease(.35);   // a line's end lets the picture settle over about a second
   const R = S.react === undefined ? 1 : S.react, L = VF.l * R, P = VF.p * R, E = VF.e * R;
-  M.boil = S.boil * (1 + 1.5 * L) + .35 * E; M.line = S.line * (1 + .45 * L); M.inkGrow = S.inkGrow + .7 * E * L;
+  M.boil = S.boil * (1 + .7 * L) + .2 * E;      // the outline's wobble answers the voice, but stays under twice its resting size
+  M.line = S.line * (1 + .45 * L); M.inkGrow = S.inkGrow + .7 * E * L;
   M.warmth = S.warmth * (1 + .22 * P + .1 * L); M.key = clamp((S.key === undefined ? .85 : S.key) - .32 * L, 0, 1.5); M.shadow = S.shadow * (1 - .18 * L);
-  M.levels = Math.max(4, S.levels * (1 - .42 * L));                                        // left unrounded so the colour steps slide, not jump M.liquid = S.liquid * (1 + 1.3 * L) + .5 * E; M.formLight = clamp((S.formLight === undefined ? .55 : S.formLight) * (1 + .7 * L), 0, 1);
+  M.levels = Math.max(4, S.levels * (1 - .42 * L));                                        // left unrounded so the colour steps slide, not jump
   M.sat = 1 + .28 * E + .12 * L;
 }
 
