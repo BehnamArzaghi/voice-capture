@@ -101,6 +101,24 @@ button,select,input,textarea{font:inherit;color:inherit}
 .btn{font-family:var(--f-ui);font-size:12px;letter-spacing:.08em;text-transform:uppercase;background:transparent;border:1px solid var(--rule);color:var(--paper);padding:.6em 1em;border-radius:2px;cursor:pointer}
 .btn:hover{border-color:var(--ember);color:var(--ember)}
 #styleBtn{position:absolute;left:2.4cqw;top:2cqw;opacity:.55;font-size:max(10px,.95cqw)} #styleBtn:hover{opacity:1}
+/* Puppet Mode: its button beside Style, an overlay for outlines and handles, a list of elements, and a dock with the timeline */
+#pupBtn{position:absolute;left:calc(2.4cqw + 6.6em);top:2cqw;opacity:.55;font-size:max(10px,.95cqw);z-index:6} #pupBtn:hover,#pupBtn[aria-pressed=true]{opacity:1} #pupBtn[aria-pressed=true]{border-color:var(--ember);color:var(--ember)}
+#pupOv{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:4;cursor:default;touch-action:none}
+#pupList{position:absolute;right:1.2cqw;top:1.6cqw;display:none;flex-direction:column;gap:3px;z-index:6;max-height:62%;overflow:auto}
+#pupList .tile{justify-content:flex-start;background:rgba(10,8,9,.55);min-height:20px;font-size:10px} #pupList .tile.set::after{content:'';width:5px;height:5px;border-radius:50%;background:var(--ember);margin-left:6px}
+#pupDock{position:fixed;left:0;right:0;bottom:0;display:none;flex-direction:column;gap:5px;padding:7px 10px 8px;background:rgba(10,8,9,.78);border-top:1px solid var(--line);z-index:6;font:11px/1 var(--f-ui);color:var(--paper);cursor:default}
+html.pup #wrap{box-sizing:border-box;padding-bottom:66px} html.pup #pupOv{display:block} html.pup #pupList,html.pup #pupDock{display:flex}
+html.pup #end,html.pup #theend{pointer-events:none;z-index:5} #pupDock .grp.off{opacity:.3;pointer-events:none} html.pup #pupOv.pin{cursor:crosshair} #pupList .tile.off{opacity:.45} #tip{z-index:8}
+html.pup #peek,html.pup #hint,html.pup #lightme,html.pup #styleBtn,html.pup #cap{display:none!important} html.pup #stage{cursor:default}
+#pupDock .pr1,#pupDock .pr2,#pupDock .row{display:flex;align-items:center;gap:5px;flex-wrap:wrap} #pupDock .sp{flex:1}
+#pupDock .tile{min-height:20px;font-size:10px;padding:0 6px;background:rgba(10,8,9,.35)} #pupDock .grp{display:inline-flex;align-items:center;gap:3px;padding-left:6px;border-left:1px solid var(--line)}
+#pupDock .mn{color:var(--dim);font-size:10px} #pupDock b{font-weight:400;color:var(--ember);min-width:9em} #ppTime,#ppPanel,#ppHist,#ppZ{color:var(--dim);font-size:10px;font-variant-numeric:tabular-nums} #ppTime{min-width:8.5em}
+#ppTrack{position:relative;flex:1;min-width:200px;height:22px;cursor:ew-resize;touch-action:none;background:linear-gradient(var(--rule),var(--rule)) 0 50%/var(--end,100%) 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
+#ppTrack .ph{position:absolute;top:1px;bottom:1px;width:1px;background:var(--paper);pointer-events:none}
+#ppTrack .pm{position:absolute;top:50%;width:9px;height:9px;margin:-5px 0 0 -5px;border:1px solid var(--paper);border-radius:50%;background:var(--room);cursor:grab} #ppTrack .pm.set{background:var(--ember);border-color:var(--ember)} #ppTrack .pm.moved{border-style:dashed} #ppTrack .pm.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
+#ppTrack .pk{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;background:var(--ember);transform:rotate(45deg);cursor:grab} #ppTrack .pk.on{box-shadow:0 0 0 3px rgba(255,122,42,.35)}
+#ppVers{border-top:1px solid var(--line);padding-top:6px;max-height:9.5em;overflow:auto} #ppVers[hidden]{display:none} #ppVers input{font:11px var(--f-ui);background:transparent;border:1px solid var(--line);color:var(--paper);padding:3px 6px;border-radius:2px;min-width:14em}
+#ppVlist .row{margin-top:4px} #ppVlist span{min-width:18em} #ppVlist em{font-style:normal;color:var(--dim);margin-left:8px}
 #replay{align-self:flex-start}
 </style>
 <main id="wrap">
@@ -2012,7 +2030,8 @@ const KINDS = ['tongues', 'vortex', 'marble', 'ribbons', 'embers'];
 const view = $('#view');
 const gl = view.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false });
 const cA = document.createElement('canvas'), cD = document.createElement('canvas'), cS = document.createElement('canvas');
-const gA = cA.getContext('2d'), gD = cD.getContext('2d'), gS = cS.getContext('2d');
+const rA = cA.getContext('2d'), rD = cD.getContext('2d'), gS = cS.getContext('2d');
+let gA = rA, gD = rD;                                               // the scenes draw through these; Puppet Mode swaps in recorders when a layer has been changed
 let RW = 800, RH = 450;
 function resize() {
   RW = Math.max(160, Math.round(W / S.pix)); RH = Math.round(RW * 9 / 16);
@@ -2406,9 +2425,10 @@ function saveCels() { try { localStorage.setItem('uts.cels', JSON.stringify(CEL_
 function celItems(c, o) {
   const k = o.k || 1, shift = c.w * .26 * (o.dir === undefined ? -1 : o.dir), j = BOIL && !o.room ? BOIL / (SCL * k) * .7 : 0;
   const ch = { r: 'rgba(255,0,0,', g: 'rgba(0,255,0,', b: 'rgba(0,0,255,' };
+  if (PDEF) { PDEF.m = PDEF.Ei.multiply(rA.getTransform()); PDEF.mi = PDEF.m.inverse(); }      // this drawing's own coordinates, to the element's and back
   c.items.forEach((it, i) => {
     if (o.only && !o.only(it)) return;
-    const pth = WARP && it.d ? warpPath(it) : it.path;
+    const pth = (WARP || PDEF) && it.d ? warpPath(it) : it.path;
     gA.save(); gD.save();
     if (j) { const dx = hash(i * 7 + 1, bseed) * j, dy = hash(i * 7 + 2, bseed) * j; gA.translate(dx, dy); gD.translate(dx, dy); }
     if (it.role === 'draw' || it.role === 'emit') {
@@ -2442,6 +2462,7 @@ function drawCel(name, o = {}) {
   if (m.flip) o = Object.assign({}, o, { flip: !o.flip, kc: o.fc || 'g', fc: o.kc || 'r' });
   for (const g of [gA, gD]) { g.save(); g.scale(o.flip ? -k : k, k); g.translate(-m.ox * u, -m.oy * u);
     if (o.cut) { g.beginPath(); g.rect(-1e4, -1e4, 2e4, 2e4); for (const q of (Array.isArray(o.cut[0]) ? o.cut : [o.cut])) g.rect(q[0], q[1], q[2] - q[0], q[3] - q[1]); g.clip('evenodd'); } }      // cut: boxes of the drawing left out (they must not overlap)
+  pupCelBox(c);
   celItems(c, Object.assign({}, o, { k, dir: (o.dir === undefined ? -1 : o.dir) * (o.flip ? -1 : 1) }));
   if (GLOW) {                                                              // light thrown onto the figure: drawn in the scene's own frame, kept to this drawing's shape
     const sil = c._sil || (c._sil = (() => { const q = new Path2D(); for (const it of c.items) if ((it.role === 'draw' || it.role === 'emit') && it.mat !== 'ink') q.addPath(it.path); return q; })());
@@ -2473,10 +2494,12 @@ function celArm(name, x1, y1, x2, y2, w1, w2, ch, off) {
 function roomCel(n, only) {
   const key = Object.keys(CELS).find(k => new RegExp('^scene' + n + '[a-c]?_.*room$').test(k)); if (!key) return false;
   const c = CELS[key], b = BOIL; BOIL = 0;
-  for (const g of [gA, gD]) { g.save(); g.scale(W / c.w, H / c.h); }
-  if (!only) { gA.fillStyle = '#000'; gA.fillRect(0, 0, c.w, c.h); gD.globalCompositeOperation = 'source-over'; gD.fillStyle = '#000'; gD.fillRect(0, 0, c.w, c.h); }
-  celItems(c, { room: 1, k: W / c.w, only });
-  gA.restore(); gD.restore(); BOIL = b; return true;
+  if (!only) { gA.fillStyle = '#000'; gA.fillRect(0, 0, W, H); gD.globalCompositeOperation = 'source-over'; gD.fillStyle = '#000'; gD.fillRect(0, 0, W, H); }
+  pupX('room', W / 2, H / 2, () => {                                     // the room is an element too: it can be moved and sized like the rest
+    for (const g of [gA, gD]) { g.save(); g.scale(W / c.w, H / c.h); }
+    celItems(c, { room: 1, k: W / c.w, only });
+    gA.restore(); gD.restore(); });
+  BOIL = b; return true;
 }
 function bootCels() {
   for (const [f, t] of Object.entries(window.BAKED_CELS || {})) addCel(f, t, false);
@@ -2532,6 +2555,11 @@ function arapMesh(name) {
   const px = g.getImageData(0, 0, nx * R, ny * R).data, occ0 = new Uint8Array(nx * ny), occ = new Uint8Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { let any = 0; for (let y = 0; y < R && !any; y++) for (let x = 0; x < R; x++) if (px[((j * R + y) * nx * R + i * R + x) * 4 + 3] > 20) { any = 1; break; } occ0[j * nx + i] = any; }
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { let any = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < nx && y < ny && occ0[y * nx + x]) any = 1; } occ[j * nx + i] = any; }
+  const hp = { sh: [c.meta.ox, c.meta.oy] }; for (const k of ['el', 'hand', 'tip']) if (c.pts[k]) hp[k] = c.pts[k];
+  const G = arapGrid(cell, nx, ny, occ, hp); if (G) G.c = c; return ARAP[name] = G;
+}
+// The rubber itself: the squares in use, springs between their corners, and a handle at the corner nearest each given point.
+function arapGrid(cell, nx, ny, occ, hp) {
   // corners in use, and the springs between them (sides, and both diagonals at half weight)
   const vid = new Int32Array((nx + 1) * (ny + 1)).fill(-1), rest = [], E = new Map();
   const V = (i, j) => { const k = j * (nx + 1) + i; if (vid[k] < 0) { vid[k] = rest.length / 2; rest.push((i - 1) * cell, (j - 1) * cell); } return vid[k]; };
@@ -2540,7 +2568,7 @@ function arapMesh(name) {
     edge(a, b, 1); edge(d, e, 1); edge(a, d, 1); edge(b, e, 1); edge(a, e, .5); edge(b, d, .5); }
   const n = rest.length / 2, nb = Array.from({ length: n }, () => []); for (const [k, w] of E) { const a = Math.floor(k / 65536), b = k % 65536; nb[a].push([b, w]); nb[b].push([a, w]); }
   // handles: the nearest corner to each recorded point
-  const H = {}, hp = { sh: [c.meta.ox, c.meta.oy] }; for (const k of ['el', 'hand', 'tip']) if (c.pts[k]) hp[k] = c.pts[k];
+  const H = {};
   const fixed = new Int32Array(n).fill(-1); let nh = 0;
   for (const [k, q] of Object.entries(hp)) { let best = -1, bd = 1e9; for (let i = 0; i < n; i++) { if (fixed[i] >= 0) continue; const d = Math.hypot(rest[2 * i] - q[0], rest[2 * i + 1] - q[1]); if (d < bd) { bd = d; best = i; } }
     if (best < 0) return null; fixed[best] = nh++; H[k] = { v: best, q, off: [rest[2 * best] - q[0], rest[2 * best + 1] - q[1]] }; }
@@ -2550,7 +2578,7 @@ function arapMesh(name) {
   for (let r = 0; r < m; r++) { const i = free[r]; let s = EPS; for (const [j, w] of nb[i]) { s += w; if (fi[j] >= 0) A[r * m + fi[j]] -= w; } A[r * m + r] += s; }
   for (let j = 0; j < m; j++) { let s = A[j * m + j]; for (let k = 0; k < j; k++) s -= A[j * m + k] * A[j * m + k]; if (s <= 0) return null; const d = Math.sqrt(s); A[j * m + j] = d;
     for (let i = j + 1; i < m; i++) { let t = A[i * m + j]; for (let k = 0; k < j; k++) t -= A[i * m + k] * A[j * m + k]; A[i * m + j] = t / d; } }
-  return ARAP[name] = { c, cell, nx, ny, occ, vid, rest: Float64Array.from(rest), n, nb, H, fixed, free, fi, m, L: A, EPS, v: null, at: -9 };
+  return { cell, nx, ny, occ, vid, rest: Float64Array.from(rest), n, nb, H, fixed, free, fi, m, L: A, EPS, v: null, at: -9 };
 }
 // Move the handles (targets in the cel's own coordinates) and settle the grid. Returns the corners' new positions.
 function arapSolve(M, T) {
@@ -2584,11 +2612,12 @@ function arapPoint(M, v, x, y, out, o) {
 }
 function warpPath(it) {
   if (!it.cmd) it.cmd = pathCmds(it.d, it.m);
-  const p = new Path2D(), q = new Float32Array(6), { M, v } = WARP;
+  const p = new Path2D(), q = new Float32Array(6), M = WARP && WARP.M, v = WARP && WARP.v, D = PDEF, dm = D && D.m, di = D && D.mi;
   for (const [op, a] of it.cmd) {
     if (op === 'Z') { p.closePath(); continue; }
     const step = op === 'C' ? 6 : 2;
-    for (let i = 0; i + step <= a.length; i += step) { for (let k = 0; k < step; k += 2) arapPoint(M, v, a[i + k], a[i + k + 1], q, k);
+    for (let i = 0; i + step <= a.length; i += step) { for (let k = 0; k < step; k += 2) { if (M) arapPoint(M, v, a[i + k], a[i + k + 1], q, k); else { q[k] = a[i + k]; q[k + 1] = a[i + k + 1]; }
+        if (D) { const x = q[k], y = q[k + 1]; pupDefPt(D, dm.a * x + dm.c * y + dm.e, dm.b * x + dm.d * y + dm.f, q, k); const fx = q[k], fy = q[k + 1]; q[k] = di.a * fx + di.c * fy + di.e; q[k + 1] = di.b * fx + di.d * fy + di.f; } }
       if (op === 'M' && i === 0) p.moveTo(q[0], q[1]); else if (op === 'C') p.bezierCurveTo(q[0], q[1], q[2], q[3], q[4], q[5]); else p.lineTo(q[0], q[1]); }
   }
   return p;
@@ -2840,6 +2869,9 @@ function celU(name, key) {
 // o: rot, s (scale), flip, at (the point that lands on x,y; default the shoulder), fore (draw the forearm side only), cut (a box of the drawing to leave out), ch, note
 // Returns where every recorded point landed, in the frame the arm was placed in ({sh, el, hand, tip}), or null without the art.
 function pose(name, x, y, o = {}) {
+  // el: the element this drawing belongs to (several drawings can be one element). box: the same, for its outline only.
+  const pid_ = o.el || o.box || name.replace(/^(arm|prop|bust|body)_/, '').replace(/_/g, ' '), pv_ = o.box ? null : pupVal(pid_);
+  if (pv_) { const d_ = pupLocal(pv_.dx, pv_.dy); x += d_[0]; y += d_[1]; o = Object.assign({}, o, { s: (o.s || 1) * pv_.s, rot: (o.rot || 0) + pv_.r * d_[2] }); }
   const c = CELS[name], s = o.s || 1, f = o.flip ? -1 : 1, r = o.rot || 0, cs = Math.cos(r), sn = Math.sin(r);
   if (!c || !c.meta) {                                                     // no art: a plain drawn arm in a neutral bend, so the scene still reads
     const el = [x + f * 30 * s, y + 380 * s], hd = [x + f * 260 * s, y + 250 * s], tip = [x + f * 330 * s, y + 210 * s];
@@ -2855,7 +2887,10 @@ function pose(name, x, y, o = {}) {
   if (o.warp && (WM = arapMesh(name))) { const m = c.meta, T = {};
     for (const k of Object.keys(o.warp)) { const P = o.warp[k], qx = P[0] - ox, qy = P[1] - oy, X_ = (qx * cs + qy * sn) / (f * s), Y_ = (-qx * sn + qy * cs) / s; T[k] = [m.ox + X_ * m.s, m.oy + Y_ * m.s]; out[k] = P.slice(); }
     WV = arapSolve(WM, T); }
+  pupPush(pid_); PUP.noCel = !!o.fore;
+  if (o.fore) pupPtsBox(pid_, [out.el && [lerp(out.el[0], out.hand ? out.hand[0] : out.el[0], .45), lerp(out.el[1], out.hand ? out.hand[1] : out.el[1], .45)], out.hand, out.tip], 70 * s);      // a forearm-only drawing: outlined round its hand, not its hidden upper arm
   X(ox, oy, r, f * s, s, () => {
+    pupFrame();
     rlog(o.kind || 'pose', name, { note: o.note || '', placed: o.at || 'sh', fore: !!o.fore });
     const el = celU(name, 'el'), hd = celU(name, 'hand');
     if (o.fore && el && hd) {                                              // keep the forearm side of the line that halves the elbow
@@ -2867,6 +2902,7 @@ function pose(name, x, y, o = {}) {
     }
     const ch = o.ch || 'r'; WARP = WV ? { M: WM, v: WV } : null; drawCel(name, { auto: ch, kc: o.flip ? (ch === 'r' ? 'g' : 'r') : ch, fc: o.flip ? ch : (ch === 'r' ? 'g' : 'r'), dir: o.dir === undefined ? -1 : o.dir, cut: o.cut, swap: o.swap }); WARP = null;
   });
+  PUP.noCel = false; pupPop();
   return out;
 }
 // Between two pose drawings. A and B are [name, x, y, o]; u runs 0 (A as drawn) to 1 (B as drawn). The outgoing drawing is
@@ -2904,10 +2940,13 @@ function ember(x, y, glow, k = 1) {
 // Art without its own anchor (the first parts pack, or the drawn fallback) is centred on the face: it is shifted down to the pivot.
 const HEAD_LEGACY = { front: [0, -180, 1], threequarter: [0, -180, 1], profile: [-25, -273, .7], supine: [0, -180, 1] };
 function rigHead(view, x, y, rot, yaw, o = {}) {
+  { const pv_ = pupVal(o.el || 'head'); if (pv_) { const d_ = pupLocal(pv_.dx, pv_.dy); x += d_[0]; y += d_[1]; rot += pv_.r * d_[2] * (o.flipX ? -1 : 1); o = Object.assign({}, o, { s: (o.s || 1) * pv_.s }); } }
+  if (!o.dry) pupPush(o.el || 'head');
   const s = o.s || 1, gr = o.grow || 1, fx = o.flipX ? -1 : 1, tq = view === 'front' && Math.abs(yaw) > .15 && Object.keys(CELS).some(k => k.startsWith('head_threequarter'));
   const v = view === 'front' ? (tq ? 'threequarter' : 'front') : view, any = Object.keys(CELS).find(k => k.startsWith('head_' + v + '_')), has = any && CELS[any].meta, lg = has ? [0, 0, 1] : HEAD_LEGACY[v];
-  if (!o.dry) X(x, y, rot * fx, s * fx, s, () => { rlog('head', v, { face: RIG.face });   // dry: only say where the mouth will be
+  if (!o.dry) X(x, y, rot * fx, s * fx, s, () => { pupFrame(); rlog('head', v, { face: RIG.face });   // dry: only say where the mouth will be
     X(lg[0], lg[1], 0, lg[2] * gr, lg[2] * gr, () => { if (view === 'profile') headProfile(o); else if (view === 'supine') headSupine(o); else headFront(yaw, o); }); });
+  if (!o.dry) pupPop();
   const withM = has && Object.keys(CELS).find(k => k.startsWith('head_' + v + '_') && CELS[k].pts && CELS[k].pts.mouth);
   const m = (withM && celU(withM, 'mouth')) || RIG.mouth[v] || RIG.mouth.front, mx = (tq && yaw < 0 ? -m[0] : m[0]) * fx, c = Math.cos(rot * fx), n = Math.sin(rot * fx);
   return [x + s * gr * (mx * c - m[1] * n), y + s * gr * (mx * n + m[1] * c)];
@@ -2917,10 +2956,10 @@ function rigTorso(view, o = {}) {
   const name = view === 'back' ? 'torso_back' : view === 'supine' ? 'body_supine' : 'torso_front', L = celU(name, 'shL'), R = celU(name, 'shR');
   const sh = L && R ? [L, R] : [[-RIG.shoulder[0], RIG.shoulder[1]], [RIG.shoulder[0], RIG.shoulder[1]]], nk = CELS[name] && CELS[name].pts && CELS[name].pts.shL ? [0, 0] : RIG.neck;
   rlog('torso', view, { neck: wp(nk[0], nk[1] + (o.drop || 0)), sh: [wp(sh[0][0], sh[0][1]), wp(sh[1][0], sh[1][1])] });
-  if (view === 'back') torsoBack(); else if (view === 'supine') { if (!drawCel('body_supine', { kc: 'r', fc: 'g', auto: 'r', dir: -1 })) torso(o); } else torso(o);
+  pupX('body', 0, 0, () => { if (view === 'back') torsoBack(); else if (view === 'supine') { if (!drawCel('body_supine', { kc: 'r', fc: 'g', auto: 'r', dir: -1 })) torso(o); } else torso(o); });
   return { L: sh[0], R: sh[1], neck: nk };
 }
-function rigHeadBack(x = 0, y = 0) { const c = CELS.head_back; X(x, y + (c && c.meta ? 0 : -215), 0, 1, 1, () => { rlog('head', 'back', {}); headBack(); }); }
+function rigHeadBack(x = 0, y = 0) { const c = CELS.head_back; pupX('head', x, y, () => X(x, y + (c && c.meta ? 0 : -215), 0, 1, 1, () => { rlog('head', 'back', {}); headBack(); })); }
 
 /* ============================================================
    SCENES. Each returns the lights, the ember (smoke source), the
@@ -2938,39 +2977,41 @@ const SCENES = {
     // timed to the lighter recording: one flick at .8 s, the long drag from 1.7 to 5.4 s, breath out after
     const fl = ss(.8, .9, t) * (1 - ss(2.5, 2.9, t)), em = ss(1.7, 2.6, t), drag = ss(1.7, 2.2, t) * (1 - ss(5.0, 5.6, t)), fk = 1 + hash(FR, 3) * .1;
     roomCel(1) || backdrop('#3d3743', .9, ['#5a5468', '#2a2630', '#4a4050'], 11);
-    const SC = 1.7, NX = 1118, NY = 648, bow = -.15 + Math.sin(st.c * .7) * .012;
+    const FG = pupFig(), SC = 1.7 * FG.s, NX = 1118 + FG.dx, NY = 648 + FG.dy, bow = -.15 + Math.sin(st.c * .7) * .012 + FG.r;      // FG: the whole figure, as set in Puppet Mode
     const ho = { mouth: st.mouth, eye: st.blink ? 1 : .8, s: SC }, shut = st.mouth < .2;
     const [mx, my] = rigHead('profile', NX, NY, bow, 0, Object.assign({ dry: 1 }, ho));
     const glow = em * (.7 + .3 * Math.sin(st.c * 2.3) + st.mouth * .2) + drag * (.5 + .2 * hash(FR, 9));
     let ex = mx - 100, ey = my + 34;
     // the cigarette sits between the lips: behind the face while the mouth is shut, in front of it once it opens
-    const cig = () => { if (CELS.prop_cigarette) { const cg = pose('prop_cigarette', mx + 6, my - 16, { flip: true, rot: -.7, s: SC * .5, kind: 'prop' }); ex = cg.tip[0]; ey = cg.tip[1]; }
+    const cig = () => { if (CELS.prop_cigarette) { const cg = pose('prop_cigarette', mx + 6, my - 16, { flip: true, rot: -.7, s: SC * .5, kind: 'prop', el: 'cigarette' }); ex = cg.tip[0]; ey = cg.tip[1]; }
       else X(mx, my, 0, 1.5, 1.5, () => stub(2, 2, -66.7, 22.7, glow)); };
     // After the drag a hand comes up, takes the cigarette from his lips and holds it while he talks.
-    const cg0 = CELS.prop_cigarette ? pose('prop_cigarette', mx + 6, my - 16, { flip: true, rot: -.7, s: SC * .5, kind: 'prop', dry: 1 }) : null, mt = cg0 && cg0.tip ? cg0.tip : [mx - 100, my + 34];
+    const cg0 = CELS.prop_cigarette ? pose('prop_cigarette', mx + 6, my - 16, { flip: true, rot: -.7, s: SC * .5, kind: 'prop', dry: 1, el: 'cigarette' }) : null, mt = cg0 && cg0.tip ? cg0.tip : [mx - 100, my + 34];
     // Two drawings of that hand: the cigarette between two raised fingers, or pinched. S.hands: 'both' (it changes its hold as he talks), 'two' or 'pinch'.
     const HN = S.hands === 'pinch' && CELS.arm_cig_talk ? 'arm_cig_talk' : CELS.arm_cig_talk_b ? 'arm_cig_talk_b' : 'arm_cig_talk', HK = HN === 'arm_cig_talk_b' ? { cut: [[-60, 28.5, 43.5, 41], [79.5, 28.5, 99, 39.5]], swing: .3 } : { cut: [-60, 16.5, 28.5, 26.8], swing: .22 };
     // It comes up slowly during the drag, the forearm turning about an elbow that stays put below the frame; it moves with his voice while
     // he talks; when he is done it puts the cigarette back between his lips and goes down again.
     const LEN = (typeof SEGS !== 'undefined' && SEGS[0] && SEGS[0]._len) || 30.85, hasHand = !!(CELS[HN] && CELS[HN].meta) && !st.unlit && !st.title;
-    const rise = ss(3.7, 6.0, t), back = ss(LEN + .2, LEN + 1.7, t), lower = ss(LEN + 2.1, LEN + 4.6, t), up = hasHand ? rise * (1 - lower) : 0;
-    const took = hasHand && t >= 6.25 && t < LEN + 1.7, away = ss(6.25, 7.5, t) * (1 - back);
+    const th = pupET('hand', t);                                           // the hand's own clock: its named moments can be moved in Puppet Mode
+    const rise = ss(3.7, 6.0, th), back = ss(LEN + .2, LEN + 1.7, th), lower = ss(LEN + 2.1, LEN + 4.6, th), up = hasHand ? rise * (1 - lower) : 0;
+    const took = hasHand && th >= 6.25 && th < LEN + 1.7, away = ss(6.25, 7.5, th) * (1 - back);
     if (shut && !took) cig();
     rigHead('profile', NX, NY, bow, 0, ho);
-    if (!pose('bust_profile', NX + 16, NY - 96, { s: SC, rot: .03, ch: 'g', kind: 'body' }).sh || !CELS.bust_profile)      // the collar stands in front of the neck
+    if (!pose('bust_profile', NX + 16, NY - 96, { s: SC, rot: .03, ch: 'g', kind: 'body', el: 'body' }).sh || !CELS.bust_profile)      // the collar stands in front of the neck
       fill([880, 900, 930, 720, 1080, 652, 1300, 662, 1600, 740, 1600, 900], matCol('coat', SHIRT), .16);
     if (!shut && !took) cig();
     if (up > .002) {
-      const HS = SCENES._h1 || (SCENES._h1 = { l: 0, p: 0, c: st.c, by: {} });
+      const HS = SCENES._h1 || (SCENES._h1 = { l: 0, p: 0, c: st.c, by: {} }), fk = [NX, NY, SC].map(v => v.toFixed(1)).join();
+      if (HS.fk !== fk) { HS.fk = fk; HS.by = {}; }                            // the figure was moved: the elbow is found again
       // once for each drawing: the size and the elbow that put its cigarette on the one in his mouth
       const D = n => { if (HS.by[n]) return HS.by[n]; const cb = celU(n, 'butt'), ct = celU(n, 'tip'), ce = celU(n, 'el'), cdir = Math.atan2(ct[1] - cb[1], ct[0] - cb[0]), d = { n };
         d.s = n === 'arm_cig_talk_b' ? Math.hypot(mt[0] - (mx + 6), mt[1] - (my - 16)) / Math.hypot(ct[0] - cb[0], ct[1] - cb[1]) * 1.2 : SC * .7;
-        const r0 = Math.atan2(mt[1] - (my - 16), mt[0] - (mx + 6)) - cdir; d.r = Math.atan2(Math.sin(r0), Math.cos(r0)); d.swing = n === 'arm_cig_talk_b' ? .3 : .22;
+        const r0 = Math.atan2(mt[1] - (my - 16), mt[0] - (mx + 6)) - cdir; d.r = Math.atan2(Math.sin(r0), Math.cos(r0)); d.swing = n === 'arm_cig_talk_b' ? .5 : .4;                 // how far the forearm swings out from the mouth to its hold
         const vx = (ct[0] - ce[0]) * d.s, vy = (ct[1] - ce[1]) * d.s, c = Math.cos(d.r), q = Math.sin(d.r); d.e = [mt[0] - (vx * c - vy * q), mt[1] - (vx * q + vy * c)]; return HS.by[n] = d; };
       const dt = clamp(st.c - HS.c, 0, .25); HS.c = st.c;                    // the voice, eased: pitch lifts the hand, loudness opens the gesture
       if (typeof VF !== 'undefined') { HS.l += ((VF.l || 0) - HS.l) * (1 - Math.exp(-dt * 6)); HS.p += ((VF.p || 0) - HS.p) * (1 - Math.exp(-dt * 4)); }
       const a = ss(0, 1, away), talk = a * (.13 * HS.p + .09 * HS.l + .015 * Math.sin(st.c * 1.1));
-      const O = (d, more) => Object.assign({ at: 'el', s: d.s, rot: d.r - 1.25 * (1 - up) - d.swing * a + talk, ch: 'r', dir: 1, fore: true, note: 'enters from outside the frame' }, more);
+      const O = (d, more) => Object.assign({ at: 'el', s: d.s, rot: d.r - 1.25 * (1 - up) - d.swing * a + talk, ch: 'r', dir: 1, fore: true, el: 'hand', note: 'enters from outside the frame' }, more);
       let A;
       if (!took) {                                                           // empty-handed (coming up, going down) the two-finger hand has a drawing of its own; the pinch has its cigarette cut away
         const d = D(HN), EN = HN + '_empty', bare = CELS[EN] && CELS[EN].meta ? EN : null;
@@ -2978,7 +3019,7 @@ const SCENES = {
       } else {
         // While he talks the hold changes between the two drawings; each change is bent across, as the arms are in the last panel.
         const both = (S.hands || 'both') === 'both' && CELS.arm_cig_talk && CELS.arm_cig_talk.meta && CELS.arm_cig_talk_b && CELS.arm_cig_talk_b.meta;
-        let w = 0; if (both) for (const [t0, to] of [[12.2, 1], [19.2, 0], [24.4, 1], [28.4, 0]]) if (t >= t0) w = to ? ss(0, 1, (t - t0) / .75) : 1 - ss(0, 1, (t - t0) / .75);      // 0 two fingers, 1 pinch
+        let w = 0; if (both) for (const [t0, to] of [[12.2, 1], [19.2, 0], [24.4, 1], [28.4, 0]]) if (th >= t0) w = to ? ss(0, 1, (th - t0) / .75) : 1 - ss(0, 1, (th - t0) / .75);      // 0 two fingers, 1 pinch
         if (both && w > 0) { const d0 = D('arm_cig_talk_b'), d1 = D('arm_cig_talk'); A = poseTween([d0.n, d0.e[0], d0.e[1], O(d0)], [d1.n, d1.e[0], d1.e[1], O(d1)], w, .5, { tip: 1 }); }
         else { const d = D(HN); A = pose(HN, d.e[0], d.e[1], O(d)); }
       }
@@ -3000,11 +3041,11 @@ const SCENES = {
       hx = lerp(LQ.px, home[0], go); hy = lerp(LQ.py, home[1], go);
       const open = !st.unlit && t > .2 && t < 2.85, name = open && CELS.prop_lighter_open ? 'prop_lighter_open' : CELS.prop_lighter_closed ? 'prop_lighter_closed' : 'prop_lighter_open';
       const ps = SC * .42 * (1 - gone), tipU = celU('prop_lighter_open', 'tip') || [0, -197], tilt = st.unlit ? Math.sin(st.c * 1.3) * .05 : -.06 * go;
-      if (ps > .02 && CELS[name]) pose(name, hx - tipU[0] * ps, hy - tipU[1] * ps, { s: ps, rot: tilt, kind: 'prop', fore: true, note: 'the cursor' });
+      if (ps > .02 && CELS[name]) pose(name, hx - tipU[0] * ps, hy - tipU[1] * ps, { s: ps, rot: tilt, kind: 'prop', fore: true, box: 'lighter', note: 'the cursor' });
       document.getElementById('stage').classList.toggle('lighter', st.unlit || t < 3.4);
     } else {
       const lift = ss(.05, .6, t) * (1 - ss(2.9, 3.9, t)); hx = ex - 3; hy = ey + 70 + (1 - lift) * 760;      // the hand is nearer the lens than the shoulder, but not by much
-      pose('arm_lighter', hx, hy, { at: 'tip', flip: true, s: LS, fore: true, rot: .1, ch: 'r', dir: 1, note: 'enters from outside the frame' });
+      pose('arm_lighter', hx, hy, { at: 'tip', flip: true, s: LS, fore: true, rot: .1, ch: 'r', dir: 1, box: 'lighter', note: 'enters from outside the frame' });
       document.getElementById('stage').classList.remove('lighter');
     }
     X(hx, hy, 0, LS, LS, () => {
@@ -3027,7 +3068,8 @@ const SCENES = {
 
   // 1. From directly above. He lies on the rug and looks up at "you".
   above(st) {
-    const bl = st.at('blow'), up = bl < 0 ? 0 : ss(0, .7, bl) * (1 - ss(2.2, 3.2, bl)), R = -.7, SC = .74, OX = 640, OY = 372;
+    const bl = st.at('blow'), up = bl < 0 ? 0 : ss(0, .7, bl) * (1 - ss(2.2, 3.2, bl)), FG = pupFig(), R = -.7 + FG.r, SC = .74 * FG.s, OX = 640 + FG.dx, OY = 372 + FG.dy;
+    const blE = pupAt('cigarette arm', st, 'blow'), upE = blE < 0 ? 0 : ss(0, .7, blE) * (1 - ss(2.2, 3.2, blE));      // the cigarette arm on its own clock
     // the lens turns slowly over him the whole time, so the room goes round anticlockwise; pushed in a little so no edge of the floor shows
     const ang = -(st.title ? 0 : st.t) * .028, Z = 1.22, PX = 800, PY = 450, roll = p => tw(p[0] - PX, p[1] - PY, PX, PY, ang, Z);
     const b0 = BOIL;
@@ -3043,8 +3085,8 @@ const SCENES = {
       BOIL = b0;
       X(OX, OY, R, SC, SC, () => {
         const [L, Rr] = shPts('body_supine', [[-232, 90], [232, 90]]);
-        pose(CELS.arm_under_head ? 'arm_under_head' : 'arm_rub', L[0], L[1], { flip: true, rot: 2.6, ch: 'r' });                              // one hand under the head
-        const A = pose('arm_cig_raised', Rr[0], Rr[1], { rot: .8 - up * .16, ch: 'g' });           // the other lies out, cigarette up
+        pose(CELS.arm_under_head ? 'arm_under_head' : 'arm_rub', L[0], L[1], { flip: true, rot: 2.6, ch: 'r', el: 'arm under head' });                              // one hand under the head
+        const A = pose('arm_cig_raised', Rr[0], Rr[1], { rot: .8 - upE * .16, ch: 'g', el: 'cigarette arm' });           // the other lies out, cigarette up
         X(0, Math.sin(st.c * 1.1) * 2, 0, 1, 1 + Math.sin(st.c * 1.1) * .006, () => rigTorso('supine', { side: -1 }));
         rigHead('supine', 0, 4, 0, 0, { mouth: st.mouth, oh: up > .4, eye: st.blink ? 1 : .05, side: -1 });
         E = A.tip; ember(E[0], E[1], .75 + up * .6 + .2 * Math.sin(st.c * 2));
@@ -3066,18 +3108,18 @@ const SCENES = {
       fill([0, 640, 0, 640, 1600, 580, 1600, 580, 1600, 900, 0, 900], '#4d314c', .5);
     }
     BOIL = b0;
-    const OX = 700, NY = 470 + br * 1.5, SC = .9;
+    const FG = pupFig(), OX = 700 + FG.dx, NY = 470 + br * 1.5 + FG.dy, SC = .9 * FG.s;
     let E = [0, 0];
     X(OX, NY, 0, SC, SC, () => {
       const [L] = shPts('torso_front', [[-233, 170], [233, 170]]);
-      const A = pose('arm_cig_raised', L[0], L[1], { flip: true, rot: .62, ch: 'r' });             // cigarette held up at his side
+      const A = pose('arm_cig_raised', L[0], L[1], { flip: true, rot: .62, ch: 'r', el: 'cigarette arm' });             // cigarette held up at his side
       rigTorso('front', { side: -1, drop: 100 });
       rigHead('front', 0, 100, .03 + push * .03, .34, { mouth: st.mouth, eye: st.blink ? 1 : .1, side: -1, gx: .5, smirk: push, grow: 1.1 });
       E = A.tip; ember(E[0], E[1], .7 + .2 * Math.sin(st.c * 2.1));
     });
     // the near arm comes straight at the lens: its own drawing, enlarged, placed by the palm
     const wx = 1330 - push * 30, wy = 610 - push * 22;
-    pose('arm_palm_camera', wx, wy, { at: 'hand', flip: true, s: SC * (1.4 + push * .25), rot: -.74 - push * .04, ch: 'g', note: 'toward camera' });
+    pose('arm_palm_camera', wx, wy, { at: 'hand', flip: true, s: SC * (1.4 + push * .25), rot: -.74 - push * .04, ch: 'g', el: 'open hand', note: 'toward camera' });
     return { ember: [OX + E[0] * SC, NY + E[1] * SC], L1: [150, 170, 760, 1, .78, .5, 1.25], L2: [1560, 300, 760, .45, .5, .95, .9],
       halo: 0, smoke: .8, plume: [.05, -1], box: [960, 230, .56], swc: [wx, wy - 200] };
   },
@@ -3109,9 +3151,10 @@ const SCENES = {
     // the moon: cloud crosses it and the room dims; its light drifts, and the panes lie on the floor and slide with it
     // It is drawn live: its shape is tonight's (from the date), and it sinks through the window over about two minutes, behind the bars.
     const ph = moonPhase(), mlit = (1 - Math.cos(TAU * ph)) / 2, mk_ = lerp(.6, 1, mlit), drop = 236 * (1 - Math.pow(1 - clamp(st.t / 110), 2));
-    const MX = 1085 + drop * .1, MY = 186 + drop, MR = 44, c1x = lerp(1620, 820, (st.c / 15) % 1), c2x = lerp(1620, 820, ((st.c + 6.5) / 24) % 1), CY = 188;
+    const MO = pupVal('moon') || PUP_ZERO, MX = 1085 + drop * .1 + MO.dx, MY = 186 + drop + MO.dy, MR = 44 * MO.s, c1x = lerp(1620, 820, (st.c / 15) % 1), c2x = lerp(1620, 820, ((st.c + 6.5) / 24) % 1), CY = 188;
     const cover = Math.min(1, Math.exp(-Math.pow((c1x - MX) / 130, 2)) + .6 * Math.exp(-Math.pow((c2x - MX) / 90, 2))) * (1 - ss(40, 120, drop)), clear = 1 - .6 * cover;
     if (rc4) { const bb = BOIL; BOIL = 0;
+      pupPush('moon'); pupPop(); pupBox('moon', MX - MR, MY - MR, MX + MR, MY + MR);
       fill(ell(MX, MY, MR, MR, 18), '#3a3c52', .62, .5);                                              // the dark of the moon, a little lighter than the sky
       if (mlit > .012) { const wax = ph < .5, c = Math.cos(TAU * (wax ? ph : 1 - ph)), sx = wax ? 1 : -1, tl = -.4, ct = Math.cos(tl), sn = Math.sin(tl), q = [];
         const put = (x, y, twice) => { const X_ = MX + (x * ct - y * sn), Y_ = MY + (x * sn + y * ct); q.push(X_, Y_); if (twice) q.push(X_, Y_); };
@@ -3137,7 +3180,7 @@ const SCENES = {
       lit(q, 'g', .55 * clear * mk_); lit(q, 'b', .07 * clear * mk_);
     }
     gD.globalCompositeOperation = 'source-over';
-    const SC = .47 * (1 + .04 * hit), NX = 470, NY = 510 + br - 6 * hit;      // he sits low in the picture, among the panes of light on the floor
+    const FG = pupFig(), SC = .47 * (1 + .04 * hit) * FG.s, NX = 470 + FG.dx, NY = 510 + br - 6 * hit + FG.dy;      // he sits low in the picture, among the panes of light on the floor
     let E = [0, 0], HD = [0, 300];
     // The window's light falls across him as well: the same four panes, stood up along the beam, kept to his outline.
     const WP = (u, h) => [fx0 - 300 + u * 420 + h * 150, 900 - h * 560], wl = clear * mk_ * (1 - .6 * hold);
@@ -3147,10 +3190,11 @@ const SCENES = {
       const sh = celU('body_seated-side', 'sh') || [-185, 171];
       // Which hand holds it must read at a glance. The near arm is drawn whole and in front: shoulder, elbow back, forearm down to the knee,
       // cigarette in that hand. The far hand stays down behind the legs and comes up past the chest only for the money rub.
-      const rb = Math.max(rub, hold), ph = Math.sin(st.c * (11 + 12 * hold)) * rb;
+      const aE = pupAt('far arm', st, 'cash'), rubE = aE < 0 ? 0 : ss(0, .5, aE) * (1 - ss(3.4, 4.4, aE));                                      // the far arm on its own clock
+      const rb = Math.max(rubE, hold), ph = Math.sin(st.c * (11 + 12 * hold)) * rb;
       const rf = rb > .2 ? ['arm_rub', 'arm_rub_b', 'arm_rub', 'arm_rub_c'][Math.floor(st.c * (9 + 9 * hold)) % 4] : 'arm_rub';                 // three drawn thumb positions, held like cels
       if (rb > .03) {                                                    // the arm is one drawing; its hand is one of three, and the forearm flexes at the elbow with the rub and the voice
-        const fn = CELS[rf] ? rf : 'arm_rub', up_ = ss(0, 1, rb), fy = sh[1] - 14 + 150 * (1 - up_) * (1 - up_), fo = { rot: lerp(.2, -.2 - rub * .1 + ph * (.02 + .03 * hold) - .13 * hold - .1 * hit, ss(0, 1, rb)) + lerp(-.145, .22, ss(.2, 1, rb)), s: .8, ch: 'g', dir: 1 };      // the far arm is drawn a little smaller than the near one
+        const fn = CELS[rf] ? rf : 'arm_rub', up_ = ss(0, 1, rb), fy = sh[1] - 14 + 150 * (1 - up_) * (1 - up_), fo = { rot: lerp(.2, -.2 - rub * .1 + ph * (.02 + .03 * hold) - .13 * hold - .1 * hit, ss(0, 1, rb)) + lerp(-.145, .22, ss(.2, 1, rb)), s: .8, ch: 'g', dir: 1, el: 'far arm' };      // the far arm is drawn a little smaller than the near one
         const P0 = pose(fn, sh[0] + 78, fy, Object.assign({ dry: 1 }, fo)); let far = null;
         if (!P0.none && P0.el && P0.hand && arapMesh(fn)) {
           const vl = typeof VF !== 'undefined' ? VF.l || 0 : 0, vp = typeof VF !== 'undefined' ? VF.p || 0 : 0;
@@ -3159,8 +3203,8 @@ const SCENES = {
         } else far = pose(fn, sh[0] + 78, fy, fo);
         if (far.hand && far.el) HD = [far.hand[0] + (far.hand[0] - far.el[0]) * .3, far.hand[1] + (far.hand[1] - far.el[1]) * .3 - 24]; else HD = far.hand || far.tip || HD; }
       rigHead('profile', 2, 46, .05 - .05 * hold, 0, { mouth: st.mouth, eye: st.blink ? 1 : .35, front: 'g', rim: 'r', flipX: true });       // behind the collar
-      X(0, 0, 0, 1, 1, () => { rlog('body', 'side', {}); if (!drawCel('body_seated-side', { kc: 'r', fc: 'g', auto: 'g', dir: 1 })) fill([-170, 0, -210, 300, -230, 600, 520, 600, 540, 480, 300, 330, 120, 20], matCol('coat', SHIRT), .2, .15); });
-      const near = pose('arm_cig_low', sh[0], sh[1], { flip: true, rot: -.5, ch: 'r', dir: 1 });
+      pupX('body', 0, 0, () => { rlog('body', 'side', {}); if (!drawCel('body_seated-side', { kc: 'r', fc: 'g', auto: 'g', dir: 1 })) fill([-170, 0, -210, 300, -230, 600, 520, 600, 540, 480, 300, 330, 120, 20], matCol('coat', SHIRT), .2, .15); });
+      const near = pose('arm_cig_low', sh[0], sh[1], { flip: true, rot: -.5, ch: 'r', dir: 1, el: 'cigarette arm' });
       E = near.tip; ember(E[0], E[1], .75 + .2 * Math.sin(st.c * 2.2) + .5 * hit);
     });
     GLOW = null;
@@ -3194,14 +3238,15 @@ const SCENES = {
       fill(rect(1380, 110, 170, 230), '#3a2f33', .5); ink(rect(1380, 110, 170, 230), 1, '#1e1618', 1);
     }
     BOIL = b0;
-    const cx = 1060 + 14 * HB.p, cy = 372 - 64 * HB.p, R = 92 * (.5 + .95 * HB.l), ex = cx + Math.cos(ang) * R, ey = cy + Math.sin(ang) * R * .96;
-    const SC = 1.12, BX = 500, BY = 520 + br * 1.5, loc = (x, y) => [(x - BX) / SC, (y - BY) / SC];
+    const HV = pupVal('cigarette arm') || PUP_ZERO;                          // this arm's shoulder stays on the coat: moving it in Puppet Mode moves the circle its hand travels
+    const cx = 1060 + 14 * HB.p + HV.dx, cy = 372 - 64 * HB.p + HV.dy, R = 92 * (.5 + .95 * HB.l) * HV.s, ex = cx + Math.cos(ang) * R, ey = cy + Math.sin(ang) * R * .96;
+    const FG = pupFig(), SC = 1.12 * FG.s, BX = 500 + FG.dx, BY = 520 + br * 1.5 + FG.dy, loc = (x, y) => [(x - BX) / SC, (y - BY) / SC];
     X(BX, BY, 0, SC, SC, () => {
       const [L, Rr] = shPts('torso_back', [[-236, 194], [236, 194]]);
-      pose('arm_hang', L[0], L[1], { flip: true, rot: .05, ch: 'g', dir: 1 });                     // the other arm hangs
+      pose('arm_hang', L[0], L[1], { flip: true, rot: .05, ch: 'g', dir: 1, el: 'hanging arm' });                     // the other arm hangs
       // the raised arm is farther from the lens than his back: its tip rides the circle
       const e = loc(ex, ey), tv = celU('arm_back_raised', 'tip') || [472, -113];
-      const AO = { rot: Math.atan2(e[1] - Rr[1], e[0] - Rr[0]) - Math.atan2(tv[1], tv[0]), ch: 'r', dir: 1, note: 'behind the body' };
+      const AO = { rot: Math.atan2(e[1] - Rr[1], e[0] - Rr[0]) - Math.atan2(tv[1], tv[0]), ch: 'r', dir: 1, box: 'cigarette arm', note: 'behind the body' };
       // its shoulder stays where the coat's shoulder is; the drawing bends at the elbow to carry the hand, which keeps its own shape
       const P0 = pose('arm_back_raised', Rr[0], Rr[1], Object.assign({ dry: 1 }, AO));
       if (P0.none || !P0.tip || !P0.hand || !arapMesh('arm_back_raised')) pose('arm_back_raised', e[0], e[1], Object.assign({ at: 'tip' }, AO));
@@ -3220,7 +3265,7 @@ const SCENES = {
     const dr = d < 0 ? 0 : ss(0, .9, d) * (1 - ss(2.7, 3.5, d)), glow = d < 0 ? 0 : ss(.9, 1.5, d) * (1 - ss(2.4, 2.8, d));
     const exh = d < 0 ? 0 : ss(3.3, 3.8, d) * (1 - ss(7, 11, d)), pt = f < 0 ? 0 : ss(.4, 1.2, f);
     // the door is only left ajar; at the end it opens a little more while the pointer rests on it
-    const DR = SCENES._dr || (SCENES._dr = { v: 0, c: st.c }), want = (f < 0 ? 0 : .13 * ss(.2, 1.8, f)) + (typeof END !== 'undefined' && END.hover ? .27 : 0);
+    const DR = SCENES._dr || (SCENES._dr = { v: 0, c: st.c }), want = ((fD_ => fD_ < 0 ? 0 : .13 * ss(.2, 1.8, fD_))(pupAt('door', st, 'door'))) + (typeof END !== 'undefined' && END.hover ? .27 : 0);
     DR.v += (want - DR.v) * (1 - Math.exp(-clamp(st.c - DR.c, 0, .25) * (want > DR.v ? 1.6 : 1))); DR.c = st.c; const door = DR.v;
     const b0 = BOIL, rc6 = roomCel(6);
     if (!rc6) {
@@ -3229,24 +3274,27 @@ const SCENES = {
       fill(rect(1318, 138, 234, 664), '#2a2430', .3); fill(rect(1336, 156, 198, 646), '#3a3240', .4);
     }
     BOIL = 0;
-    if (door > 0) {
+    if (door > 0) pupX('door', 1435, 480, () => {
       emis(rect(1336 + (1 - door) * 198, 156, door * 198, 646), '#f3cf98', .55);
       fill([1336 + (1 - door) * 198, 802, 1534, 802, 1600, 900, 1200 + (1 - door) * 330, 900], '#8a6a4a', .2, 1);
-    } else if (!rc6) fillA(ell(1356, 480, 7, 7, 6), '#b89a5a');
+      pupBox('door', 1318, 138, 1552, 802);
+    });
+    if (!(door > 0) && !rc6) fillA(ell(1356, 480, 7, 7, 6), '#b89a5a');
     BOIL = b0;
-    const OX = 700, SC = .8, br = Math.sin(st.c * 1.1) * 1.5, NY = 404 + br - shr * 10;
+    const FG = pupFig(), OX = 700 + FG.dx, SC = .8 * FG.s, br = Math.sin(st.c * 1.1) * 1.5, NY = 404 + br - shr * 10 + FG.dy;
     const turn = Math.max(d < 0 ? 0 : ss(0, .6, d), pt), yaw = -.26 + turn * .56, drag = dr > .5, point = pt > .5;
     let E = [0, 0], M = [0, 0];
     X(OX, NY, 0, SC, SC, () => {
       const [L, Rr] = shPts('torso_front', [[-233, 170], [233, 170]]);
       // arms beside the body go under the coat's shoulders
-      const ud = dr, up = pt;                              // how far each change of pose has gone
+      const dE = pupAt('cigarette arm', st, 'drag'), fE = pupAt('free arm', st, 'door');                                                      // each arm on its own clock
+      const ud = dE < 0 ? 0 : ss(0, .9, dE) * (1 - ss(2.7, 3.5, dE)), up = fE < 0 ? 0 : ss(.4, 1.2, fE);                              // how far each change of pose has gone
       const HO = { mouth: dr > .5 ? 0 : exh > .2 && d < 5.6 ? .55 : st.mouth, oh: exh > .2 && d < 5.6, eye: st.blink || (dr > .6 && glow > .2) ? 1 : .1, side: 1, gx: pt * .9 - .2, smirk: pt };
       const hy = 100 + shr * 20, hr = -.03 + shr * .09 - dr * .03;
       M = rigHead('front', 0, hy, hr, yaw, Object.assign({ dry: 1 }, HO));
-      const cigA = ['arm_shrug_cig', L[0], L[1], { rot: lerp(-.3, .1, shr), ch: 'g' }], cigB = ['arm_drag', M[0] - 44, M[1] + 100, { at: 'hand', rot: -.05, ch: 'g', note: 'in front of the body' }];
+      const cigA = ['arm_shrug_cig', L[0], L[1], { rot: lerp(-.3, .1, shr), ch: 'g', el: 'cigarette arm' }], cigB = ['arm_drag', M[0] - 44, M[1] + 100, { at: 'hand', rot: -.05, ch: 'g', el: 'cigarette arm', note: 'in front of the body' }];
       let AL = ud < .45 ? poseTween(cigA, cigB, ud, .45) : null;                       // the raised arm is in front of the coat, so it takes over as the hand reaches the coat's edge
-      poseTween(['arm_shrug', Rr[0], Rr[1], { rot: lerp(.27, -.12, shr), ch: 'r' }], ['arm_point', Rr[0], Rr[1], { rot: -.38, ch: 'r' }], up);
+      poseTween(['arm_shrug', Rr[0], Rr[1], { rot: lerp(.27, -.12, shr), ch: 'r', el: 'free arm' }], ['arm_point', Rr[0], Rr[1], { rot: -.38, ch: 'r', el: 'free arm' }], up);
       rigTorso('front', { side: 1, drop: 100 });
       // the head sinks toward the shoulders in the shrug, and turns to the hand for the drag
       M = rigHead('front', 0, hy, hr, yaw, HO);
@@ -3594,6 +3642,422 @@ function bgPlay() {
 }
 
 /* ============================================================
+   PUPPET MODE. Everything placed on the stage is an element with a name. An element can be moved, sized, turned and
+   put in front of or behind its neighbours, for the whole panel, at one of its named moments, or at a key set at any
+   time. Its named moments can be dragged to new times. All of it is kept in this browser only (localStorage), with an
+   undo history that survives a reload, named versions, and a file to keep or load.
+
+   How it reaches the picture:
+   - position, size and turn are added where an element is placed (pose, rigHead, pupX, the scene's own variables), so
+     everything that hangs from it (an ember, a light, the smoke) follows;
+   - a named moment dragged to a new time bends that element's own clock (pupET, pupAt): its drawn motion is unchanged
+     and simply happens when asked;
+   - a change of layer needs the scene's drawing calls recorded per element and played back in the new order
+     (pupBegin, pupEnd). That is done only in a panel where some layer has been changed.
+   ============================================================ */
+const PUP = { on: false, data: { v: 1, scenes: {} }, cur: null, boxes: {}, order: [], stack: [], dstack: [], frames: {}, defs: {}, grids: {}, pinMode: false, rec: null, scrub: false, noBox: false,
+  sel: null, mom: null, key: null, keyMode: false, flat: true, t: 0, playing: false, hist: [], hi: -1, versions: [], dirty: false };
+const PUP_STORE = 'uts.puppet', PUP_PAINT = new Set(['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'drawImage', 'fillText', 'strokeText', 'putImageData']);
+const PUP_ZERO = { dx: 0, dy: 0, s: 1, r: 0, z: 0, b: 0 };
+const PUP_RIGID = ['figure', 'room', 'moon', 'door', 'the end', 'credit', 'lighter'];      // moved, sized and turned, but not bent or pinned
+let PDEF = null;                                                                          // the deformation of the element being drawn, if it has one
+
+// Named moments: [key, label, time in the built-in motion, pinned]. A pinned moment is where the element has to meet
+// something (lips, a resting place): unless it is given its own adjustment, adjustments at other moments ease to nothing there.
+function pupBeat(scene, act) { const i = SEGS.findIndex(s => s.scene === scene); if (i < 0) return null; const T = segTimes(i), j = SEGS[i].beats.findIndex(b => b.act === act); return j < 0 ? null : T[j].t; }
+const MOMENTS = {
+  light: { hand: () => { const L = SEGS[0]._len || 30.85; return [['rise', 'starts up', 3.7, 1], ['mouth', 'reaches the mouth', 6.0, 1], ['take', 'takes it', 6.25, 1], ['held', 'held away', 7.5], ['sw1', 'to the pinch', 12.2],
+    ['sw2', 'to two fingers', 19.2], ['sw3', 'to the pinch', 24.4], ['sw4', 'to two fingers', 28.4], ['back', 'starts back', L + .2], ['ret', 'returns it', L + 1.7, 1], ['gone', 'gone', L + 4.6, 1]]; } },
+  above: { 'cigarette arm': () => { const b = pupBeat('above', 'blow'); return b == null ? [] : [['up0', 'lifts', b, 1], ['up1', 'at the lips', b + .7], ['dn0', 'lowers', b + 2.2], ['dn1', 'down', b + 3.2, 1]]; } },
+  lotus: { 'far arm': () => { const b = pupBeat('lotus', 'cash'); return b == null ? [] : [['up0', 'comes up', b, 1], ['up1', 'rubbing', b + .5], ['dn0', 'lowers', b + 3.4], ['dn1', 'gone', b + 4.4, 1]]; } },
+  shrug: { 'cigarette arm': () => { const b = pupBeat('shrug', 'drag'); return b == null ? [] : [['up0', 'lifts', b, 1], ['up1', 'at the lips', b + .9], ['dn0', 'lowers', b + 2.7], ['dn1', 'down', b + 3.5, 1]]; },
+    'free arm': () => { const b = pupBeat('shrug', 'door'); return b == null ? [] : [['p0', 'starts to point', b + .4, 1], ['p1', 'pointing', b + 1.2]]; },
+    door: () => { const b = pupBeat('shrug', 'door'); return b == null ? [] : [['o0', 'starts to open', b + .2, 1], ['o1', 'ajar', b + 1.8]]; } } };
+const pupMoments = (scene, id) => (MOMENTS[scene] && MOMENTS[scene][id] ? MOMENTS[scene][id]() : []);
+const pupEntry = (scene, id) => { const sc = PUP.data.scenes[scene]; return sc && sc[id] || null; };
+// the element's moments with the times they are now set to
+function pupMarks(scene, id) { const e = pupEntry(scene, id), mk = e && e.marks || {}; return pupMoments(scene, id).map(m => ({ k: m[0], label: m[1], d: m[2], pin: !!m[3], u: mk[m[0]] === undefined ? m[2] : mk[m[0]] })); }
+
+// The element's own clock: scene time in, built-in time out. Straight through unless a moment has been moved.
+function pupET(id, t) {
+  const c = PUP.cur; if (!c) return t; const e = pupEntry(c.scene, id); if (!e || !e.marks) return t;
+  const M = pupMarks(c.scene, id); if (!M.length) return t;
+  if (t <= M[0].u) return t - M[0].u + M[0].d;
+  for (let i = 0; i + 1 < M.length; i++) if (t < M[i + 1].u) { const f = (t - M[i].u) / Math.max(1e-4, M[i + 1].u - M[i].u); return M[i].d + f * (M[i + 1].d - M[i].d); }
+  const L = M[M.length - 1]; return t - L.u + L.d;
+}
+// How long ago an act began, on the element's own clock (the scenes' st.at, bent the same way).
+function pupAt(id, st, act) {
+  const c = PUP.cur; if (!c || st.peek || !pupEntry(c.scene, id) || !pupEntry(c.scene, id).marks) return st.at(act);
+  const b = pupBeat(c.scene, act); if (b == null) return st.at(act); const te = pupET(id, st.t); return te >= b ? te - b : -1;
+}
+// The element's adjustment now: {dx, dy (frame px), s (times), r (radians, clockwise on screen), z (layers)} or null when untouched.
+function pupVal(id) {
+  const c = PUP.cur; if (!c) return null; const e = pupEntry(c.scene, id); if (!e) return null;
+  const b = Object.assign({}, PUP_ZERO, e.base), K = pupKeys(c.scene, id, e);
+  if (!K.length) return b;
+  const Z2 = [0, 0], P_ = {}, bp = b.p || {};
+  const t = c.t; let k0 = K[0], k1 = K[0];
+  for (let i = 0; i < K.length; i++) { if (K[i].at <= t) { k0 = K[i]; k1 = K[Math.min(K.length - 1, i + 1)]; } }
+  if (t <= K[0].at) k0 = k1 = K[0];
+  const f = k1.at > k0.at ? ss(0, 1, (t - k0.at) / (k1.at - k0.at)) : 0, g = (a, n, d) => a[n] === undefined ? d : a[n];
+  let z = 0; for (const k of K) if (k.at <= t && k.z !== undefined) z = k.z;
+  for (const n of new Set(Object.keys(bp).concat(Object.keys(k0.p || {}), Object.keys(k1.p || {})))) { const B = bp[n] || Z2, A0 = (k0.p || {})[n] || Z2, A1 = (k1.p || {})[n] || Z2; P_[n] = [B[0] + lerp(A0[0], A1[0], f), B[1] + lerp(A0[1], A1[1], f)]; }
+  return { b: b.b + lerp(g(k0, 'b', 0), g(k1, 'b', 0), f), p: P_, dx: b.dx + lerp(g(k0, 'dx', 0), g(k1, 'dx', 0), f), dy: b.dy + lerp(g(k0, 'dy', 0), g(k1, 'dy', 0), f), s: b.s * lerp(g(k0, 's', 1), g(k1, 's', 1), f), r: b.r + lerp(g(k0, 'r', 0), g(k1, 'r', 0), f), z: b.z + z };
+}
+// The element's keys in time order: its own, plus a still key at each pinned moment that has none.
+function pupKeys(scene, id, e) {
+  const M = pupMarks(scene, id), at = k => k.m !== undefined ? (M.find(m => m.k === k.m) || {}).u : k.t, K = [];
+  for (const k of e.keys || []) { const a = at(k); if (a !== undefined) K.push(Object.assign({ at: a }, k)); }
+  if (K.length) for (const m of M) if (m.pin && !K.some(k => k.m === m.k)) K.push({ at: m.u, m: m.k, pinOnly: 1 });
+  return K.sort((a, b) => a.at - b.at);
+}
+// A move given on screen, in the units of whatever frame is being drawn in now. [x, y, +1 or -1 if that frame is mirrored]
+function pupLocal(dx, dy) { const T = rA.getTransform(), k = RW / W, X_ = dx * k, Y_ = dy * k, det = T.a * T.d - T.b * T.c || 1; return [(T.d * X_ - T.c * Y_) / det, (-T.b * X_ + T.a * Y_) / det, det < 0 ? -1 : 1]; }
+const pupFig = () => pupVal('figure') || PUP_ZERO;
+
+/* ---------- which element is being drawn (for its outline on the stage, and for its layer) ---------- */
+function pupPush(id) { PUP.stack.push(id); PUP.dstack.push(null); PDEF = null; if (PUP.rec) pupSeg(id); if (PUP.on && !PUP.noBox) { const i = PUP.order.indexOf(id); if (i >= 0) PUP.order.splice(i, 1); PUP.order.push(id); } }
+function pupPop() { PUP.stack.pop(); PUP.dstack.pop(); PDEF = PUP.dstack.length ? PUP.dstack[PUP.dstack.length - 1] : null; if (PUP.rec) pupSeg(PUP.stack.length ? PUP.stack[PUP.stack.length - 1] : null); }
+function pupBox(id, x0, y0, x1, y1) { if (!PUP.on || PUP.noBox) return; x0 = Math.max(4, x0); y0 = Math.max(4, y0); x1 = Math.min(W - 4, x1); y1 = Math.min(H - 4, y1); if (x1 - x0 < 8 || y1 - y0 < 8) return; const b = PUP.boxes[id]; PUP.boxes[id] = b ? [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)] : [x0, y0, x1, y1]; }
+// the box of a drawing being drawn now: its own extent, through the transform in force
+// the outline of an element from a few of its points (in the frame being drawn in), with room round them
+function pupPtsBox(id, pts, pad) { if (!PUP.on || PUP.noBox) return; const T = rA.getTransform(), k = W / RW; let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9;
+  for (const p of pts) { if (!p) continue; const px = (T.a * p[0] + T.c * p[1] + T.e) * k, py = (T.b * p[0] + T.d * p[1] + T.f) * k; X0 = Math.min(X0, px); X1 = Math.max(X1, px); Y0 = Math.min(Y0, py); Y1 = Math.max(Y1, py); }
+  if (X1 >= X0) pupBox(id, X0 - pad, Y0 - pad, X1 + pad, Y1 + pad); }
+function pupCelBox(c) {
+  if (!PUP.on || PUP.noBox || PUP.noCel || !PUP.stack.length) return; const id = PUP.stack[PUP.stack.length - 1];
+  if (!c._bb) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const it of c.items) { if (!it.d || it.role !== 'draw' && it.role !== 'emit') continue; const v = (it.d.match(/-?[\d.]+/g) || []).map(Number);
+      for (let i = 0; i + 1 < v.length; i += 2) { const x = it.m.a * v[i] + it.m.c * v[i + 1] + it.m.e, y = it.m.b * v[i] + it.m.d * v[i + 1] + it.m.f; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    c._bb = x1 > x0 ? [x0, y0, x1, y1] : [0, 0, c.w, c.h]; }
+  const T = rA.getTransform(), k = W / RW, b = c._bb; let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9;
+  for (const [x, y] of [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) { const px = (T.a * x + T.c * y + T.e) * k, py = (T.b * x + T.d * y + T.f) * k; X0 = Math.min(X0, px); X1 = Math.max(X1, px); Y0 = Math.min(Y0, py); Y1 = Math.max(Y1, py); }
+  pupBox(id, X0, Y0, X1, Y1);
+}
+// Draw fn as the element id, moved, sized and turned about (px, py) by its adjustment. For things placed by plain drawing code.
+function pupX(id, px, py, fn) {
+  const v = pupVal(id); pupPush(id);
+  const run = () => { if (!PUP_RIGID.includes(id)) pupFrame(px, py); fn(); };
+  if (v && (v.dx || v.dy || v.r || v.s !== 1)) { const d = pupLocal(v.dx, v.dy); X(px + d[0], py + d[1], v.r * d[2], v.s, v.s, () => X(-px, -py, 0, 1, 1, run)); } else run();
+  pupPop();
+}
+
+/* ---------- deformation: the rig tool's two malleable layers (image-to-rig, references/malleability.md), live ----------
+   Both are the identity when unused, and both ride in the element's own frame, so they travel with it.
+   - bend (the tool's soft joint): every point is turned about the element's pivot by a share of the bend that grows with its
+     distance from the pivot (none inside `pin`, all of it past `reach`). Each circle round the pivot turns whole, so area is kept
+     and nothing can fold.
+   - pins (the tool's key shapes): a grid laid over the element is solved as rigid as possible (arap.js) with a handle at each pin.
+     A dragged pin pulls the drawing; the other pins hold. The tool solves these once when a rig is bound and blends them;
+     here the solve runs each frame, since this piece already carries the solver. */
+// Called where an element's own frame begins: its origin (or px, py in it) is the pivot.
+function pupFrame(px = 0, py = 0) {
+  const id = PUP.stack[PUP.stack.length - 1], c = PUP.cur; if (!id || !c) return;
+  const e = pupEntry(c.scene, id), show = PUP.on && !PUP.noBox, has = e && (e.soft || (e.pins && e.pins.length));
+  if (!show && !has) return;
+  const E = rA.getTransform().translate(px, py); if (show) PUP.frames[id] = E;
+  if (!has) return; const v = pupVal(id); if (!v) return;
+  let G = null, V = null;
+  if (e.pins && e.pins.length && e.grid && v.p && e.pins.some(q => v.p[q.k] && (v.p[q.k][0] || v.p[q.k][1])) && (G = pupGrid(c.scene, id, e))) {
+    const T = {}; for (const q of e.pins) { const d = v.p[q.k] || [0, 0]; T[q.k] = [q.at[0] - e.grid.x0 + d[0], q.at[1] - e.grid.y0 + d[1]]; } V = arapSolve(G, T); }
+  const b = e.soft && v.b ? clamp(v.b, -1.4, 1.4) * (E.a * E.d - E.b * E.c < 0 ? -1 : 1) : 0;
+  if (!V && !b) return;
+  PDEF = PUP.dstack[PUP.dstack.length - 1] = { E, Ei: E.inverse(), G, V, g: e.grid, b, soft: e.soft, m: null, mi: null };
+  if (show) PUP.defs[id] = PDEF;
+}
+function pupGrid(scene, id, e) {
+  const key = scene + '|' + id, sig = JSON.stringify([e.grid, e.pins.map(q => [q.k, q.at])]), c = PUP.grids[key]; if (c && c.sig === sig) return c.M;
+  const g = e.grid, hp = {}; for (const q of e.pins) hp[q.k] = [q.at[0] - g.x0, q.at[1] - g.y0];
+  const M = arapGrid(g.cell, g.nx, g.ny, new Uint8Array(g.nx * g.ny).fill(1), hp); PUP.grids[key] = { sig, M }; return M;
+}
+// One point of the element, in its own frame: pins first, then the bend.
+function pupDefPt(D, x, y, out, o) {
+  if (D.V) { arapPoint(D.G, D.V, x - D.g.x0, y - D.g.y0, out, o); x = out[o] + D.g.x0; y = out[o + 1] + D.g.y0; }
+  if (D.b) { const a = D.b * ss(D.soft.pin, D.soft.reach, Math.hypot(x, y)), c = Math.cos(a), s = Math.sin(a), X_ = x * c - y * s; y = x * s + y * c; x = X_; }
+  out[o] = x; out[o + 1] = y;
+}
+
+/* ---------- layers: record each element's drawing calls, play them back in the order asked for ---------- */
+function pupProxy(real, ci) {
+  const cache = {};
+  return new Proxy(real, {
+    get(t, p) { const v = t[p]; if (typeof v !== 'function') return v;
+      return cache[p] || (cache[p] = function (...a) { const r = PUP.rec; if (r) { r.cur.ops.push([ci, p, a]); if (PUP_PAINT.has(p)) return undefined; } return v.apply(t, a); }); },
+    set(t, p, v) { t[p] = v; const r = PUP.rec; if (r) r.cur.ops.push([ci, '=', p, v]); return true; } });
+}
+const PXA = pupProxy(rA, 0), PXD = pupProxy(rD, 1);
+const pupState = g => ({ t: g.getTransform(), a: g.globalAlpha, c: g.globalCompositeOperation, f: g.fillStyle, s: g.strokeStyle, w: g.lineWidth });
+function pupSeg(id) { const r = PUP.rec; r.cur = { id, ops: [], base: [pupState(rA), pupState(rD)] }; r.segs.push(r.cur); }
+function pupBegin(scene, t, peek) {
+  PUP.cur = { scene, t }; PUP.noBox = !!peek; PUP.stack.length = 0;
+  PUP.dstack.length = 0; PDEF = null;
+  if (!peek) { PUP.boxes = {}; PUP.order = []; PUP.frames = {}; PUP.defs = {}; }
+  const sc = PUP.data.scenes[scene]; let lay = false;
+  if (sc) for (const e of Object.values(sc)) { if (e.base && e.base.z) lay = true; for (const k of e.keys || []) if (k.z) lay = true; }
+  if (lay) { PUP.rec = { segs: [], cur: null }; pupSeg(null); gA = PXA; gD = PXD; }
+}
+function pupEnd() {
+  const r = PUP.rec; if (!r) return; PUP.rec = null; gA = rA; gD = rD;
+  const S_ = r.segs.filter(s => s.ops.length), n = S_.length, key = S_.map((s, i) => i);
+  S_.forEach((s, i) => { if (!s.id) return; const v = pupVal(s.id), z = v ? Math.round(v.z) : 0; if (!z) return;
+    const dir = z > 0 ? 1 : -1; let j = i, passed = 0;
+    while (passed < Math.abs(z)) { j += dir; if (j < 0 || j >= n) break; if (S_[j].id === 'room') { j -= dir; break; } if (S_[j].id && S_[j].id !== s.id) passed++; }      // nothing goes behind the room
+    key[i] = Math.max(-1, Math.min(n, j)) + dir * .5 + i * 1e-4; });
+  const G = [rA, rD];
+  for (const i of S_.map((s, i) => i).sort((a, b) => key[a] - key[b])) { const s = S_[i], depth = [0, 0];
+    G.forEach((g, ci) => { const b = s.base[ci]; g.save(); g.setTransform(b.t); g.globalAlpha = b.a; g.globalCompositeOperation = b.c; g.fillStyle = b.f; g.strokeStyle = b.s; g.lineWidth = b.w; });
+    for (const op of s.ops) { const g = G[op[0]];
+      if (op[1] === '=') g[op[2]] = op[3];
+      else if (op[1] === 'save') { depth[op[0]]++; g.save(); }
+      else if (op[1] === 'restore') { if (depth[op[0]] > 0) { depth[op[0]]--; g.restore(); } }
+      else g[op[1]].apply(g, op[2]); }
+    G.forEach((g, ci) => { while (depth[ci]-- > 0) g.restore(); g.restore(); }); }
+}
+// 'the end' and the credit are page text over the picture: moved with the same numbers
+function pupDom() {
+  const r = $('#stage').getBoundingClientRect(), k = r.width / W;
+  for (const [id, sel] of [['the end', '#theend'], ['credit', '#end']]) { const el = $(sel), v = PUP.cur && PUP.cur.scene === 'shrug' ? pupVal(id) : null;
+    el.style.translate = v ? `${v.dx * k}px ${v.dy * k}px` : ''; el.style.scale = v && v.s !== 1 ? String(v.s) : ''; el.style.rotate = v && v.r ? `${v.r}rad` : '';
+    if (PUP.on && PUP.cur && PUP.cur.scene === 'shrug' && !PUP.cur.peek) { const L = SEGS[si]._len || 0, t = PUP.playing ? segT : PUP.t; el.classList.toggle('on', t > L + (id === 'credit' ? 3 : 1.5)); }      // in Puppet Mode the ending's words come by time alone
+    if (PUP.on && PUP.cur && PUP.cur.scene === 'shrug' && el.classList.contains('on')) { const b = el.getBoundingClientRect(); if (!PUP.order.includes(id)) PUP.order.push(id); pupBox(id, (b.left - r.left) / k, (b.top - r.top) / k, (b.right - r.left) / k, (b.bottom - r.top) / k); } }
+}
+
+/* ---------- keeping: this browser only, with a history ---------- */
+function pupLoad() { try { const o = JSON.parse(localStorage.getItem(PUP_STORE) || 'null'); if (o && o.data && o.data.scenes) { PUP.data = o.data; PUP.hist = o.hist || []; PUP.hi = o.hi === undefined ? PUP.hist.length - 1 : o.hi; PUP.versions = o.versions || []; PUP.keyMode = !!o.keyMode; } } catch (e) {}
+  if (!PUP.hist.length) { PUP.hist = [JSON.stringify(PUP.data)]; PUP.hi = 0; } }
+function pupSave() { try { const cut = Math.max(0, PUP.hist.length - 150); localStorage.setItem(PUP_STORE, JSON.stringify({ data: PUP.data, hist: PUP.hist.slice(cut), hi: Math.max(0, PUP.hi - cut), versions: PUP.versions.slice(-30), keyMode: PUP.keyMode })); return true; } catch (e) { return false; } }
+// one finished change: a step in the history
+function pupCommit() { pupClean(); const j = JSON.stringify(PUP.data); if (j === PUP.hist[PUP.hi]) return; PUP.hist.length = PUP.hi + 1; PUP.hist.push(j); if (PUP.hist.length > 150) PUP.hist.shift(); PUP.hi = PUP.hist.length - 1; pupSave(); pupSync(); }
+function pupStep(d) { const i = PUP.hi + d; if (i < 0 || i >= PUP.hist.length) return; PUP.hi = i; PUP.data = JSON.parse(PUP.hist[i]); pupSave(); pupRender(); }
+// entries that say nothing are dropped, so an untouched element is truly untouched
+function pupClean() { for (const [sn, sc] of Object.entries(PUP.data.scenes)) { for (const [id, e] of Object.entries(sc)) {
+    const pk = new Set((e.pins || []).map(q => q.k)), pz = k => { if (!k.p) return false; for (const n of Object.keys(k.p)) if (!pk.has(n) || !(k.p[n][0] || k.p[n][1])) delete k.p[n]; if (!Object.keys(k.p).length) { delete k.p; return false; } return true; };
+    if (e.keys) { e.keys = e.keys.filter(k => { const p = pz(k); if (!k.b) delete k.b; return k.dx || k.dy || k.r || (k.s !== undefined && k.s !== 1) || k.z || k.b || p; }); if (!e.keys.length) delete e.keys; }
+    if (e.base) { const p = pz(e.base); if (!e.base.b) delete e.base.b; if (!e.base.dx && !e.base.dy && !e.base.r && !e.base.z && !e.base.b && !p && (e.base.s === undefined || e.base.s === 1)) delete e.base; }
+    if (e.pins && !e.pins.length) { delete e.pins; delete e.grid; }
+    if (e.soft && !(e.base && e.base.b) && !(e.keys || []).some(k => k.b)) delete e.soft;
+    if (e.marks) { const D = pupMoments(sn, id); for (const k of Object.keys(e.marks)) { const m = D.find(q => q[0] === k); if (!m || Math.abs(m[2] - e.marks[k]) < .005) delete e.marks[k]; } if (!Object.keys(e.marks).length) delete e.marks; }
+    if (!e.base && !e.keys && !e.marks && !e.pins) delete sc[id]; } if (!Object.keys(sc).length) delete PUP.data.scenes[sn]; } }
+
+/* ---------- the mode itself (not in the public page) ---------- */
+const pupScene = () => SEGS[si].scene, pupLen = () => (SEGS[si]._len || 10) + (si === SEGS.length - 1 ? 9 : 6);
+function pupEnsure(id) { const sn = pupScene(), sc = PUP.data.scenes[sn] || (PUP.data.scenes[sn] = {}); return sc[id] || (sc[id] = {}); }
+// what an edit changes: the chosen moment's key, a key at the playhead (keyframes on), or the whole panel
+function pupTarget(make) {
+  const id = PUP.sel; if (!id) return null; const e = make ? pupEnsure(id) : pupEntry(pupScene(), id); if (!e) return null;
+  const want = PUP.mom ? k => k.m === PUP.mom : PUP.keyMode ? k => k.t !== undefined && Math.abs(k.t - PUP.t) < .06 : null;
+  if (!want) return make ? (e.base || (e.base = {})) : e.base || null;
+  let k = (e.keys || []).find(want);
+  if (!k && make) { PUP.cur = { scene: pupScene(), t: PUP.t }; const now = pupVal(id) || PUP_ZERO, b = Object.assign({}, PUP_ZERO, e.base);       // a new key starts from what is showing, so nothing jumps
+    k = Object.assign(PUP.mom ? { m: PUP.mom } : { t: +PUP.t.toFixed(2) }, { dx: now.dx - b.dx, dy: now.dy - b.dy, s: now.s / (b.s || 1), r: now.r - b.r }); if (now.b - (b.b || 0)) k.b = now.b - (b.b || 0);
+    for (const n of Object.keys(now.p || {})) { const B = (b.p || {})[n] || [0, 0], d = [now.p[n][0] - B[0], now.p[n][1] - B[1]]; if (d[0] || d[1]) (k.p || (k.p = {}))[n] = d; } (e.keys || (e.keys = [])).push(k); }
+  return k || null;
+}
+function pupEdit(fn) { const k = pupTarget(true); if (!k) return; fn(k); for (const n of ['dx', 'dy', 'r', 'b']) if (k[n] !== undefined) k[n] = +(+k[n]).toFixed(n === 'r' || n === 'b' ? 4 : 1); if (k.b !== undefined) k.b = clamp(k.b, -1.4, 1.4); if (k.p) for (const n of Object.keys(k.p)) k.p[n] = [+k.p[n][0].toFixed(1), +k.p[n][1].toFixed(1)]; if (k.s !== undefined) k.s = +clamp(k.s, .2, 4).toFixed(3); pupRender(); }
+let pupRaf = 0;
+function pupRender() { if (!PUP.on) return; if (pupRaf) return; pupRaf = requestAnimationFrame(() => { pupRaf = 0; pupDraw(); }); }
+function pupDraw() {
+  if (!PUP.on) return;
+  if (!PUP.playing) { PUP.scrub = true; try { window.__uts.set(si, PUP.t, { mode: 'play' }); } finally { PUP.scrub = false; } frozen = true; if (voice) try { voice.pause(); } catch (e) {} }
+  pupSync();
+}
+function pupFigBox() { let b = null; for (const [id, q] of Object.entries(PUP.boxes)) { if (['moon', 'door', 'the end', 'credit', 'room', 'lighter'].includes(id)) continue; b = b ? [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])] : q.slice(); } return b; }
+const pupBoxOf = id => id === 'figure' ? pupFigBox() : id === 'room' ? [8, 8, W - 8, H - 8] : PUP.boxes[id] || null;
+// front to back; then the elements this panel has that are out of the picture at this moment (they have moments or adjustments)
+const pupIds = () => { const sn = pupScene(), seen = PUP.order.filter(id => id !== 'room').slice().reverse(), more = Object.keys(MOMENTS[sn] || {}).concat(Object.keys(PUP.data.scenes[sn] || {})).filter((id, i, a) => id !== 'room' && id !== 'figure' && !seen.includes(id) && a.indexOf(id) === i); return ['figure'].concat(seen, more, ['room']); };
+
+function pupInit() {
+  pupLoad(); if (window.PUBLIC) { PUP.data = { v: 1, scenes: {} }; return; }
+  const st = $('#stage'), mk = (tag, attrs, html) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); if (html !== undefined) e.innerHTML = html; return e; };
+  const btn = mk('button', { type: 'button', class: 'btn', id: 'pupBtn', 'data-tip': 'puppet\n\nMove, size, turn, layer and retime everything on stage. Kept in this browser. P' }, 'Puppet'); $('#styleBtn').after(btn);
+  const ov = mk('canvas', { id: 'pupOv' }), dock = mk('div', { id: 'pupDock' }), list = mk('div', { id: 'pupList' }); st.append(ov, list); document.body.append(dock);        // the dock sits under the picture, which makes room for it
+  dock.innerHTML = `<div class="pr1"><button type="button" class="tile act" id="ppPrev" data-tip="panel\n\nThe panel before.">◂</button><span id="ppPanel"></span><button type="button" class="tile act" id="ppNext" data-tip="panel\n\nThe panel after.">▸</button>
+    <button type="button" class="tile act" id="ppPlay" data-tip="play\n\nPlays from the playhead. Space">play</button><span id="ppTime"></span><div id="ppTrack"><i class="ph"></i></div></div>
+   <div class="pr2"><b id="ppName">nothing chosen</b><span class="grp" id="ppScope"></span>
+    <span class="grp"><span class="mn">size</span><button type="button" class="tile act" data-a="s-">−</button><button type="button" class="tile act" data-a="s+">+</button></span>
+    <span class="grp"><span class="mn">turn</span><button type="button" class="tile act" data-a="r-">⟲</button><button type="button" class="tile act" data-a="r+">⟳</button></span>
+    <span class="grp" id="ppLayG"><span class="mn">layer</span><button type="button" class="tile act" data-a="z-" data-tip="back\n\nOne element further back. [">back</button><button type="button" class="tile act" data-a="z+" data-tip="forward\n\nOne element further forward. ]">fwd</button><span id="ppZ"></span></span>
+    <span class="grp" id="ppBendG"><span class="mn">bend</span><button type="button" class="tile act" data-a="b-" data-tip="bend\n\nBends the drawing about its pivot: still at the pivot, turned at the far end. Nothing can fold.">⟲</button><button type="button" class="tile act" data-a="b+" data-tip="bend\n\nBends the drawing about its pivot: still at the pivot, turned at the far end. Nothing can fold.">⟳</button><span id="ppB"></span></span>
+    <span class="grp" id="ppPinG"><button type="button" class="tile act" id="ppPins" aria-pressed="false" data-tip="pins\n\nOn: a click on the chosen element sets a pin. Drag a pin to pull the drawing; the other pins hold. Alt-click removes one. W">pins</button></span>
+    <button type="button" class="tile act" data-a="clear" data-tip="clear\n\nRemoves this adjustment (the chosen moment, key, or the whole-panel one).">clear</button>
+    <button type="button" class="tile act" data-a="resetEl" data-tip="reset element\n\nPuts this element back as built, here in this panel. Click twice.">reset element</button>
+    <span class="sp"></span>
+    <button type="button" class="tile act" id="ppFlat" aria-pressed="true" data-tip="flat\n\nOn: the drawing in flat colour, so every part can be seen. Off: the finished look.">flat</button>
+    <button type="button" class="tile act" id="ppKeys" aria-pressed="false" data-tip="keyframes\n\nOn: an edit away from a named moment sets a key at the playhead.">keyframes</button>
+    <button type="button" class="tile act" data-a="undo" data-tip="undo\n\n⌘Z">undo</button><button type="button" class="tile act" data-a="redo" data-tip="redo\n\n⇧⌘Z">redo</button><span id="ppHist"></span>
+    <button type="button" class="tile act" id="ppVer" data-tip="versions\n\nKeep the whole set-up under a name, or go back to one.">versions</button>
+    <button type="button" class="tile act" data-a="done" data-tip="done\n\nLeaves Puppet Mode and plays on. Esc">done</button></div>
+   <div id="ppVers" hidden><div class="row"><input id="ppVname" placeholder="name this version" maxlength="40"><button type="button" class="tile act" data-a="keepV">keep</button><span class="sp"></span>
+     <button type="button" class="tile act" data-a="file" data-tip="file\n\nDownloads the whole set-up, with its versions, as a file.">save file</button><label class="tile act" for="ppLoad" data-tip="load\n\nLoads a set-up file. It becomes one step in the history.">load file</label><input type="file" id="ppLoad" accept="application/json,.json" hidden>
+     <button type="button" class="tile act" data-a="resetPanel" data-tip="reset panel\n\nEverything in this panel back as built. Click twice.">reset panel</button><button type="button" class="tile act" data-a="resetAll" data-tip="reset all\n\nEvery panel back as built. Click twice.">reset all</button></div><div id="ppVlist"></div></div>`;
+  const track = $('#ppTrack'), tOf = e => { const r = track.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width) * pupLen(); };
+  // in-place confirm: the second click within three seconds does it
+  const sure = (b, fn) => { if (b._sure) { clearTimeout(b._sure); b._sure = 0; b.textContent = b._txt; fn(); } else { b._txt = b.textContent; b.textContent = 'sure?'; b._sure = setTimeout(() => { b._sure = 0; b.textContent = b._txt; }, 3000); } };
+  const toggle = on => {
+    if (on === PUP.on) return; PUP.on = on; document.documentElement.classList.toggle('pup', on); btn.setAttribute('aria-pressed', String(on));
+    if (on) { if (mode === 'title' || mode === 'unlit' || mode === 'mark') { si = 0; PUP.t = 8; } else PUP.t = Math.min(segT, pupLen());
+      audioInit(); $('#title').classList.remove('on'); $('#panel').classList.remove('on'); PUP.playing = false; PUP.sel = PUP.mom = null; pupDraw(); }
+    else { PUP.playing = false; PUP.sel = null; $('#end').classList.toggle('on', !!endShown); frozen = false; lastNow = performance.now(); window.__uts.set(si, PUP.t, { mode: 'play' }); octx.clearRect(0, 0, ov.width, ov.height); }
+  };
+  PUP.toggle = toggle;
+  // tips for the dock and the list: the name, then one line, above the control
+  { const tip = $('#tip'); let tm = 0, cur = null; const hide = () => { clearTimeout(tm); cur = null; tip.classList.remove('on'); };
+    for (const P of [dock, list]) { P.addEventListener('pointerover', e => { const t = e.target.closest('[data-tip]'); if (t === cur) return; hide(); cur = t; if (!t) return;
+        tm = setTimeout(() => { const parts = t.dataset.tip.split('\n'), r = t.getBoundingClientRect(); tip.textContent = ''; const b = document.createElement('b'); b.textContent = parts[0]; tip.appendChild(b);
+          if (parts[2]) { const sp = document.createElement('span'); sp.textContent = parts[2]; tip.appendChild(sp); }
+          tip.style.right = 'auto'; tip.style.left = clamp(r.left, 8, innerWidth - 216) + 'px'; tip.style.top = Math.max(8, r.top - 74) + 'px'; tip.classList.add('on'); }, 380); });
+      P.addEventListener('pointerleave', hide); P.addEventListener('pointerdown', hide); } }
+  const octx = ov.getContext('2d');
+  // ----- what the dock and the overlay show
+  PUP.sync = () => {
+    if (!PUP.on) return; const sn = pupScene(), L = pupLen(), id = PUP.sel;
+    $('#ppPanel').textContent = `panel ${si + 1}`; $('#ppTime').textContent = `${PUP.t.toFixed(1)} / ${L.toFixed(1)} s`; $('#ppPlay').textContent = PUP.playing ? 'pause' : 'play'; $('#ppKeys').setAttribute('aria-pressed', String(PUP.keyMode));
+    $('#ppHist').textContent = `${PUP.hi + 1}/${PUP.hist.length}`; $('#ppName').textContent = id || 'nothing chosen';
+    track.querySelectorAll('.pm,.pk').forEach(e => e.remove()); track.querySelector('.ph').style.left = (PUP.t / L * 100) + '%';
+    track.style.setProperty('--end', ((SEGS[si]._len || L) / L * 100) + '%');
+    const sc = $('#ppScope'); sc.innerHTML = '';
+    if (id) { const M = pupMarks(sn, id), e = pupEntry(sn, id) || {}, keys = e.keys || [];
+      for (const m of M) { const k = keys.find(q => q.m === m.k), el = mk('i', { class: 'pm' + (PUP.mom === m.k ? ' on' : '') + (k ? ' set' : '') + (Math.abs(m.u - m.d) > .005 ? ' moved' : ''), 'data-m': m.k, 'data-tip': `${m.label}\n\n${m.u.toFixed(2)} s${Math.abs(m.u - m.d) > .005 ? ' (built at ' + m.d.toFixed(2) + ')' : ''}. Click to adjust it here; drag to retime.` }); el.style.left = (m.u / L * 100) + '%'; track.append(el); }
+      keys.forEach((k, i) => { if (k.t === undefined) return; const el = mk('i', { class: 'pk' + (PUP.key === i ? ' on' : ''), 'data-k': i, 'data-tip': `key\n\n${k.t.toFixed(2)} s. Click to go to it; drag to retime.` }); el.style.left = (k.t / L * 100) + '%'; track.append(el); });
+      const cur = PUP.mom ? (M.find(m => m.k === PUP.mom) || {}).label : null, tk = !PUP.mom && PUP.keyMode;
+      sc.append(mk('span', { class: 'mn' }, 'applies to'), mk('button', { type: 'button', class: 'tile act', 'data-a': 'whole', 'aria-pressed': String(!PUP.mom && !tk) }, 'whole panel'));
+      if (cur) sc.append(mk('button', { type: 'button', class: 'tile act', 'aria-pressed': 'true' }, 'moment: ' + cur)); else if (tk) sc.append(mk('button', { type: 'button', class: 'tile act', 'aria-pressed': 'true' }, 'key at ' + PUP.t.toFixed(1) + ' s'));
+      PUP.cur = { scene: sn, t: PUP.t }; const v = pupVal(id) || PUP_ZERO; $('#ppZ').textContent = v.z ? (v.z > 0 ? '+' : '') + v.z : ''; $('#ppB').textContent = v.b ? Math.round(v.b * 57.3) + '°' : ''; }
+    else { $('#ppZ').textContent = ''; $('#ppB').textContent = ''; }
+    const soft = canDeform(id); $('#ppBendG').classList.toggle('off', !soft); $('#ppPinG').classList.toggle('off', !soft); if (!soft) PUP.pinMode = false; $('#ppPins').setAttribute('aria-pressed', String(PUP.pinMode)); ov.classList.toggle('pin', PUP.pinMode);
+    $('#ppLayG').classList.toggle('off', !id || ['figure', 'room', 'the end', 'credit'].includes(id));
+    // the list of elements, front to back
+    list.innerHTML = ''; for (const q of pupIds()) { const e = pupEntry(sn, q); list.append(mk('button', { type: 'button', class: 'tile act' + (e ? ' set' : '') + (pupBoxOf(q) ? '' : ' off'), 'data-id': q, 'aria-pressed': String(q === id) }, q)); }
+    // outlines on the stage
+    const r = st.getBoundingClientRect(), dp = devicePixelRatio || 1; if (ov.width !== Math.round(r.width * dp)) { ov.width = Math.round(r.width * dp); ov.height = Math.round(r.height * dp); }
+    octx.setTransform(ov.width / W, 0, 0, ov.height / H, 0, 0); octx.clearRect(0, 0, W, H); octx.lineWidth = 2;
+    if (PUP.flat) { octx.imageSmoothingEnabled = true; octx.drawImage(cA, 0, 0, W, H); } $('#ppFlat').setAttribute('aria-pressed', String(!!PUP.flat));
+    const box = (b, col, dash) => { octx.strokeStyle = col; octx.setLineDash(dash || []); octx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); };
+    if (PUP.hov && PUP.hov !== id && pupBoxOf(PUP.hov)) box(pupBoxOf(PUP.hov), 'rgba(239,228,208,.55)', [6, 6]);
+    const b = id && pupBoxOf(id); if (b) { box(b, '#ff7a2a'); octx.setLineDash([]); octx.fillStyle = '#ff7a2a';
+      octx.fillRect(b[2] - 9, b[3] - 9, 18, 18); octx.beginPath(); octx.arc((b[0] + b[2]) / 2, b[1] - 26, 9, 0, 7); octx.fill(); octx.beginPath(); octx.moveTo((b[0] + b[2]) / 2, b[1]); octx.lineTo((b[0] + b[2]) / 2, b[1] - 26); octx.stroke(); }
+    // the chosen element's pins (filled once pulled) and, when it is bent, its pivot
+    const pe = id && pupEntry(sn, id), F = id && PUP.frames[id];
+    if (pe && F && (pe.pins || pe.soft)) { PUP.cur = { scene: sn, t: PUP.t }; const v = pupVal(id) || PUP_ZERO; octx.setLineDash([]);
+      if (pe.soft && v.b) { const o = toStage(F, 0, 0); octx.strokeStyle = '#efe4d0'; octx.beginPath(); octx.moveTo(o[0] - 9, o[1]); octx.lineTo(o[0] + 9, o[1]); octx.moveTo(o[0], o[1] - 9); octx.lineTo(o[0], o[1] + 9); octx.stroke(); }
+      for (const q of pe.pins || []) { const s_ = pinAt(id, q), d = (v.p || {})[q.k]; octx.beginPath(); octx.arc(s_[0], s_[1], 8, 0, 7); octx.fillStyle = d && (d[0] || d[1]) ? '#ff7a2a' : '#0a0809'; octx.fill(); octx.strokeStyle = '#efe4d0'; octx.stroke(); } }
+    // versions
+    const vl = $('#ppVlist'); vl.innerHTML = ''; PUP.versions.slice().reverse().forEach(v => { const row = mk('div', { class: 'row' }); row.append(mk('span', {}, `${String(v.name).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))} <em>${new Date(v.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</em>`), mk('button', { type: 'button', class: 'tile act', 'data-v': v.at, 'data-a': 'useV' }, 'go back to'), mk('button', { type: 'button', class: 'tile act', 'data-v': v.at, 'data-a': 'dropV' }, 'forget')); vl.append(row); });
+  };
+  // ----- deformation: frames, pins
+  const canDeform = id => !!id && !PUP_RIGID.includes(id) && !!PUP.frames[id];
+  const toStage = (F, x, y) => { const k = W / RW; return [(F.a * x + F.c * y + F.e) * k, (F.b * x + F.d * y + F.f) * k]; };
+  const toEl = (F, p) => { const k = RW / W, I = F.inverse(), x = p[0] * k, y = p[1] * k; return [I.a * x + I.c * y + I.e, I.b * x + I.d * y + I.f]; };
+  const defEl = (id, x, y) => { const D = PUP.defs[id], o = [x, y]; if (D) pupDefPt(D, x, y, o, 0); return o; };      // where a point of the element is now, in its own frame
+  const pinAt = (id, q) => { const o = defEl(id, q.at[0], q.at[1]); return toStage(PUP.frames[id], o[0], o[1]); };
+  const pinHit = p => { const id = PUP.sel, e = id && pupEntry(pupScene(), id); if (!e || !e.pins || !PUP.frames[id]) return null; for (const q of e.pins) { const s_ = pinAt(id, q); if (Math.hypot(p[0] - s_[0], p[1] - s_[1]) < 15) return q; } return null; };
+  // a new pin goes where the pointer is on the drawing as it now stands: its place in the undeformed drawing is found by stepping back
+  const pinAdd = p => { const id = PUP.sel, F = PUP.frames[id], sn = pupScene(), e = pupEnsure(id), tgt = toEl(F, p); let at = tgt.slice();
+    for (let i = 0; i < 8; i++) { const o = defEl(id, at[0], at[1]); at = [at[0] + tgt[0] - o[0], at[1] + tgt[1] - o[1]]; }
+    if (!e.grid) { const b = pupBoxOf(id) || [p[0] - 100, p[1] - 100, p[0] + 100, p[1] + 100], C = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(c => toEl(F, c)), xs = C.map(c => c[0]).concat([at[0]]), ys = C.map(c => c[1]).concat([at[1]]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, cell = Math.max(w, h, 1) / 12;
+      e.grid = { x0: +x0.toFixed(1), y0: +y0.toFixed(1), cell: +cell.toFixed(2), nx: Math.ceil(w / cell) + 2, ny: Math.ceil(h / cell) + 2 }; }
+    let n = 1; while ((e.pins || []).some(q => q.k === 'p' + n)) n++; const q = { k: 'p' + n, at: [+at[0].toFixed(1), +at[1].toFixed(1)] }; (e.pins || (e.pins = [])).push(q);
+    // it starts where the drawing already is, so setting a pin moves nothing
+    const D = PUP.defs[id]; if (D && D.V) { const o = [0, 0]; arapPoint(D.G, D.V, q.at[0] - D.g.x0, q.at[1] - D.g.y0, o, 0); const d = [o[0] + D.g.x0 - q.at[0], o[1] + D.g.y0 - q.at[1]]; if (Math.hypot(d[0], d[1]) > .5) { const b = e.base || (e.base = {}); (b.p || (b.p = {}))[q.k] = [+d[0].toFixed(1), +d[1].toFixed(1)]; } }
+    return q; };
+  const pinDrop = q => { const e = pupEntry(pupScene(), PUP.sel); if (!e || !e.pins) return; e.pins = e.pins.filter(x => x.k !== q.k); pupCommit(); pupRender(); };
+  const pick = id => { PUP.sel = id; PUP.mom = null; PUP.key = null; pupSync(); };
+  const seek = t => { PUP.t = clamp(t, 0, pupLen()); PUP.playing = false; pupRender(); };
+  // ----- the stage: choose, drag, size, turn
+  const fr = e => { const r = st.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+  // the smallest outline under the pointer wins, so a cigarette can be picked off a face
+  const hit = p => { let best = null, ba = 1e12; for (const id of PUP.order.slice().reverse()) { if (id === 'room') continue; const b = PUP.boxes[id]; if (b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]) { const a = (b[2] - b[0]) * (b[3] - b[1]); if (a < ba * .98) { ba = a; best = id; } } } return best; };
+  let drag = null;
+  ov.addEventListener('pointerdown', e => { const p = fr(e), b = PUP.sel && pupBoxOf(PUP.sel); let kind = 'move';
+    const hq = pinHit(p); if (hq) { if (e.altKey) return pinDrop(hq); try { ov.setPointerCapture(e.pointerId); } catch (x) {} drag = { kind: 'pin', pin: hq.k, p, moved: false }; return; }
+    if (PUP.pinMode && canDeform(PUP.sel) && b && p[0] >= b[0] - 20 && p[0] <= b[2] + 20 && p[1] >= b[1] - 20 && p[1] <= b[3] + 20) { const q = pinAdd(p); try { ov.setPointerCapture(e.pointerId); } catch (x) {} drag = { kind: 'pin', pin: q.k, p, moved: false, fresh: true }; pupRender(); return; }
+    if (b && Math.abs(p[0] - b[2]) < 16 && Math.abs(p[1] - b[3]) < 16) kind = 'size'; else if (b && Math.hypot(p[0] - (b[0] + b[2]) / 2, p[1] - (b[1] - 26)) < 16) kind = 'turn';
+    else { const id = (b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]) ? PUP.sel : hit(p); if (!id) { pick(null); return; } if (id !== PUP.sel) pick(id); }
+    const bb = pupBoxOf(PUP.sel) || [p[0] - 50, p[1] - 50, p[0] + 50, p[1] + 50], c = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    drag = { kind, p, c, k0: null, d0: Math.hypot(p[0] - c[0], p[1] - c[1]) || 1, a0: Math.atan2(p[1] - c[1], p[0] - c[0]), moved: false };
+    PUP.playing = false; try { ov.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+  ov.addEventListener('pointermove', e => { const p = fr(e);
+    if (!drag) { const h = hit(p); if (h !== PUP.hov) { PUP.hov = h; pupSync(); } return; }
+    if (e.pointerType !== 'touch' && !(e.buttons & 1)) { finish(); return; }
+    if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 2) return; drag.moved = true;
+    pupEdit(k => { if (!drag.k0) drag.k0 = { dx: k.dx || 0, dy: k.dy || 0, s: k.s === undefined ? 1 : k.s, r: k.r || 0 };      // the adjustment is only made once the pointer moves
+      if (drag.kind === 'pin') { const F = PUP.frames[PUP.sel]; if (!F) return; const a0 = toEl(F, drag.p), a1 = toEl(F, p), D = PUP.defs[PUP.sel]; let d = [a1[0] - a0[0], a1[1] - a0[1]];
+        if (D && D.b) { const q = (pupEntry(pupScene(), PUP.sel).pins || []).find(x => x.k === drag.pin), a = q ? -D.b * ss(D.soft.pin, D.soft.reach, Math.hypot(q.at[0], q.at[1])) : 0, c = Math.cos(a), s_ = Math.sin(a); d = [d[0] * c - d[1] * s_, d[0] * s_ + d[1] * c]; }      // under a bend, the pull is turned back into the unbent drawing
+        if (!drag.p0) drag.p0 = ((k.p || {})[drag.pin] || [0, 0]).slice(); (k.p || (k.p = {}))[drag.pin] = [drag.p0[0] + d[0], drag.p0[1] + d[1]]; }
+      else if (drag.kind === 'move') { k.dx = drag.k0.dx + p[0] - drag.p[0]; k.dy = drag.k0.dy + p[1] - drag.p[1]; }
+      else if (drag.kind === 'size') k.s = drag.k0.s * Math.hypot(p[0] - drag.c[0], p[1] - drag.c[1]) / drag.d0;
+      else { let d = Math.atan2(p[1] - drag.c[1], p[0] - drag.c[0]) - drag.a0; d = Math.atan2(Math.sin(d), Math.cos(d)); k.r = drag.k0.r + d; } }); });
+  const finish = () => { if (!drag) return; const m = drag.moved || drag.fresh; drag = null; if (m) pupCommit(); else { pupClean(); pupSync(); } };
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) ov.addEventListener(n, finish);
+  ov.addEventListener('pointerleave', () => { if (PUP.hov) { PUP.hov = null; pupSync(); } });
+  ov.addEventListener('wheel', e => { if (!PUP.sel) return; e.preventDefault(); const f = Math.exp(-e.deltaY * .0015); pupEdit(k => { if (e.shiftKey) k.r = (k.r || 0) + e.deltaY * .0015; else k.s = (k.s === undefined ? 1 : k.s) * f; }); clearTimeout(ov._w); ov._w = setTimeout(pupCommit, 350); }, { passive: false });
+  list.addEventListener('click', e => { const id = e.target.dataset.id; if (id) pick(id === PUP.sel ? null : id); });
+  // ----- the timeline: scrub, choose a moment, retime a moment or a key
+  let td = null;
+  track.addEventListener('pointerdown', e => { const m = e.target.dataset.m, ki = e.target.dataset.k; try { track.setPointerCapture(e.pointerId); } catch (x) {}
+    if (m !== undefined) td = { m, x: e.clientX, moved: false }; else if (ki !== undefined) td = { ki: +ki, x: e.clientX, moved: false }; else { td = { scrub: 1 }; PUP.mom = null; PUP.key = null; seek(tOf(e)); } });
+  track.addEventListener('pointermove', e => { if (!td) return; if (e.pointerType !== 'touch' && !(e.buttons & 1)) { tend(); return; }
+    if (td.scrub) { seek(tOf(e)); return; } if (!td.moved && Math.abs(e.clientX - td.x) < 3) return; td.moved = true; const sn = pupScene(), id = PUP.sel, t = tOf(e);
+    if (td.m !== undefined) { const M = pupMarks(sn, id), i = M.findIndex(q => q.k === td.m), lo = i > 0 ? M[i - 1].u + .05 : 0, hi = i + 1 < M.length ? M[i + 1].u - .05 : pupLen(), en = pupEnsure(id); (en.marks || (en.marks = {}))[td.m] = +clamp(t, lo, hi).toFixed(2); PUP.mom = td.m; PUP.t = en.marks[td.m]; }
+    else { const k = (pupEnsure(id).keys || [])[td.ki]; if (k) { k.t = +t.toFixed(2); PUP.t = k.t; } }
+    PUP.playing = false; pupRender(); });
+  const tend = () => { if (!td) return; const d = td; td = null; if (d.scrub) return;
+    if (d.moved) { pupCommit(); return; }
+    if (d.m !== undefined) { PUP.mom = PUP.mom === d.m ? null : d.m; PUP.key = null; const m = pupMarks(pupScene(), PUP.sel).find(q => q.k === d.m); if (m) seek(m.u); else pupSync(); }
+    else { const k = ((pupEntry(pupScene(), PUP.sel) || {}).keys || [])[d.ki]; PUP.mom = null; PUP.key = d.ki; if (k) seek(k.t); } };
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(n, tend);
+  // ----- buttons
+  const play = () => { if (PUP.playing) { PUP.playing = false; frozen = true; if (voice) try { voice.pause(); } catch (e) {} pupSync(); return; }
+    if (PUP.t >= pupLen() - .1) PUP.t = 0; PUP.scrub = true; try { window.__uts.set(si, PUP.t, { mode: 'play' }); } finally { PUP.scrub = false; } PUP.playing = true; frozen = false; lastNow = performance.now(); pupSync(); };
+  const panel = d => { const i = clamp(si + d, 0, SEGS.length - 1); if (i === si) return; PUP.playing = false; PUP.sel = PUP.mom = null; PUP.t = Math.min(PUP.t, 4); si = i; segTimes(i); PUP.t = Math.min((SEGS[i]._len || 8) * .5, 8); pupDraw(); };
+  const act = (a, b) => { const sn = pupScene(), id = PUP.sel;
+    if (a === 'undo') return pupStep(-1); if (a === 'redo') return pupStep(1); if (a === 'done') return toggle(false);
+    if (a === 'whole') { PUP.mom = null; PUP.key = null; PUP.keyMode = false; pupSave(); return pupSync(); }
+    if (a === 'keepV') { const n = ($('#ppVname').value || '').trim() || `version ${PUP.versions.length + 1}`; PUP.versions.push({ name: n, at: Date.now(), data: JSON.stringify(PUP.data) }); $('#ppVname').value = ''; pupSave(); return pupSync(); }
+    if (a === 'useV' || a === 'dropV') { const i = PUP.versions.findIndex(v => String(v.at) === b.dataset.v); if (i < 0) return; if (a === 'dropV') return sure(b, () => { PUP.versions.splice(i, 1); pupSave(); pupSync(); }); PUP.data = JSON.parse(PUP.versions[i].data); pupCommit(); return pupRender(); }
+    if (a === 'file') { const blob = new Blob([JSON.stringify({ what: 'Technically Speaking puppet set-up', at: new Date().toISOString(), data: PUP.data, versions: PUP.versions }, null, 1)], { type: 'application/json' }), u = URL.createObjectURL(blob), l = mk('a', { href: u, download: 'technically-speaking-puppet.json' }); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
+    if (a === 'resetPanel') return sure(b, () => { delete PUP.data.scenes[sn]; pupCommit(); pupRender(); });
+    if (a === 'resetAll') return sure(b, () => { PUP.data = { v: 1, scenes: {} }; pupCommit(); pupRender(); });
+    if (!id) return;
+    if (a === 'resetEl') return sure(b, () => { const sc = PUP.data.scenes[sn]; if (sc) delete sc[id]; PUP.mom = PUP.key = null; pupCommit(); pupRender(); });
+    if (a === 'clear') { const e = pupEntry(sn, id); if (e) { if (PUP.mom) e.keys = (e.keys || []).filter(k => k.m !== PUP.mom); else if (PUP.key !== null && e.keys && e.keys[PUP.key]) { e.keys.splice(PUP.key, 1); PUP.key = null; } else if (PUP.keyMode) e.keys = (e.keys || []).filter(k => !(k.t !== undefined && Math.abs(k.t - PUP.t) < .06)); else delete e.base; } pupCommit(); return pupRender(); }
+    if (a === 's-' || a === 's+') pupEdit(k => { k.s = (k.s === undefined ? 1 : k.s) * (a === 's+' ? 1.04 : 1 / 1.04); });
+    else if (a === 'r-' || a === 'r+') pupEdit(k => { k.r = (k.r || 0) + (a === 'r+' ? .035 : -.035); });
+    else if (a === 'b-' || a === 'b+') { if (!canDeform(id)) return; const e = pupEnsure(id);
+      if (!e.soft) { const F = PUP.frames[id], bx = pupBoxOf(id), L = bx ? Math.max(...[[bx[0], bx[1]], [bx[2], bx[1]], [bx[2], bx[3]], [bx[0], bx[3]]].map(c => Math.hypot(...toEl(F, c)))) : 300; e.soft = { pin: +(L * .1).toFixed(1), reach: +(L * .8).toFixed(1) }; }
+      pupEdit(k => { k.b = (k.b || 0) + (a === 'b+' ? .05 : -.05); }); }
+    else if (a === 'z-' || a === 'z+') pupEdit(k => { k.z = (k.z || 0) + (a === 'z+' ? 1 : -1); });
+    else return; pupCommit(); };
+  dock.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b); });
+  $('#ppPrev').onclick = () => panel(-1); $('#ppNext').onclick = () => panel(1); $('#ppPlay').onclick = play;
+  $('#ppFlat').onclick = () => { PUP.flat = !PUP.flat; pupSync(); };
+  $('#ppPins').onclick = () => { PUP.pinMode = !PUP.pinMode; pupSync(); };
+  $('#ppKeys').onclick = () => { PUP.keyMode = !PUP.keyMode; PUP.mom = null; pupSave(); pupSync(); };
+  $('#ppVer').onclick = () => { const v = $('#ppVers'); v.hidden = !v.hidden; $('#ppVer').setAttribute('aria-pressed', String(!v.hidden)); };
+  $('#ppLoad').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const o = JSON.parse(await f.text()); if (o && o.data && o.data.scenes) { PUP.data = o.data; for (const v of o.versions || []) if (!PUP.versions.some(q => q.at === v.at)) PUP.versions.push(v); pupCommit(); pupRender(); } } catch (x) {} });
+  btn.onclick = () => toggle(!PUP.on);
+  addEventListener('keydown', e => {
+    if (e.target.matches('input,select,textarea')) return; const k = e.key;
+    if (!PUP.on) { if ((k === 'p' || k === 'P') && !e.metaKey && !e.ctrlKey) { toggle(true); e.preventDefault(); } return; }
+    e.stopImmediatePropagation();
+    if ((e.metaKey || e.ctrlKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); return pupStep(e.shiftKey ? 1 : -1); }
+    if ((e.metaKey || e.ctrlKey) && k === 'y') { e.preventDefault(); return pupStep(1); }
+    if (e.metaKey || e.ctrlKey) return;
+    if (k === 'Escape' || k === 'p' || k === 'P') { if (PUP.sel && k === 'Escape') pick(null); else toggle(false); return; }
+    if (k === ' ') { e.preventDefault(); return play(); }
+    if (k === ',' || k === '.') return seek(PUP.t + (k === '.' ? 1 : -1) / 12);
+    if (!PUP.sel) return; const st_ = e.shiftKey ? 10 : 2, mv_ = { ArrowLeft: [-st_, 0], ArrowRight: [st_, 0], ArrowUp: [0, -st_], ArrowDown: [0, st_] }[k];
+    if (mv_) { e.preventDefault(); pupEdit(q => { q.dx = (q.dx || 0) + mv_[0]; q.dy = (q.dy || 0) + mv_[1]; }); clearTimeout(ov._w); ov._w = setTimeout(pupCommit, 350); return; }
+    if (k === 'w' || k === 'W') { if (canDeform(PUP.sel)) { PUP.pinMode = !PUP.pinMode; pupSync(); } return; }
+    if (k === '[') return act('z-'); if (k === ']') return act('z+'); if (k === '-' || k === '_') return act('s-'); if (k === '=' || k === '+') return act('s+');
+    if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); return act('clear'); }
+  }, true);
+  addEventListener('resize', () => { if (PUP.on) pupSync(); });
+}
+function pupSync() { if (PUP.sync) PUP.sync(); }
+
+/* ============================================================
    CUE SHEET. Edit here. `say` is spoken (shown as a caption until
    the recording is in), `echo` marks the echoed inner voice, `fn`
    is the unspoken footnote, `idea` the image the smoke settles
@@ -3720,7 +4184,7 @@ function enter(i) {
   ambEnter(i);
 }
 function onBeat(b, T) {
-  if (b.act) { actAt[b.act] = segT; if (b.act !== 'strike' || !lighterPlay()) sfx(b.act); }
+  if (b.act) { actAt[b.act] = segT; if (!PUP.scrub && (b.act !== 'strike' || !lighterPlay())) sfx(b.act); }
   const say = $('#say');
   if (b.say) { say.className = b.echo ? 'echo' : ''; say.innerHTML = b.say + (b.fn ? `<sup>${b.fn}</sup>` : ''); say.dataset.t = b.say; }
   else say.innerHTML = '';
@@ -3743,7 +4207,7 @@ function step(dt) {
       if (END.hover) END.held += dt; if (!endShown && (END.held > .35 || segT > L + 40)) { endShown = true; $('#end').classList.add('on'); } }
     return; }
   const s = SEGS[si], T = segTimes(si);
-  if (baked() && voice) {                                              // keep the recording on the clock
+  if (PUP.scrub) { /* Puppet Mode is only looking at a moment: no sound */ } else if (baked() && voice) {                                              // keep the recording on the clock
     const A = audioAt(si, segT);
     if (A.hold || segT >= s._len) { if (!voice.paused) voice.pause(); }
     else { if (Math.abs(voice.currentTime - A.a) > .3) { try { voice.currentTime = A.a; } catch (e) {} } if (voice.paused) voice.play().catch(() => {}); }
@@ -3834,7 +4298,7 @@ function glideTick() {
 const PEEK = { a: 0, c: 0, d: 1 };
 const SWC = { p: null, c: 0 };
 // right edge: the next scene, once this one's narration has finished; left edge: the previous scene, at any time
-function peekWant() {
+function peekWant() { if (PUP.on) return 0;
   if (!S.peek) return 0;
   // the very first wait only: the next scene seeps in at the right by itself, slowly, as a prompt
   const hint = si === 0 && mode === 'wait' && !PEEK.shown ? .55 * ss(3, 10, waitT) * (.85 + .15 * Math.sin(clock * .9)) : 0;
@@ -3896,11 +4360,16 @@ function drawFrame() {
   PEEK.a += (peekWant() - PEEK.a) * (1 - Math.exp(-clamp(clock - PEEK.c, 0, .25) * 7)); PEEK.c = clock; if (PEEK.a < .004) PEEK.a = 0;
   { const pe = $('#peek'); pe.classList.toggle('prev', PEEK.d < 0); pe.textContent = PEEK.d < 0 ? 'back' : 'next'; } $('#peek').style.opacity = PEEK.a > .2 ? Math.min(1, (PEEK.a - .2) * 2.2) : 0; $('#stage').classList.toggle('peeking', PEEK.a > .25);
   if (PEEK.a > 0) {
+    pupBegin(SEGS[si + PEEK.d].scene, 0, true);
     const RB = SCENES[SEGS[si + PEEK.d].scene]({ t: 0, c: clock, title: false, unlit: false, mouth: 0, blink: false, at: () => -1, echo: 0, a: null, peek: true });
+    pupEnd();
     nextTarget(true); paint(RB, { next: true }); nextTarget(false);
     pid = 0; SCL = 1; for (const g of [gA, gD]) g.setTransform(RW / W, 0, 0, RH / H, 0, 0);
   }
+  pupBegin(s.scene, st.title || st.unlit ? 0 : segT, false);                 // Puppet Mode's adjustments for this panel, at this moment
   const R = lastR = SCENES[s.scene](st);
+  pupEnd(); pupDom();
+  if (PUP.on && PUP.playing) { PUP.t = segT; if (segT >= pupLen()) { PUP.playing = false; frozen = true; if (voice) try { voice.pause(); } catch (e) {} } pupSync(); }
   // the cursor as a mote of ember in the room: drawn into the picture, so it takes the grain, the light and the palette
   const st_ = $('#stage'), lighterOn = st_.classList.contains('lighter'), mote = STIR.mouse && STIR.inside && !lighterOn;
   st_.classList.toggle('mote', mote);
@@ -4251,7 +4720,7 @@ function boot() {
   $('#scenes').addEventListener('click', e => { const i = e.target.dataset.i; if (i !== undefined) jump(+i); });
   $('#stage').addEventListener('pointermove', windMove);
   $('#stage').addEventListener('pointerleave', () => { STIR.inside = false; });
-  $('#stage').addEventListener('click', e => { if (e.target.closest('a,button,#end')) return; if (mode === 'mark') return markStamp(); if (mode === 'end') { const r = $('#stage').getBoundingClientRect(), fx = (e.clientX - r.left) / r.width; if (fx > .8) END.held = 9; return; }   // a tap on the door (touch screens)
+  $('#stage').addEventListener('click', e => { if (PUP.on || e.target.closest('a,button,#end,#pupList')) return; if (mode === 'mark') return markStamp(); if (mode === 'end') { const r = $('#stage').getBoundingClientRect(), fx = (e.clientX - r.left) / r.width; if (fx > .8) END.held = 9; return; }   // a tap on the door (touch screens)
     if (S.peek && PEEK.a > .3 && (PEEK.d < 0 || STIR.fx > .5)) return goNext(); if (mode === 'wait') PEEK.shown = true; advance(); });
   addEventListener('keydown', e => {
     if (e.target.matches('input,select,textarea')) return;
@@ -4280,6 +4749,7 @@ function boot() {
   $('#markBtn').addEventListener('click', markStart);
   if (CUES) $('#cueOut').value = JSON.stringify(CUES);
   if (window.PUBLIC) { const c = $('#advPanel'), b = $('#advBtn'); if (c) c.remove(); if (b) b.remove(); buildPanel._ab = null; }   // the public page: no advanced column or workshop tools
+  pupInit();
   segTimes(0); requestAnimationFrame(loop); setInterval(hiddenTick, 250);
 }
 // test hook: freeze a moment
