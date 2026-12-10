@@ -73,7 +73,7 @@
     W.forEach((w, i) => {
       if (w < 0.005 && !BEDS[i]) return; const B = bed(i); if (!B.g) return;
       if (w > 0.005 && B.el.paused && !B.failed) { if (!B.started && B.el.duration) { B.el.currentTime = (VC.BEDS[i].id % 97) / 97 * Math.max(0, B.el.duration - 30); } B.started = true; B.el.play().catch(() => {}); }
-      B.g.gain.setTargetAtTime(w * lv * VC.BEDS[i].gain * duck * 0.8, ac.currentTime, 0.3);
+      B.g.gain.setTargetAtTime(w * lv * VC.BEDS[i].gain * duck * 1.6, ac.currentTime, 0.3);
       if (w < 0.005 && !B.el.paused) B.el.pause();
     });
   }

@@ -1630,7 +1630,7 @@ def ambience(out, P, data, cuts, total, dest, sr=24000):
             m = min(blk, n - s0); T = (s0 + m) / sr; t = src_time(T, cuts)
             l = float(loud[min(len(loud) - 1, int(t * hz))]) if len(loud) else 0.0
             duck += ((1 - 0.4 * min(1.0, l * 1.6)) - duck) * 0.25
-            W = bed_weights(hour_at(pts, t)); g1 = np.array([W[i] * lv * (b[1] if b else 0) * duck * 0.8 for i, b in enumerate(beds)], np.float32)
+            W = bed_weights(hour_at(pts, t)); g1 = np.array([W[i] * lv * (b[1] if b else 0) * duck * 1.6 for i, b in enumerate(beds)], np.float32)
             if g0 is None: g0 = g1
             ramp = np.linspace(0, 1, m, endpoint=False, dtype=np.float32)[:, None]; acc = np.zeros((m, 2), np.float32)
             for i, b in enumerate(beds):
