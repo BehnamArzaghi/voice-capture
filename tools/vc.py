@@ -1692,19 +1692,106 @@ def ambience(out, P, data, cuts, total, dest, sr=24000):
     return dest
 
 
+# ---------------------------------------------------------------- the voice in space (engine.js spatialAt / spatialParams)
+def spatial_at(P, u, t):
+    P = P or {}; num = lambda k, d: d if P.get(k) is None or P.get(k) == "" else float(P.get(k))
+    rise = min(1.0, max(0.0, num("spRise", 0.6))); dr = min(1.0, max(0.0, num("spDrift", 0))); u = min(1.0, max(0.0, u))
+    return {"az": min(90.0, max(-90.0, num("spAz", 0) + dr * 35 * math.sin(2 * math.pi * t / 45))),
+            "el": min(90.0, max(-30.0, num("spEl", 0) + rise * u * 55)), "dist": max(0.3, num("spDist", 1.2) * (1 + rise * u * 5))}
+
+
+def spatial_params(pos, room):
+    th = abs(pos["az"]) * math.pi / 180; itd = (0.0875 / 343) * (th + math.sin(th)); sh = -12 * math.sin(th); right = pos["az"] >= 0
+    e = min(90.0, max(-30.0, pos["el"])); up = min(1.0, max(0.0, e / 60)); room = 0.5 if room is None or room == "" else min(1.0, max(0.0, float(room)))
+    q = {"dL": itd if right else 0, "dR": 0 if right else itd, "shL": sh if right else 0, "shR": 0 if right else sh,
+            "notchF": 6000 + 5000 * min(1.0, max(0.0, (e + 30) / 120)), "notchG": -9 * (1 - 0.6 * up), "lift": 6 * up,
+            "gain": min(1.0, 1.2 / pos["dist"]), "air": max(2500.0, min(20000.0, 20000 * math.sqrt(1.2 / pos["dist"]))),
+            "wet": room * 0.8 * min(1.0, max(0.0, (pos["dist"] - 1) / (pos["dist"] + 3)))}
+    q["gL"] = q["gain"] * 10 ** (0.3 * q["shL"] / 20); q["gR"] = q["gain"] * 10 ** (0.3 * q["shR"] / 20)
+    return q
+
+
+def _bq(kind, f, sr, g=0.0, q=0.7071):
+    """Biquad coefficients as the Web Audio specification defines them (the RBJ cookbook): highshelf (S = 1), peaking (Q), lowpass
+    (Q in dB)."""
+    w = 2 * math.pi * min(f, sr * 0.49) / sr; c = math.cos(w); sn = math.sin(w)
+    if kind == "highshelf":
+        A = 10 ** (g / 40); al = sn / 2 * math.sqrt(2); r = 2 * math.sqrt(A) * al
+        b = [A * ((A + 1) + (A - 1) * c + r), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - r)]
+        a = [(A + 1) - (A - 1) * c + r, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - r]
+    elif kind == "peaking":
+        A = 10 ** (g / 40); al = sn / (2 * q); b = [1 + al * A, -2 * c, 1 - al * A]; a = [1 + al / A, -2 * c, 1 - al / A]
+    else:
+        al = sn / (2 * 10 ** (q / 20)); b = [(1 - c) / 2, 1 - c, (1 - c) / 2]; a = [1 + al, -2 * c, 1 - al]
+    return np.array(b) / a[0], np.array(a) / a[0]
+
+
+def spatialize(src, dest, P, data, cuts, sr=48000):
+    """The voice (src, any audio, the video's time) placed in space as sound.js places it, written to dest as a stereo WAV: per ear a
+    delay that glides, the head's shade, the outer-ear notch, the lift above, the air and the level, updated every 50 ms from the hour
+    (P.sunKeys through hour_points) and the time; and a room (the 1.6 s seeded impulse) whose share grows with distance."""
+    import wave
+    from scipy.signal import lfilter, oaconvolve
+    pts = hour_points(data, P) if (P or {}).get("sun") else None
+    ir_path = reverb_ir(1.6, dest + ".ir.wav", sr)
+    with wave.open(ir_path) as w:
+        ir = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2).astype(np.float32) / 32767
+    ir /= max(1e-9, float(np.sqrt((ir ** 2).sum(0)).max()))
+    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-i", src, "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], stdout=subprocess.PIPE)
+    blk = sr // 20; chunk = blk * 200; hist = np.zeros(1024, np.float32); tail = np.zeros((len(ir) - 1, 2), np.float32)
+    zi = {k: np.zeros(2) for k in ("Ls", "Ln", "Ll", "La", "Rs", "Rn", "Rl", "Ra")}; pos0 = 0
+    def at(n):
+        t = n / sr; u = hour_at(pts, src_time(t, cuts)) if pts else 0.0
+        return spatial_params(spatial_at(P, u, src_time(t, cuts)), (P or {}).get("spRoom"))
+    q0 = at(0)
+    with wave.open(dest, "wb") as wo:
+        wo.setnchannels(2); wo.setsampwidth(2); wo.setframerate(sr)
+        while True:
+            raw = proc.stdout.read(chunk * 4)
+            if not raw: break
+            x = np.frombuffer(raw, np.float32); m = len(x); xx = np.concatenate([hist, x]); out = np.zeros((m, 2), np.float32); wet = np.zeros(m, np.float32)
+            for s0 in range(0, m, blk):
+                n = min(blk, m - s0); q1 = at(pos0 + s0 + n); r = np.linspace(0, 1, n, endpoint=False, dtype=np.float32)
+                idx = np.arange(s0, s0 + n, dtype=np.float32) + len(hist)
+                for ch, E in ((0, "L"), (1, "R")):
+                    d = (q0["d" + E] + (q1["d" + E] - q0["d" + E]) * r) * sr
+                    at_ = idx - d; i0 = np.floor(at_).astype(np.int64); f = at_ - i0
+                    y = (xx[i0] * (1 - f) + xx[np.minimum(i0 + 1, len(xx) - 1)] * f).astype(np.float64)
+                    for kind, key, f, g, qq in (("highshelf", "s", 1500, q1["sh" + E], 0), ("peaking", "n", q1["notchF"], q1["notchG"], 4),
+                                                ("peaking", "l", 8000, q1["lift"], 1.4), ("lowpass", "a", q1["air"], 0, -3.01)):
+                        b, a = _bq(kind, f, sr, g, qq); y, zi[E + key] = lfilter(b, a, y, zi=zi[E + key])
+                    out[s0:s0 + n, ch] = y * (q0["g" + E] + (q1["g" + E] - q0["g" + E]) * r)
+                wet[s0:s0 + n] = x[s0:s0 + n] * (q0["wet"] + (q1["wet"] - q0["wet"]) * r); q0 = q1
+            rv = oaconvolve(wet[:, None], ir, axes=0).astype(np.float32)   # m + len(ir) - 1 long: overlap-add the room's tail
+            rv[:len(tail)] += tail; out += rv[:m]; tail = rv[m:]
+            wo.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
+            hist = xx[-1024:]; pos0 += m
+    proc.wait()
+    return dest
+
+
 def sound_mix(out, P, data, cuts, total, sound):
     """The video's sound: the voice (already without its cuts) through its preset, with the evening's sound under it."""
     graph, irs = voice_graph(P); amb_key = (P or {}).get("sun") and float((P or {}).get("sunAmb") if (P or {}).get("sunAmb") is not None else 0.45) > 0
-    if not graph and not amb_key:
+    sp = bool(float((P or {}).get("spOn") or 0))
+    if not graph and not amb_key and not sp:
         return sound
-    key = hashlib.md5((json.dumps({k: (P or {}).get(k) for k in ("voiceFx", "voiceAmt", "sun", "sunAmb", "sunAmbDuck", "sunAmbTone", "sunKeys", *VOICE_DIAL_KEYS)}, sort_keys=True) + json.dumps(cuts)
+    key = hashlib.md5((json.dumps({k: (P or {}).get(k) for k in ("voiceFx", "voiceAmt", "sun", "sunAmb", "sunAmbDuck", "sunAmbTone", "sunKeys", "spOn", "spAz", "spEl", "spDist", "spRise", "spDrift", "spRoom", *VOICE_DIAL_KEYS)}, sort_keys=True) + json.dumps(cuts)
                        + sound + str(os.path.getmtime(sound)) + "".join(str(os.path.getmtime(os.path.join(SOUND_DIR, f"{b[0]}.mp3"))) for b in BEDS if os.path.exists(os.path.join(SOUND_DIR, f"{b[0]}.mp3")))).encode()).hexdigest()[:8]
     dest = f"{out}/sound_mix_{key}.flac"
     if os.path.exists(dest):
         return dest
     amb = ambience(out, P, data, cuts, total, f"{out}/ambience_{key}.wav") if amb_key else None
-    if not graph and not amb:
+    if not graph and not amb and not sp:
         return sound
+    if sp:   # the voice through its preset first, then placed in space; the mix below takes it as it is
+        vfx = f"{out}/voice_fx_{key}.wav"
+        if graph:
+            ins0 = ["-i", sound, "-i", sound] + (["-i", reverb_ir(irs, f"{out}/ir_{irs:.2f}.wav")] if irs else [])
+            sh(["ffmpeg", "-v", "error", "-y", *ins0, "-filter_complex", graph, "-map", "[vx]", "-ac", "1", "-ar", "48000", vfx])
+        else:
+            vfx = sound
+        sound = spatialize(vfx, f"{out}/voice_space_{key}.wav", P, data, cuts); graph, irs = None, None
     ins = ["-i", sound]; ir = None
     if graph and irs:
         ir = reverb_ir(irs, f"{out}/ir_{irs:.2f}.wav")

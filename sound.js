@@ -49,17 +49,47 @@
      at most every 120 ms; the level of dry and processed follows at once. */
   function voiceSync() {
     const F = VC.voiceSpec(P), on = Object.keys(F).length > 0, amt = clamp(P.voiceAmt == null ? 1 : +P.voiceAmt, 0, 1);
-    if (!on && !vsrc) return;   // the voice stays a plain element until processing is first asked for
+    if (!on && !vsrc && !+P.spOn) return;   // the voice stays a plain element until processing or space is first asked for
     if (!ctx()) return;
-    if (!vsrc) { try { vsrc = ac.createMediaElementSource(au); } catch (e) { return; } dry = ac.createGain(); vsrc.connect(dry); dry.connect(master); }
+    if (!vsrc) { try { vsrc = ac.createMediaElementSource(au); } catch (e) { return; } dry = ac.createGain(); vbus = ac.createGain(); vsrc.connect(dry); dry.connect(vbus); vbus.connect(master); vbusTo = "out"; }
+    spRoute();
     const key = JSON.stringify(F), build = () => { rebuildT = 0; if (key === chainKey) return;
       if (wetIn) { try { vsrc.disconnect(wetIn); } catch (e) {} wetOut.disconnect(); } wetIn = wetOut = null; chainKey = key;
-      if (on) { [wetIn, wetOut] = chain(F); wetOut.gain.value = amt * Math.pow(10, (F.gain || 0) / 20); vsrc.connect(wetIn); wetOut.connect(master); } };
+      if (on) { [wetIn, wetOut] = chain(F); wetOut.gain.value = amt * Math.pow(10, (F.gain || 0) / 20); vsrc.connect(wetIn); wetOut.connect(vbus); } };
     if (key !== chainKey) { if (!wetIn) build(); else if (!rebuildT) rebuildT = setTimeout(() => { build(); levels(); }, 120); }
     levels();
     function levels() { const G = VC.voiceSpec(P), o2 = Object.keys(G).length > 0, a2 = clamp(P.voiceAmt == null ? 1 : +P.voiceAmt, 0, 1), t = ac.currentTime;
       dry.gain.setTargetAtTime(o2 ? 1 - a2 : 1, t, 0.03); if (wetOut) wetOut.gain.setTargetAtTime(o2 ? a2 * Math.pow(10, (G.gain || 0) / 20) : 0, t, 0.03); }
   }
+
+  /* ---------- the voice in space (P.spOn): the model in VC.spatialParams, the same one the render uses. The voice, processed or not,
+     goes to one bus; with space on, the bus feeds two ears (a delay, the head's shade, the outer ear's notch, the lift above, the air,
+     the level) and a room whose share grows with distance. The place follows the hour and the time, updated twenty times a second. */
+  let vbus = null, vbusTo = "", SP = null;
+  function spBuild() {
+    const A = ac, mono = A.createGain(); mono.channelCount = 1; mono.channelCountMode = "explicit"; mono.channelInterpretation = "speakers";
+    const merge = A.createChannelMerger(2), bq = (type, f, g, q) => { const n = A.createBiquadFilter(); n.type = type; n.frequency.value = f; if (g != null) n.gain.value = g; if (q != null) n.Q.value = q; return n; };
+    const ear = (ch) => { const d = A.createDelay(0.01), shade = bq("highshelf", 1500, 0), notch = bq("peaking", 7000, 0, 4), lift = bq("peaking", 8000, 0, 1.4), air = bq("lowpass", 20000, null, -3.01), g = A.createGain();
+      mono.connect(d); d.connect(shade); shade.connect(notch); notch.connect(lift); lift.connect(air); air.connect(g); g.connect(merge, 0, ch); return { d, shade, notch, lift, air, g }; };
+    const L = ear(0), R = ear(1), conv = A.createConvolver(), wg = A.createGain(); conv.normalize = true; conv.buffer = impulse(1.6); wg.gain.value = 0;
+    mono.connect(conv); conv.connect(wg); wg.connect(master); merge.connect(master);
+    return { mono, L, R, wg };
+  }
+  function spRoute() {
+    if (!vbus) return; const want = +P.spOn ? "space" : "out"; if (want === vbusTo) return;
+    if (want === "space" && !SP) SP = spBuild();
+    vbus.disconnect(); vbus.connect(want === "space" ? SP.mono : master); vbusTo = want; spUpdate(true);
+  }
+  function spUpdate(now) {
+    if (!SP || vbusTo !== "space") return;
+    const t = au.currentTime || 0, u = +P.sun && window.SUN && typeof scene !== "undefined" && scene ? SUN.hourAt(scene, t) : 0;
+    const q = VC.spatialParams(VC.spatialAt(P, u, t), P.spRoom), T = ac.currentTime, k = now ? 0.005 : 0.05;
+    for (const [E, d, sh, g] of [[SP.L, q.dL, q.shL, q.gL], [SP.R, q.dR, q.shR, q.gR]]) {
+      E.d.delayTime.setTargetAtTime(d, T, k); E.shade.gain.setTargetAtTime(sh, T, k); E.notch.frequency.setTargetAtTime(q.notchF, T, k); E.notch.gain.setTargetAtTime(q.notchG, T, k);
+      E.lift.gain.setTargetAtTime(q.lift, T, k); E.air.frequency.setTargetAtTime(q.air, T, k); E.g.gain.setTargetAtTime(g, T, k); }
+    SP.wg.gain.setTargetAtTime(q.wet, T, k);
+  }
+  setInterval(() => { try { spUpdate(false); } catch (e) {} }, 50);
 
   /* ---------- the evening's sound */
   const BEDS = [];
@@ -117,7 +147,7 @@
     draw(); return box;
   }
 
-  window.VSND = { voiceSync, ambSync, musicPanel, ytId, get ctx() { return ac; }, beds: () => BEDS.map((B, i) => B ? { id: VC.BEDS[i].id, playing: !B.el.paused, gain: B.g ? B.g.gain.value : 0, failed: B.failed } : null) };
+  window.VSND = { voiceSync, ambSync, musicPanel, ytId, space: () => (SP && vbusTo === "space" ? { L: SP.L.g.gain.value, R: SP.R.g.gain.value, dL: SP.L.d.delayTime.value, dR: SP.R.d.delayTime.value } : null), get ctx() { return ac; }, beds: () => BEDS.map((B, i) => B ? { id: VC.BEDS[i].id, playing: !B.el.paused, gain: B.g ? B.g.gain.value : 0, failed: B.failed } : null) };
   voiceSync();
   // the panel may have been built before this file loaded: the music goes into the sound section then
   { const sb = document.querySelector('#txctl details[data-sec="sound"] .sb'); if (sb && !sb.querySelector(".xmusic")) sb.append(musicPanel()); }

@@ -2301,6 +2301,10 @@
             value: dialNow(d.key), set: (x, g) => look({ [d.key]: x }, `voice · ${d.label.replace(/\u00a0/g, " ")} · ${dialFmt(x, d)}`, `fx:${d.key}:${g}`) });
           c._eff = () => dialNow(d.key); return d.key === "voiceSize" ? onlyIf(c, () => !!(VC.voiceSpec(P).rev)) : c; })),
         onlyIf(fxGrid(sc("voiceAmt", "processed", "How much of the processed voice against the voice as recorded.", 0, 1, 0.05)), () => Object.keys(VC.voiceSpec(P)).length > 0),
+        h("div", { class: "xrow" }, h("span", { class: "k" }, "space"), h("div", { class: "opts" }, ctlTog("spOn", "in space", "The voice placed around you, for headphones: left and right, height and distance. On the Sunset ground it climbs into the sky and draws away as the evening darkens.", 1, 0,
+          (v) => look({ spOn: v }, `voice in space · ${v ? "on" : "off"}`)))),
+        onlyIf(fxGrid(...VC.SPATIAL_DIALS.map((d) => fxCard(d.key, { label: d.label, tip: d.tip, min: d.min, max: d.max, step: d.step, format: (x) => dialFmt(x, d),
+          value: P[d.key] == null ? VC.DEFAULTS[d.key] : +P[d.key], set: (x, g) => look({ [d.key]: x }, `space · ${d.label} · ${dialFmt(x, d)}`, `fx:${d.key}:${g}`) }))), () => +P.spOn === 1),
         onlyIf(fxGrid(sc("sunAmb", "evening", "The level of the evening's sound: a meadow in the afternoon, birdsong before sunset, crickets at dusk, the field at night, following the hour. A little lower while the voice speaks.", 0, 1, 0.05),
           sc("sunAmbDuck", "step back", "How far the evening's sound steps back while the voice is loud: not at all at the left, almost away at the right.", 0, 1, 0.05),
           sc("sunAmbTone", "tone", "The evening's sound from dark and far (the top closed) at the left to open at the right.", 0, 1, 0.05)), sunOn),

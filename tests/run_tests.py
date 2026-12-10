@@ -1918,6 +1918,18 @@ async def t_audio(p, base):
         await pg.click("#txctl [data-a=voiceback]"); await pg.wait_for_timeout(300)
         C(await pg.evaluate("[window.__studio.P.voiceSpace, JSON.stringify(VC.voiceSpec(window.__studio.P))]") == [None, json.dumps({"hp": 70, "low": [200, 3], "high": [6000, -2.5], "comp": [-22, 3]}, separators=(",", ":"))], f"audio {name}: back to the preset sets the dials back")
         c = pg.locator("#txctl [data-k=voiceFx][data-v=clean]"); await c.click(); await pg.wait_for_timeout(300)
+        # the voice in space: off, no dials; on, six dials and the voice routed through the ears; set to the right, the right ear louder
+        C(await pg.evaluate("[...document.querySelectorAll('#txctl .fxc[data-k^=sp]')].filter(e => e.offsetParent).length") == 0, f"audio {name}: the space dials wait for the voice in space")
+        c = pg.locator("#txctl .xtg[data-k=spOn]"); await c.scroll_into_view_if_needed(); await c.click(); await pg.wait_for_timeout(400)
+        C(await pg.evaluate("[+window.__studio.P.spOn, [...document.querySelectorAll('#txctl .fxc[data-k^=sp]')].filter(e => e.offsetParent).map(e => e.dataset.k).join(), document.querySelector('#txctl .xtg[data-k=spOn]').getAttribute('aria-pressed')]") == [1, "spAz,spEl,spDist,spRise,spDrift,spRoom", "true"],
+          f"audio {name}: in space shows its six dials")
+        await pg.evaluate("(() => { const c = document.querySelector('#txctl .fxc[data-k=spAz]'); c.focus(); })()")
+        await pg.keyboard.press("End"); await pg.wait_for_timeout(200)
+        await pg.evaluate("au.currentTime = 2; au.play()"); await pg.wait_for_timeout(900)
+        sq = await pg.evaluate("[window.__studio.P.spAz, VSND.space()]"); await pg.evaluate("au.pause()")
+        C(sq[0] == 90 and sq[1] and sq[1]["R"] > sq[1]["L"] * 1.3 and sq[1]["dL"] > sq[1]["dR"], f"audio {name}: set to the right, the voice reaches the right ear first and louder", sq)
+        await pg.evaluate("document.getElementById('txundo').click()"); await pg.wait_for_timeout(200); await pg.evaluate("document.getElementById('txundo').click()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("[+window.__studio.P.spOn || 0, window.__studio.P.spAz ?? 0]") == [0, 0], f"audio {name}: undo takes it back out of space")
         inp = pg.locator("#txctl .xmusic input"); await inp.scroll_into_view_if_needed(); await inp.fill("https://www.youtube.com/watch?v=EUer-Tto1ZA")
         await pg.evaluate("document.querySelector('#txctl .xmusic input').dispatchEvent(new Event('change'))"); await pg.wait_for_timeout(400)
         src = await pg.evaluate("(document.querySelector('#txctl .xmusic iframe') || {}).src || ''")

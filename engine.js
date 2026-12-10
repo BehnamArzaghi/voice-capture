@@ -60,6 +60,11 @@
     voiceFx: "clean",  // the voice's processing: a key of VOICE_FX
     voiceAmt: 1,  // how much of the processed voice against the voice as recorded (0..1)
     voiceHp: null, voiceBody: null, voicePres: null, voiceAir: null, voiceLp: null, voiceGrit: null, voiceLevel: null, voiceSpace: null, voiceSize: null, voiceGain: null,  // the dials over the preset (null = the preset's)
+    spOn: 0,  // the voice placed in space (binaural, for headphones): 0 = as recorded
+    spAz: 0, spEl: 0, spDist: 1.2,  // where the voice starts: degrees right of centre, degrees above the ear, metres away
+    spRise: 0.6,  // how far it climbs and draws away as the evening darkens (0 = it stays)
+    spDrift: 0,  // a slow wander left and right (0..1)
+    spRoom: 0.5,  // how much the space around it grows with distance (0..1)
     sunAmbDuck: 0.4,  // how far the evening's sound steps back while the voice is loud (0..1)
     sunAmbTone: 1,  // the evening's sound from dark (0, closed above 1.5 kHz) to open (1)
     sunLetters: "drawn",  // how the letters are made in the field: drawn (the browser's text), stamped, sown, cel, ember
@@ -435,6 +440,38 @@
     if ((x = v("voiceGain")) != null) { if (!x) delete F.gain; else F.gain = x; }
     return F;
   }
+  /* the voice in space: a small binaural model shared by the studio (sound.js, Web Audio) and the render (vc.py spatialize), so both
+     place it alike. It is a model built from textbook cues, not a measured head: the delay between the ears (Woodworth's formula,
+     head radius 8.75 cm), the far ear's high frequencies shaded by the head, an outer-ear notch that climbs in frequency as the source
+     rises and a lift near 8 kHz that reads as above, and for distance a quieter, duller voice with more of the room around it. As the
+     evening darkens (the hour u, 0..1) the voice climbs spRise × 55° and draws away to (1 + 5 spRise) times its distance. */
+  const SPATIAL_DIALS = [
+    { key: "spAz", label: "left·right", min: -90, max: 90, step: 1, unit: "°", tip: "Where the voice starts: left of you at the left, right of you at the right." },
+    { key: "spEl", label: "height", min: -30, max: 60, step: 1, unit: "°", tip: "Where the voice starts: below the ear at the left, above at the right." },
+    { key: "spDist", label: "distance", min: 0.5, max: 10, step: 0.1, unit: " m", tip: "How far away the voice starts." },
+    { key: "spRise", label: "rise", min: 0, max: 1, step: 0.05, unit: "", tip: "How far the voice climbs into the sky and draws away as the evening darkens. Nothing at the left." },
+    { key: "spDrift", label: "drift", min: 0, max: 1, step: 0.05, unit: "", tip: "A slow wander left and right, about once every 45 seconds." },
+    { key: "spRoom", label: "room", min: 0, max: 1, step: 0.05, unit: "", tip: "How much of the space around the voice grows as it draws away." },
+  ];
+  const num = (v, d) => (v == null || v === "" || isNaN(+v) ? d : +v);
+  /* where the voice is at hour u and time t (seconds of the recording) */
+  function spatialAt(P, u, t) {
+    const rise = clamp(num(P.spRise, 0.6), 0, 1), dr = clamp(num(P.spDrift, 0), 0, 1);
+    return { az: clamp(num(P.spAz, 0) + dr * 35 * Math.sin((2 * Math.PI * t) / 45), -90, 90), el: clamp(num(P.spEl, 0) + rise * clamp(u, 0, 1) * 55, -30, 90),
+      dist: Math.max(0.3, num(P.spDist, 1.2) * (1 + rise * clamp(u, 0, 1) * 5)) };
+  }
+  /* what the model does to each ear for a place: delays (s), the far ear's shading (dB at 1.5 kHz), the outer-ear notch (Hz, dB),
+     the lift above (dB at 8 kHz), the level, the air (lowpass Hz) and the room's share */
+  function spatialParams(pos, room) {
+    const th = (Math.abs(pos.az) * Math.PI) / 180, itd = (0.0875 / 343) * (th + Math.sin(th)), sh = -12 * Math.sin(th), right = pos.az >= 0;
+    const e = clamp(pos.el, -30, 90), up = clamp(e / 60, 0, 1);
+    const q = { dL: right ? itd : 0, dR: right ? 0 : itd, shL: right ? sh : 0, shR: right ? 0 : sh,
+      notchF: 6000 + 5000 * clamp((e + 30) / 120, 0, 1), notchG: -9 * (1 - 0.6 * up), lift: 6 * up,
+      gain: Math.min(1, 1.2 / pos.dist), air: Math.max(2500, Math.min(20000, 20000 * Math.sqrt(1.2 / pos.dist))),
+      wet: clamp(num(room, 0.5), 0, 1) * 0.8 * clamp((pos.dist - 1) / (pos.dist + 3), 0, 1) };
+    q.gL = q.gain * Math.pow(10, (0.3 * q.shL) / 20); q.gR = q.gain * Math.pow(10, (0.3 * q.shR) / 20);   // the head's shade at every pitch, a little (about 3.6 dB at the side)
+    return q;
+  }
   /* the evening's sound: field recordings by klankbeeld (freesound.org/people/klankbeeld, Attribution 4.0), one bed per phase of the
      sunset (u: the hour it belongs to; afterglow has none of its own since 189324, which has a fly buzzing close, was taken out, so
      low sun and dusk meet across it), crossfaded as the hour moves; files in sounds/klankbeeld/<id>.mp3, or the Freesound preview */
@@ -452,7 +489,7 @@
      (type, colour, size, voice, motion); the caption's own keys (where it sits, how much shows, the ground) stay the look's.
      Ranges never overlap; the first one wins. */
   const CAPTION_KEYS = ["placement", "align", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
-  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "voiceHp", "voiceBody", "voicePres", "voiceAir", "voiceLp", "voiceGrit", "voiceLevel", "voiceSpace", "voiceSize", "voiceGain", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
+  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "voiceHp", "voiceBody", "voicePres", "voiceAir", "voiceLp", "voiceGrit", "voiceLevel", "voiceSpace", "voiceSize", "voiceGain", "spOn", "spAz", "spEl", "spDist", "spRise", "spDrift", "spRoom", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
   const wordKey = (k) => !CAPTION_KEYS.includes(k) && !WHOLE_KEYS.includes(k) && !k.startsWith("sun") && !PER_RECORDING.includes(k) && k[0] !== "_";
   function normStyles(list, n) {
     const out = []; let end = -1;
@@ -1273,7 +1310,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

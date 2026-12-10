@@ -388,6 +388,38 @@ except Exception as e:
 _g0 = vc.voice_graph({"voiceFx": "clean"})[0]; _g1 = vc.voice_graph({"voiceFx": "clean", "voiceSpace": 0.3, "voiceHp": 120})
 C(_g0 is None and _g1[1] == 1.2 and "highpass=f=120" in _g1[0], "sound: a dial moved over clean processes the voice (here a low cut and a room)")
 
+
+# the voice in space: the studio (VC.spatialAt/spatialParams in sound.js) and the render (vc.spatial_at/spatial_params) place it alike
+_rr = _rnd.Random(9); _sc = []
+for _ in range(60):
+    q = {k: round(_rr.uniform(lo, hi), 2) for k, lo, hi in (("spAz", -90, 90), ("spEl", -30, 60), ("spDist", 0.5, 10), ("spRise", 0, 1), ("spDrift", 0, 1), ("spRoom", 0, 1)) if _rr.random() < 0.7}
+    _sc.append([q, round(_rr.uniform(-0.2, 1.2), 3), round(_rr.uniform(0, 300), 2)])
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([q, u, t]) => { const p = VC.spatialAt(q, u, t); return [p, VC.spatialParams(p, q.spRoom)]; })))",
+                         os.path.join(HERE, "..", "engine.js"), json.dumps(_sc)], capture_output=True, text=True, timeout=30)
+    _js = json.loads(js.stdout); _py = []
+    for q, u, t in _sc:
+        p = vc.spatial_at(q, u, t); _py.append([p, vc.spatial_params(p, q.get("spRoom"))])
+    _r6 = lambda F: json.loads(json.dumps(F, sort_keys=True), parse_float=lambda x: round(float(x), 6), parse_int=lambda x: round(float(x), 6))
+    _bad = [i for i, (a, b) in enumerate(zip(_js, _py)) if _r6(a) != _r6(b)]
+    C(not _bad, "space: the studio and the render place the voice in the same place, with the same cues", [(_sc[i], _js[i], _py[i]) for i in _bad[:2]])
+except Exception as e:
+    C(False, "space: the studio and the render place the voice in the same place, with the same cues", str(e)[:200])
+_p0 = vc.spatial_at({}, 0, 0); _p1 = vc.spatial_at({}, 1, 0)
+C(_p1["el"] > _p0["el"] + 30 and _p1["dist"] >= 3.9 * _p0["dist"] and vc.spatial_params(_p1, None)["gain"] < 0.3 and vc.spatial_params(_p1, None)["wet"] > vc.spatial_params(_p0, None)["wet"],
+  "space: by night the voice has risen and gone far off, quieter and more in the room", [_p0, _p1])
+def _lr(f, t0, t1):
+    a = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t0), "-t", str(t1 - t0), "-i", f, "-f", "f32le", "-ac", "2", "-"], capture_output=True).stdout
+    import numpy as _np
+    x = _np.frombuffer(a, _np.float32).reshape(-1, 2); return _np.sqrt((x.astype(float) ** 2).mean(0))
+_ms = vc.sound_mix(sw, {"spOn": 1, "spAz": 60, "spRise": 0}, cap["data"], [], _d, sv0)
+_lv = _lr(_ms, 0, _d)
+C(_ms != sv0 and _probe(_ms)[0] == 2 and _lv[1] > _lv[0] * 1.3, "space: a render places the voice: set to the right, the right ear hears more of it", list(_lv))
+_mr = vc.sound_mix(sw, {"spOn": 1, "sun": 1, "sunAmb": 0}, cap["data"], [], _d, sv0)
+_w = cap["data"]["words"]; _a = _lr(_mr, _w[0]["s"], _w[0]["s"] + 1.5).mean(); _b = _lr(_mr, _w[-1]["e"] - 1.5, _w[-1]["e"]).mean()
+_a0 = _lr(sv0, _w[0]["s"], _w[0]["s"] + 1.5).mean(); _b0 = _lr(sv0, _w[-1]["e"] - 1.5, _w[-1]["e"]).mean()
+C(_b / _b0 < 0.7 * (_a / _a0), "space: on the sunset ground a render takes the voice up and away as the evening darkens", [_a / _a0, _b / _b0])
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 
