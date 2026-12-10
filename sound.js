@@ -11,9 +11,10 @@
 (() => {
   const X = window.__txi; if (!X || typeof au === "undefined") return;
   const { h, prefs, savePrefs, clamp } = X;
-  let ac = null, vsrc = null, dry = null, wetIn = null, wetOut = null, chainKey = "", master = null;
+  let ac = null, vsrc = null, dry = null, wetIn = null, wetOut = null, chainKey = "", master = null, ambBus = null, ambTone = null, rebuildT = 0;
   const AC = window.AudioContext || window.webkitAudioContext;
-  function ctx() { if (!ac && AC) { ac = new AC(); master = ac.createGain(); master.connect(ac.destination); } return ac; }
+  function ctx() { if (!ac && AC) { ac = new AC(); master = ac.createGain(); master.connect(ac.destination);
+    ambTone = ac.createBiquadFilter(); ambTone.type = "lowpass"; ambTone.frequency.value = 20000; ambTone.Q.value = 0.5; ambBus = ac.createGain(); ambBus.connect(ambTone); ambTone.connect(master); } return ac; }
   // a context can only start inside a gesture on a phone: every press resumes it
   for (const ev of ["pointerdown", "keydown", "touchend"]) document.addEventListener(ev, () => { if (ac && ac.state !== "running") ac.resume().catch(() => {}); }, true);
   au.addEventListener("play", () => { if (ac && ac.state !== "running") ac.resume().catch(() => {}); });
@@ -21,11 +22,13 @@
   /* ---------- the voice */
   function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   /* a reverb's impulse: noise falling 60 dB over its length, a little brighter at the start; left and right from their own seeds */
+  const IRS = new Map();
   function impulse(sec) {
+    sec = Math.round(sec * 10) / 10; if (IRS.has(sec)) return IRS.get(sec);
     const sr = ac.sampleRate, n = Math.max(1, Math.round(sr * sec)), b = ac.createBuffer(2, n, sr);
     for (let c = 0; c < 2; c++) { const r = rng(7 + c), d = b.getChannelData(c); let lp = 0;
       for (let i = 0; i < n; i++) { const x = r() * 2 - 1, k = i / n; lp += (x - lp) * (0.9 - 0.6 * k); d[i] = lp * Math.exp(-6.9 * k); } }
-    return b;
+    IRS.set(sec, b); return b;
   }
   function chain(F) {   // input and output nodes of a preset's processing
     const A = ac, nodes = [], add = (n) => { if (nodes.length) nodes[nodes.length - 1].connect(n); nodes.push(n); return n; };
@@ -42,14 +45,20 @@
     else nodes[nodes.length - 1].connect(out);
     return [nodes[0], out];
   }
+  /* the voice: the preset with the dials over it (VC.voiceSpec, as the render builds it). A dial being dragged rebuilds the processing
+     at most every 120 ms; the level of dry and processed follows at once. */
   function voiceSync() {
-    const fx = (P && P.voiceFx) || "clean", F = VC.VOICE_FX[fx] || VC.VOICE_FX.clean, amt = clamp(P.voiceAmt == null ? 1 : +P.voiceAmt, 0, 1);
-    if (fx === "clean" && !vsrc) return;   // the voice stays a plain element until processing is first asked for
+    const F = VC.voiceSpec(P), on = Object.keys(F).length > 0, amt = clamp(P.voiceAmt == null ? 1 : +P.voiceAmt, 0, 1);
+    if (!on && !vsrc) return;   // the voice stays a plain element until processing is first asked for
     if (!ctx()) return;
     if (!vsrc) { try { vsrc = ac.createMediaElementSource(au); } catch (e) { return; } dry = ac.createGain(); vsrc.connect(dry); dry.connect(master); }
-    const key = fx; if (key !== chainKey) { if (wetIn) { try { vsrc.disconnect(wetIn); } catch (e) {} wetOut.disconnect(); } wetIn = wetOut = null; chainKey = key;
-      if (fx !== "clean") { [wetIn, wetOut] = chain(F); vsrc.connect(wetIn); wetOut.connect(master); } }
-    const t = ac.currentTime; dry.gain.setTargetAtTime(fx === "clean" ? 1 : 1 - amt, t, 0.03); if (wetOut) wetOut.gain.setTargetAtTime(amt * Math.pow(10, (F.gain || 0) / 20), t, 0.03);
+    const key = JSON.stringify(F), build = () => { rebuildT = 0; if (key === chainKey) return;
+      if (wetIn) { try { vsrc.disconnect(wetIn); } catch (e) {} wetOut.disconnect(); } wetIn = wetOut = null; chainKey = key;
+      if (on) { [wetIn, wetOut] = chain(F); wetOut.gain.value = amt * Math.pow(10, (F.gain || 0) / 20); vsrc.connect(wetIn); wetOut.connect(master); } };
+    if (key !== chainKey) { if (!wetIn) build(); else if (!rebuildT) rebuildT = setTimeout(() => { build(); levels(); }, 120); }
+    levels();
+    function levels() { const G = VC.voiceSpec(P), o2 = Object.keys(G).length > 0, a2 = clamp(P.voiceAmt == null ? 1 : +P.voiceAmt, 0, 1), t = ac.currentTime;
+      dry.gain.setTargetAtTime(o2 ? 1 - a2 : 1, t, 0.03); if (wetOut) wetOut.gain.setTargetAtTime(o2 ? a2 * Math.pow(10, (G.gain || 0) / 20) : 0, t, 0.03); }
   }
 
   /* ---------- the evening's sound */
@@ -59,7 +68,7 @@
     let tried = 0; el.addEventListener("error", () => { if (!tried++) { el.src = VC.bedUrl(b); el.load(); } else B.failed = true; });
     el.src = `sounds/klankbeeld/${b.id}.mp3`;
     const B = { el, g: null, src: null, failed: false, started: false };
-    if (ctx()) { try { B.src = ac.createMediaElementSource(el); B.g = ac.createGain(); B.g.gain.value = 0; B.src.connect(B.g); B.g.connect(master); } catch (e) {} }
+    if (ctx()) { try { B.src = ac.createMediaElementSource(el); B.g = ac.createGain(); B.g.gain.value = 0; B.src.connect(B.g); B.g.connect(ambBus); } catch (e) {} }
     return (BEDS[i] = B);
   }
   let duck = 1;
@@ -69,7 +78,9 @@
     if (!on) { BEDS.forEach((B) => { if (B && B.g && ac) B.g.gain.setTargetAtTime(0, ac.currentTime, 0.25); if (B && !B.el.paused) setTimeout(() => { if (au.paused || !+P.sun) B.el.pause(); }, 900); }); return; }
     if (!ctx()) return;
     const u = SUN.hourAt(scene, au.currentTime || 0), W = VC.bedWeights(u), lv = clamp(+P.sunAmb, 0, 1);
-    duck += ((1 - 0.4 * clamp(voiceNow() * 1.6, 0, 1)) - duck) * 0.25;   // under the voice, a little lower
+    const dk = clamp(P.sunAmbDuck == null ? 0.4 : +P.sunAmbDuck, 0, 1), tone = clamp(P.sunAmbTone == null ? 1 : +P.sunAmbTone, 0, 1);
+    duck += ((1 - dk * clamp(voiceNow() * 1.6, 0, 1)) - duck) * 0.25;   // under the voice, lower by the "under the voice" dial
+    ambTone.frequency.setTargetAtTime(1500 * Math.pow(20000 / 1500, tone), ac.currentTime, 0.1);   // dark .. open
     W.forEach((w, i) => {
       if (w < 0.005 && !BEDS[i]) return; const B = bed(i); if (!B.g) return;
       if (w > 0.005 && B.el.paused && !B.failed) { if (!B.started && B.el.duration) { B.el.currentTime = (VC.BEDS[i].id % 97) / 97 * Math.max(0, B.el.duration - 30); } B.started = true; B.el.play().catch(() => {}); }

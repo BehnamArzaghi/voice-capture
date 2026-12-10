@@ -2006,6 +2006,10 @@
   }
   const row = (label, ...kids) => h("div", { class: "xrow" }, h("span", { class: "k" }, label), ...kids);
   /* a choice among several, as chips (the chosen one on a tint); draw(el, v) may draw a chip in its own style */
+  // the voice's dials: their value now (moved, or the preset's), and the patch that sets them all back to the preset's
+  const dialNow = (k) => (P[k] != null && P[k] !== "" ? +P[k] : VC.dialOf(VC.VOICE_FX[P.voiceFx || "clean"] || VC.VOICE_FX.clean, k));
+  const dialFmt = (x, d) => (d.step >= 1 ? String(Math.round(x)) : d.step >= 0.1 ? (+x).toFixed(1) : (+x).toFixed(2)) + d.unit;   // Hz whole, dB and seconds to a tenth
+  const NODIAL = () => Object.fromEntries(VC.VOICE_DIALS.map((d) => [d.key, null]));
   function ctlOpts(label, key, list, onPick, draw) {
     const o = h("div", { class: "opts" });
     list.forEach(([v, l, tip]) => { const b = h("button", { type: "button", "data-k": key, "data-v": String(v), "aria-pressed": "false" }, h("span", {}, l)); if (tip) b.dataset.tip = `${l}\n\n${tip}`;
@@ -2290,9 +2294,16 @@
         " on freesound.org (Attribution 4.0), one for each phase of the sunset.");
       host.append(sec("sound", "sound", "Noise reduction for the video (the studio plays the matching copy), the voice's processing, the evening's sound on the Sunset ground, and music for your own listening.",
         ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."]]),
-        ctlOpts("voice", "voiceFx", fxs),
-        onlyIf(fxGrid(sc("voiceAmt", "processed", "How much of the processed voice against the voice as recorded.", 0, 1, 0.05)), () => (P.voiceFx || "clean") !== "clean"),
-        onlyIf(fxGrid(sc("sunAmb", "evening", "The level of the evening's sound: a meadow in the afternoon, birdsong before sunset, crickets at dusk, the field at night, following the hour. A little lower while the voice speaks.", 0, 1, 0.05)), sunOn),
+        ctlOpts("voice", "voiceFx", fxs, (v) => look(Object.assign({ voiceFx: v }, NODIAL()), `voice · ${VC.VOICE_FX[v].name}`)),
+        onlyIf(h("div", { class: "xrow xback" }, (() => { const b = h("button", { type: "button", class: "tile", "data-a": "voiceback", "data-tip": "back to the preset\n\nThe dials go back to where the chosen preset puts them." }, "back to the preset");
+          b.onclick = () => look(NODIAL(), `voice · back to ${VC.VOICE_FX[P.voiceFx || "clean"].name}`); return b; })()), () => VC.dialSet(P)),
+        fxGrid(...VC.VOICE_DIALS.map((d) => { const c = fxCard(d.key, { label: d.label, tip: d.tip, min: d.min, max: d.max, step: d.step, format: (x) => dialFmt(x, d),
+            value: dialNow(d.key), set: (x, g) => look({ [d.key]: x }, `voice · ${d.label.replace(/\u00a0/g, " ")} · ${dialFmt(x, d)}`, `fx:${d.key}:${g}`) });
+          c._eff = () => dialNow(d.key); return d.key === "voiceSize" ? onlyIf(c, () => !!(VC.voiceSpec(P).rev)) : c; })),
+        onlyIf(fxGrid(sc("voiceAmt", "processed", "How much of the processed voice against the voice as recorded.", 0, 1, 0.05)), () => Object.keys(VC.voiceSpec(P)).length > 0),
+        onlyIf(fxGrid(sc("sunAmb", "evening", "The level of the evening's sound: a meadow in the afternoon, birdsong before sunset, crickets at dusk, the field at night, following the hour. A little lower while the voice speaks.", 0, 1, 0.05),
+          sc("sunAmbDuck", "step back", "How far the evening's sound steps back while the voice is loud: not at all at the left, almost away at the right.", 0, 1, 0.05),
+          sc("sunAmbTone", "tone", "The evening's sound from dark and far (the top closed) at the left to open at the right.", 0, 1, 0.05)), sunOn),
         onlyIf(credit, sunOn),
         h("div", { class: "xrow" }, h("span", { class: "k" }, "music")), window.VSND ? VSND.musicPanel() : null)); }
     const VT = window.VVTokens;
@@ -2339,7 +2350,7 @@
   function ctlSync0(noUI) {
     const host = $("#txctl"); if (!host || !host.firstChild) return;
     $$("[data-k]", host).forEach((el) => {
-      const k = el.dataset.k, v = P[k];
+      const k = el.dataset.k, v = el._eff ? el._eff() : P[k];
       if (el._m) { if (v != null && !isNaN(+v)) el._m.set(+v); }
       else if (el.dataset.v != null) el.setAttribute("aria-pressed", String(String(k === "stage" || k === "history" || k === "cards" || k === "sun" ? +v || 0 : v) === el.dataset.v));
     });

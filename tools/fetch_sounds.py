@@ -19,7 +19,6 @@ import vc  # noqa: E402
 USER = 1648170  # klankbeeld's Freesound user number, as in every preview address
 ABOUT = {240108: "meadow-land summer ambience NL 140603_0262: afternoon meadow, birds in the trees, buzzing insects",
          238734: "meadow near city NL Moerputten 140525_0254: a reserve just before sunset, birdsong everywhere",
-         189324: "evening songs at a field's edge, Cromvoirt",
          639744: "a quiet polder on a summer evening, insects and crickets, Hedikhuizen",
          690282: "village field night 1051PM 220811_0495: far crickets, light wind in the corn"}
 

@@ -366,6 +366,28 @@ _pts = vc.hour_points(cap["data"], {"sunKeys": [[20, 1]]})
 C(abs(vc.hour_at(_pts, 20) - 1) < 1e-9 and vc.hour_at(_pts, cap["data"]["words"][0]["s"]) == 0 and vc.hour_at(_pts, 60) == 1, "sound: the render reads the hour through the keys, as the studio does", _pts)
 vc.SOUND_DIR = _sd
 
+
+# the voice's dials: the studio (VC.voiceSpec) and the render (vc.voice_spec) make the same processing from a preset and its dials
+import random as _rnd
+_rr = _rnd.Random(5); _cases = []
+for _ in range(60):
+    q = {"voiceFx": _rr.choice(list(vc.VOICE_FX))}
+    for d in vc.VOICE_DIAL_KEYS:
+        if _rr.random() < 0.4: q[d] = _rr.choice([0, 20, 20000, round(_rr.uniform(-12, 12), 1), round(_rr.uniform(0, 1), 2), round(_rr.uniform(0.2, 4), 1)])
+    _cases.append(q)
+try:
+    js = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map((q) => VC.voiceSpec(q))))",
+                         os.path.join(HERE, "..", "engine.js"), json.dumps(_cases)], capture_output=True, text=True, timeout=30)
+    _js = json.loads(js.stdout)
+    _py = [vc.voice_spec(q) for q in _cases]
+    _norm = lambda F: json.loads(json.dumps(F, sort_keys=True), parse_float=lambda x: round(float(x), 6), parse_int=lambda x: round(float(x), 6))
+    _bad = [i for i, (a, b) in enumerate(zip(_js, _py)) if _norm(a) != _norm(b)]
+    C(not _bad, "sound: the studio and the render build the same voice from a preset and its dials", [(_cases[i], _js[i], _py[i]) for i in _bad[:2]])
+except Exception as e:
+    C(False, "sound: the studio and the render build the same voice from a preset and its dials", str(e)[:200])
+_g0 = vc.voice_graph({"voiceFx": "clean"})[0]; _g1 = vc.voice_graph({"voiceFx": "clean", "voiceSpace": 0.3, "voiceHp": 120})
+C(_g0 is None and _g1[1] == 1.2 and "highpass=f=120" in _g1[0], "sound: a dial moved over clean processes the voice (here a low cut and a room)")
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 

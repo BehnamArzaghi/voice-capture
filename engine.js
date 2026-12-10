@@ -59,6 +59,9 @@
     sunAmb: 0.45,  // the evening's sound (klankbeeld's field recordings, one bed per phase, following the hour): its level, 0 = none
     voiceFx: "clean",  // the voice's processing: a key of VOICE_FX
     voiceAmt: 1,  // how much of the processed voice against the voice as recorded (0..1)
+    voiceHp: null, voiceBody: null, voicePres: null, voiceAir: null, voiceLp: null, voiceGrit: null, voiceLevel: null, voiceSpace: null, voiceSize: null, voiceGain: null,  // the dials over the preset (null = the preset's)
+    sunAmbDuck: 0.4,  // how far the evening's sound steps back while the voice is loud (0..1)
+    sunAmbTone: 1,  // the evening's sound from dark (0, closed above 1.5 kHz) to open (1)
     sunLetters: "drawn",  // how the letters are made in the field: drawn (the browser's text), stamped, sown, cel, ember
     sunCouple: 0,  // the words in the field: they stir the grass and mist as the cursor does, and the gusts and the cursor move them (0 = apart)
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
@@ -389,12 +392,55 @@
     hall: { name: "hall", note: "A long, high space.", hp: 60, rev: [2.8, 0.32] },
     field: { name: "field", note: "Across the meadow: duller, further, with the evening's air around it.", hp: 120, lp: 5500, high: [4000, -4], rev: [1.6, 0.38], gain: -3 },
   };
+  /* the dials under the presets: each one, left alone (null), keeps the preset's value; moved, it sets that part of the voice. A
+     preset chosen again sets them all back. f: the part of the processing it sets; off: the value at which that part is left out. */
+  const VOICE_DIALS = [
+    { key: "voiceHp", label: "low\u00a0cut", min: 20, max: 400, step: 5, off: 20, unit: " Hz", tip: "Takes away the rumble and boom under the voice. Off at the left." },
+    { key: "voiceBody", label: "body", min: -12, max: 12, step: 0.5, off: 0, unit: " dB", tip: "The chest of the voice, around 180 Hz: fuller to the right, thinner to the left." },
+    { key: "voicePres", label: "presence", min: -12, max: 12, step: 0.5, off: 0, unit: " dB", tip: "The middle where words become clear, around 3.5 kHz: nearer to the right, further to the left." },
+    { key: "voiceAir", label: "air", min: -12, max: 12, step: 0.5, off: 0, unit: " dB", tip: "The breath and sparkle on top, from 6 kHz: brighter to the right, darker to the left." },
+    { key: "voiceLp", label: "high\u00a0cut", min: 2000, max: 20000, step: 100, off: 20000, unit: " Hz", tip: "Closes the top: a telephone toward the left. Off at the right." },
+    { key: "voiceGrit", label: "grit", min: 0, max: 1, step: 0.05, off: 0, unit: "", tip: "A soft saturation, like a small speaker pushed a little." },
+    { key: "voiceLevel", label: "level", min: 0, max: 1, step: 0.05, off: 0, unit: "", tip: "Compression: quiet words lifted toward loud ones, so the voice sits steady. Off at the left." },
+    { key: "voiceSpace", label: "space", min: 0, max: 0.6, step: 0.02, off: 0, unit: "", tip: "How much of the room around the voice is heard. Off at the left." },
+    { key: "voiceSize", label: "size", min: 0.2, max: 4, step: 0.1, off: null, unit: " s", tip: "How long the room rings: a booth at the left, a cathedral at the right." },
+    { key: "voiceGain", label: "gain", min: -12, max: 6, step: 0.5, off: 0, unit: " dB", tip: "The processed voice's level." },
+  ];
+  /* a dial's value as the preset has it */
+  function dialOf(F, key) {
+    switch (key) {
+      case "voiceHp": return F.hp || 20; case "voiceLp": return F.lp || 20000;
+      case "voiceBody": return F.low ? F.low[1] : 0; case "voicePres": return F.peak ? F.peak[1] : 0; case "voiceAir": return F.high ? F.high[1] : 0;
+      case "voiceGrit": return F.drive || 0; case "voiceLevel": return F.comp ? clamp((F.comp[1] - 1) / 5, 0, 1) : 0;
+      case "voiceSpace": return F.rev ? F.rev[1] : 0; case "voiceSize": return F.rev ? F.rev[0] : 1.2; case "voiceGain": return F.gain || 0;
+    }
+    return 0;
+  }
+  const dialSet = (P) => VOICE_DIALS.some((d) => P && P[d.key] != null && P[d.key] !== "");
+  /* the voice's processing: the preset (P.voiceFx) with every dial that was moved over it; {} = the voice as recorded */
+  function voiceSpec(P) {
+    const F0 = VOICE_FX[(P && P.voiceFx) || "clean"] || VOICE_FX.clean, F = {};
+    for (const k of ["hp", "lp", "low", "high", "peak", "drive", "comp", "rev", "gain"]) if (F0[k] != null) F[k] = Array.isArray(F0[k]) ? F0[k].slice() : F0[k];
+    const v = (k) => (P && P[k] != null && P[k] !== "" ? +P[k] : null);
+    let x;
+    if ((x = v("voiceHp")) != null) { if (x <= 20) delete F.hp; else F.hp = x; }
+    if ((x = v("voiceLp")) != null) { if (x >= 20000) delete F.lp; else F.lp = x; }
+    if ((x = v("voiceBody")) != null) { if (!x) delete F.low; else F.low = [F0.low ? F0.low[0] : 180, x]; }
+    if ((x = v("voicePres")) != null) { if (!x) delete F.peak; else F.peak = [F0.peak ? F0.peak[0] : 3500, x, F0.peak ? F0.peak[2] : 1]; }
+    if ((x = v("voiceAir")) != null) { if (!x) delete F.high; else F.high = [F0.high ? F0.high[0] : 6000, x]; }
+    if ((x = v("voiceGrit")) != null) { if (!x) delete F.drive; else F.drive = x; }
+    if ((x = v("voiceLevel")) != null) { if (!x) delete F.comp; else F.comp = [Math.round((-10 - 20 * x) * 10) / 10, Math.round((1 + 5 * x) * 100) / 100]; }
+    const wet = v("voiceSpace"), size = v("voiceSize");
+    if (wet != null || size != null) { const w = wet != null ? wet : F0.rev ? F0.rev[1] : 0, sz = size != null ? size : F0.rev ? F0.rev[0] : 1.2; if (!w) delete F.rev; else F.rev = [sz, w]; }
+    if ((x = v("voiceGain")) != null) { if (!x) delete F.gain; else F.gain = x; }
+    return F;
+  }
   /* the evening's sound: field recordings by klankbeeld (freesound.org/people/klankbeeld, Attribution 4.0), one bed per phase of the
-     sunset (u: the hour it belongs to), crossfaded as the hour moves; files in sounds/klankbeeld/<id>.mp3, or the Freesound preview */
+     sunset (u: the hour it belongs to; afterglow has none of its own since 189324, which has a fly buzzing close, was taken out, so
+     low sun and dusk meet across it), crossfaded as the hour moves; files in sounds/klankbeeld/<id>.mp3, or the Freesound preview */
   const BEDS = [
     { id: 240108, u: 0, gain: 0.9, title: "meadow-land summer ambience NL 140603_0262", note: "afternoon meadow, birds in the trees, buzzing insects" },
     { id: 238734, u: 0.28, gain: 1, title: "meadow near city NL Moerputten 140525_0254", note: "a reserve just before sunset, birdsong everywhere" },
-    { id: 189324, u: 0.5, gain: 1, title: null, note: "evening songs at a field's edge, Cromvoirt" },
     { id: 639744, u: 0.74, gain: 1.1, title: null, note: "a quiet polder on a summer evening, insects and crickets, Hedikhuizen" },
     { id: 690282, u: 1, gain: 1.2, title: "village field night 1051PM 220811_0495", note: "far crickets, light wind in the corn" },
   ];
@@ -406,7 +452,7 @@
      (type, colour, size, voice, motion); the caption's own keys (where it sits, how much shows, the ground) stay the look's.
      Ranges never overlap; the first one wins. */
   const CAPTION_KEYS = ["placement", "align", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
-  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
+  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "voiceHp", "voiceBody", "voicePres", "voiceAir", "voiceLp", "voiceGrit", "voiceLevel", "voiceSpace", "voiceSize", "voiceGain", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
   const wordKey = (k) => !CAPTION_KEYS.includes(k) && !WHOLE_KEYS.includes(k) && !k.startsWith("sun") && !PER_RECORDING.includes(k) && k[0] !== "_";
   function normStyles(list, n) {
     const out = []; let end = -1;
@@ -1227,7 +1273,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { VOICE_FX, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1494,8 +1494,57 @@ VOICE_FX = {
     "hall": {"hp": 60, "rev": [2.8, 0.32]},
     "field": {"hp": 120, "lp": 5500, "high": [4000, -4], "rev": [1.6, 0.38], "gain": -3},
 }
+VOICE_DIAL_KEYS = ["voiceHp", "voiceBody", "voicePres", "voiceAir", "voiceLp", "voiceGrit", "voiceLevel", "voiceSpace", "voiceSize", "voiceGain"]
+
+
+def _jsround(x, k):
+    """Math.round(x * k) / k, as JavaScript rounds (half up), not Python's half to even."""
+    return math.floor(x * k + 0.5) / k
+
+
+def voice_spec(P):
+    """engine.js voiceSpec: the preset (P.voiceFx) with every dial that was moved over it; {} = the voice as recorded."""
+    P = P or {}; F0 = VOICE_FX.get(P.get("voiceFx") or "clean") or {}
+    F = {k: (list(v) if isinstance(v, list) else v) for k, v in F0.items()}
+    def v(k):
+        x = P.get(k)
+        return None if x is None or x == "" else float(x)
+    x = v("voiceHp")
+    if x is not None:
+        if x <= 20: F.pop("hp", None)
+        else: F["hp"] = x
+    x = v("voiceLp")
+    if x is not None:
+        if x >= 20000: F.pop("lp", None)
+        else: F["lp"] = x
+    for key, part, f0, extra in (("voiceBody", "low", 180, False), ("voicePres", "peak", 3500, True), ("voiceAir", "high", 6000, False)):
+        x = v(key)
+        if x is not None:
+            if not x: F.pop(part, None)
+            else: F[part] = [F0[part][0] if F0.get(part) else f0, x] + ([F0[part][2] if F0.get(part) else 1] if extra else [])
+    x = v("voiceGrit")
+    if x is not None:
+        if not x: F.pop("drive", None)
+        else: F["drive"] = x
+    x = v("voiceLevel")
+    if x is not None:
+        if not x: F.pop("comp", None)
+        else: F["comp"] = [_jsround(-10 - 20 * x, 10), _jsround(1 + 5 * x, 100)]
+    wet, size = v("voiceSpace"), v("voiceSize")
+    if wet is not None or size is not None:
+        w = wet if wet is not None else (F0["rev"][1] if F0.get("rev") else 0)
+        sz = size if size is not None else (F0["rev"][0] if F0.get("rev") else 1.2)
+        if not w: F.pop("rev", None)
+        else: F["rev"] = [sz, w]
+    x = v("voiceGain")
+    if x is not None:
+        if not x: F.pop("gain", None)
+        else: F["gain"] = x
+    return F
+
+
 # The evening's beds (engine.js BEDS): klankbeeld's field recordings on freesound.org, Attribution 4.0; files in sounds/klankbeeld/
-BEDS = [(240108, 0.0, 0.9), (238734, 0.28, 1.0), (189324, 0.5, 1.0), (639744, 0.74, 1.1), (690282, 1.0, 1.2)]
+BEDS = [(240108, 0.0, 0.9), (238734, 0.28, 1.0), (639744, 0.74, 1.1), (690282, 1.0, 1.2)]   # 189324 taken out: a fly buzzing close
 SOUND_DIR = os.path.join(os.path.dirname(ENGINE), "sounds", "klankbeeld")
 
 
@@ -1532,7 +1581,7 @@ def reverb_ir(sec, dest, sr=48000):
 def voice_graph(P, ir=None):
     """An ffmpeg filter graph from [0:a] (the voice) to [vx]: the preset's processing mixed with the dry voice by voiceAmt.
     Returns (graph, needs_ir_seconds or None); None when the voice stays as recorded."""
-    fx = (P or {}).get("voiceFx") or "clean"; F = VOICE_FX.get(fx) or {}
+    F = voice_spec(P)
     if not F:
         return None, None
     amt = min(1.0, max(0.0, float((P or {}).get("voiceAmt", 1) if (P or {}).get("voiceAmt") is not None else 1)))
@@ -1623,13 +1672,14 @@ def ambience(out, P, data, cuts, total, dest, sr=24000):
     except Exception:
         loud = np.zeros(0, np.float32)
     pts = hour_points(data, P); n = int(total * sr); blk = sr // 20; duck = 1.0
+    dk = min(1.0, max(0.0, float((P or {}).get("sunAmbDuck") if (P or {}).get("sunAmbDuck") is not None else 0.4)))
     with wave.open(dest, "wb") as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
         g0 = None
         for s0 in range(0, n, blk):
             m = min(blk, n - s0); T = (s0 + m) / sr; t = src_time(T, cuts)
             l = float(loud[min(len(loud) - 1, int(t * hz))]) if len(loud) else 0.0
-            duck += ((1 - 0.4 * min(1.0, l * 1.6)) - duck) * 0.25
+            duck += ((1 - dk * min(1.0, l * 1.6)) - duck) * 0.25
             W = bed_weights(hour_at(pts, t)); g1 = np.array([W[i] * lv * (b[1] if b else 0) * duck * 1.6 for i, b in enumerate(beds)], np.float32)
             if g0 is None: g0 = g1
             ramp = np.linspace(0, 1, m, endpoint=False, dtype=np.float32)[:, None]; acc = np.zeros((m, 2), np.float32)
@@ -1647,7 +1697,7 @@ def sound_mix(out, P, data, cuts, total, sound):
     graph, irs = voice_graph(P); amb_key = (P or {}).get("sun") and float((P or {}).get("sunAmb") if (P or {}).get("sunAmb") is not None else 0.45) > 0
     if not graph and not amb_key:
         return sound
-    key = hashlib.md5((json.dumps({k: (P or {}).get(k) for k in ("voiceFx", "voiceAmt", "sun", "sunAmb", "sunKeys")}, sort_keys=True) + json.dumps(cuts)
+    key = hashlib.md5((json.dumps({k: (P or {}).get(k) for k in ("voiceFx", "voiceAmt", "sun", "sunAmb", "sunAmbDuck", "sunAmbTone", "sunKeys", *VOICE_DIAL_KEYS)}, sort_keys=True) + json.dumps(cuts)
                        + sound + str(os.path.getmtime(sound)) + "".join(str(os.path.getmtime(os.path.join(SOUND_DIR, f"{b[0]}.mp3"))) for b in BEDS if os.path.exists(os.path.join(SOUND_DIR, f"{b[0]}.mp3")))).encode()).hexdigest()[:8]
     dest = f"{out}/sound_mix_{key}.flac"
     if os.path.exists(dest):
@@ -1663,7 +1713,9 @@ def sound_mix(out, P, data, cuts, total, sound):
     ins += ["-i", amb if amb else sound]
     if ir:
         ins += ["-i", ir]
-    fc = graph + (";[1:a]aresample=48000,aformat=channel_layouts=stereo[am];[vx][am]amix=inputs=2:normalize=0,alimiter=limit=0.97[o]" if amb else ";[vx]alimiter=limit=0.97[o]")
+    tone = min(1.0, max(0.0, float((P or {}).get("sunAmbTone") if (P or {}).get("sunAmbTone") is not None else 1)))
+    lpf = 1500 * (20000 / 1500) ** tone   # the evening's tone, as sound.js's lowpass on the beds
+    fc = graph + (f";[1:a]aresample=48000,aformat=channel_layouts=stereo{f',lowpass=f={lpf:.0f}:p=2' if tone < 0.999 else ''}[am];[vx][am]amix=inputs=2:normalize=0,alimiter=limit=0.97[o]" if amb else ";[vx]alimiter=limit=0.97[o]")
     sh(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", fc, "-map", "[o]", "-ar", "48000", "-c:a", "flac", dest])
     return dest
 
