@@ -7,6 +7,16 @@ Behnam Arzaghi's voice recorder and caption studio. It is an iPhone web app on G
 - Claims about what a thinker or text holds are checked against a source, or marked "[unverified — from training data]". This applies to glossary definitions too.
 - He works mostly from an iPhone, and sometimes from a desktop browser. Every feature must work on a phone.
 
+## Build discipline (11 Dec 2026)
+A review of a month of correction turns found them on amount, location, register and precedent; almost none asked for more. These rules follow from that. The procedure and its question bank are the `build-intake` skill in his account.
+- **Intake.** Before a new tool, a feature or a vague brief: read this file and `README.md`, ask only what they leave open (3 questions for a small change, up to 8 for a feature, up to 20 for a new tool), then state the six-line contract and wait for a yes on anything medium or larger: what it is · the one property that must hold · the ceiling (what will not be added) · the precedent it follows · where it lives and runs · how it will be judged by eye. An unattended run (the nightly batch) asks nothing: it takes the smallest reading and says which at the top of its report.
+- **Amount.** Build the smallest version that meets the contract. Further ideas are listed as offers, not built. Fewer effects, fewer visible controls; quiet at rest.
+- **Home.** This repo, branch `main`, is the one home of the app and the pipeline; the page on GitHub Pages is its build. Other copies (the Arzaghi2.0 artifact that `design/` mirrors, the LOG artifact the studio was first built from, a phone's cached files) are not edited in its place. Technically Speaking's page is built outside the repo (its section below).
+- **Idiom and precedent.** Arzaghi2.0 and the principles under "Styles" are the vocabulary; no new visual language without asking. The studio's grammar carries over to anything new: one home per function, a control on the thing it acts on, one undo history, arrive and leave without a cut, nothing moving under the pointer.
+- **Register.** Each of Behnam's statements is a decision, provisional, or a capacity. Provisional is never written as locked, a capacity never as a requirement. In a spec his words and the derived requirements are separate, labelled layers.
+- **Visual work.** A rough screenshot, or a request for a sketch, before the full build.
+- **Report.** Ends with three lines: checked by screenshot (phone 390×844, desktop 1440×900); checked by headless test only; not yet tried on his iPhone or his Mac. A correction is named by its dimension (amount, register, location, precedent, feel, spatial) and applied for the rest of the session, not only to the instance.
+
 ## Layout
 | Path | What |
 |---|---|
