@@ -420,6 +420,15 @@ _w = cap["data"]["words"]; _a = _lr(_mr, _w[0]["s"], _w[0]["s"] + 1.5).mean(); _
 _a0 = _lr(sv0, _w[0]["s"], _w[0]["s"] + 1.5).mean(); _b0 = _lr(sv0, _w[-1]["e"] - 1.5, _w[-1]["e"]).mean()
 C(_b / _b0 < 0.7 * (_a / _a0), "space: on the sunset ground a render takes the voice up and away as the evening darkens", [_a / _a0, _b / _b0])
 
+# join: byte parts of a WAV copy, by their names or, saved under their Drive ids, by the checksum (VV-2)
+import hashlib as _hl, tempfile as _tf
+_jd = _tf.mkdtemp(); _whole = b"RIFF" + bytes(range(256)) * 117; _cut = [_whole[:9000], _whole[9000:20000], _whole[20000:]]
+_h = _hl.sha256(_whole).hexdigest(); _JP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "join_parts.py")
+for _n, _b in zip(["x · part 1 of 3.bin", "x · part 2 of 3.bin", "x · part 3 of 3.bin", "1Qid", "7Wid", "3Eid"], _cut + [_cut[2], _cut[0], _cut[1]]): open(os.path.join(_jd, _n), "wb").write(_b)
+_r1 = subprocess.run([sys.executable, _JP, os.path.join(_jd, "a.wav")] + [os.path.join(_jd, "x · part %d of 3.bin" % k) for k in (3, 1, 2)] + ["--sha256", _h], capture_output=True)
+_r2 = subprocess.run([sys.executable, _JP, os.path.join(_jd, "b.wav")] + [os.path.join(_jd, n) for n in ("1Qid", "7Wid", "3Eid")] + ["--sha256", _h], capture_output=True)
+C(_r1.returncode == 0 and _r2.returncode == 0 and open(os.path.join(_jd, "a.wav"), "rb").read() == _whole == open(os.path.join(_jd, "b.wav"), "rb").read(), "join: byte parts join by their names, or under Drive ids by the checksum", [_r1.stderr[-200:], _r2.stderr[-200:]])
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 
