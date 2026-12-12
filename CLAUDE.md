@@ -41,7 +41,7 @@ A review of a month of correction turns found them on amount, location, register
 | `log.css`, `log.js` | LOG's look, retired: no page loads them. Kept so they can come back |
 | `design/` | Exact copies of the Arzaghi2.0 design system (artifact https://claude.ai/artifact/ViXiudKbELAJ25QwuaUy7G): `tokens.json`, `styles.json`, `idioms.json`, plus the Via Voce stage registry (`viavoce.json`, `viavoce-palette.json`) |
 | `sw.js` | Service worker, network first with revalidation. **Run `python3 tools/bump.py` whenever a shipped file changes**: it raises `CACHE` (vc-shell-vN) and the `?v=N` on every local script and stylesheet in `index.html` and `studio.html`, so phones holding older files fetch the new ones |
-| `tools/notes.py` | Pipeline commands: prepare, apply, retime, clean, glossary, tag, publish, render, thumb (see its docstring) |
+| `tools/notes.py` | Pipeline commands: prepare, join, apply, retime, clean, glossary, tag, tidy, publish, render, thumb (see its docstring) |
 | `tools/vc.py` | Analysis, alignment and rendering (headless Chrome running `engine.js`) |
 | `tools/evaluate.py` | Scores the pipeline (word errors, word timing) on recordings kept outside the repo in `EVAL_DIR` |
 | `tools/notion_batch.py` | Many Notion updates in one command (needs `NOTION_TOKEN`; desktop runs) |

@@ -429,6 +429,19 @@ _r1 = subprocess.run([sys.executable, _JP, os.path.join(_jd, "a.wav")] + [os.pat
 _r2 = subprocess.run([sys.executable, _JP, os.path.join(_jd, "b.wav")] + [os.path.join(_jd, n) for n in ("1Qid", "7Wid", "3Eid")] + ["--sha256", _h], capture_output=True)
 C(_r1.returncode == 0 and _r2.returncode == 0 and open(os.path.join(_jd, "a.wav"), "rb").read() == _whole == open(os.path.join(_jd, "b.wav"), "rb").read(), "join: byte parts join by their names, or under Drive ids by the checksum", [_r1.stderr[-200:], _r2.stderr[-200:]])
 
+# tidy: Claude's punctuation and paragraphs as data.tidy and data.paras, the words' own marks moved into them (VV-3)
+_td = _tf.mkdtemp(); _tw = [{"w": w, "s": k * .5, "e": k * .5 + .4} for k, w in enumerate(["so", "I", "was", "thinking,", "About", "it."])]; _tw[4]["s"] = 4
+json.dump({"v": 1, "audioId": "t", "rev": 1, "data": {"words": _tw}}, open(os.path.join(_td, "captions.json"), "w"))
+_NP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "notes.py")
+_sh = subprocess.run([sys.executable, _NP, "tidy", os.path.join(_td, "captions.json"), "--show"], capture_output=True, text=True).stdout
+open(os.path.join(_td, "prose.txt"), "w").write("¶ So I was thinking about it.")
+_r = subprocess.run([sys.executable, _NP, "tidy", os.path.join(_td, "captions.json"), os.path.join(_td, "prose.txt")], capture_output=True, text=True)
+_c = json.load(open(os.path.join(_td, "captions.json")))["data"]
+C("‖" in _sh and _r.returncode == 0 and _c["tidy"]["punct"]["3"] == "" and _c["tidy"]["punct"]["5"] == "." and _c["paras"]["at"] == [0] and [w["w"] for w in _c["words"]][3:] == ["thinking", "about", "it"],
+  "tidy: the prose's marks and paragraphs go to data.tidy and data.paras; the words' own marks and a dropped capital follow it", [_sh, _r.stderr[-200:], _c.get("tidy")])
+open(os.path.join(_td, "bad.txt"), "w").write("So I was thinking it.")
+C(subprocess.run([sys.executable, _NP, "tidy", os.path.join(_td, "captions.json"), os.path.join(_td, "bad.txt")], capture_output=True).returncode != 0, "tidy: a word missing from the prose is named, nothing written")
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 

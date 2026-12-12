@@ -21,6 +21,10 @@
   notes.py deck WORK/ID DRAFT.json                 Via Voce: store Claude's slide draft (anchored to quotes) in the captions (same rev)
   notes.py media WORK/ID EDITS.json               Via Voce: which Drive images/clips the render needs; joins downloaded byte parts
   notes.py set WORK/ID key=value ...               set captions fields before upload (listen=<Drive id of the listening copy>)
+  notes.py tidy CAPTIONS.json --show [A B] [--edits EDITS.json [--remap]]
+        the words for prose punctuation: ‖ a pause of 1.5 s or more, [a filler], {a word he edited, left as it is}
+  notes.py tidy CAPTIONS.json PROSE.txt [--edits EDITS.json [--remap]]
+        the same words written as prose (¶ before a paragraph, @A at the start of a stretch) -> data.tidy and data.paras (same rev)
   notes.py ref FILE                                file reference for the Drive connector's create_file (no bytes through chat)
 
 Drive layout (inside "Voice Notes Inbox"):
@@ -225,6 +229,12 @@ def cmd_apply(a):
     sh(sys.executable, VC, "fix", d, "--text", _tmp(" ".join(toks)))
     data = json.load(open(f"{d}/data.json"))
     remap = {str(o): n for n, o in enumerate(src) if o >= 0}
+    if not adds:   # Claude's punctuation and paragraphs (tidy) go through the same remap
+        T, PR = cap["data"].get("tidy"), cap["data"].get("paras")
+        if T and T.get("punct"):
+            data["tidy"] = dict(T, punct={str(remap[k]): v for k, v in T["punct"].items() if k in remap}, **{"from": remap.get(str(T.get("from", 0)), T.get("from", 0))})
+        if PR and PR.get("at"):
+            data["paras"] = {"from": remap.get(str(PR.get("from", 0)), PR.get("from", 0)), "at": sorted(remap[str(j)] for j in PR["at"] if str(j) in remap)}
     # only names and rare words go to the transcriber; emoji, punctuation, case changes and everyday words would skew it
     old_words = {old[i]["w"].strip(".,;:!?\"'()").lower() for i in fixes if 0 <= i < len(old) and not old[i].get("added")}
     typed = [fixes[i] for i in fixes] + [old[i]["w"] for i in added]
@@ -750,6 +760,78 @@ def cmd_tag(a):
                       "terms_found": found, "themes": stats, "set_notion_themes": note_themes(stats), "vocab_added": vocab_add}, indent=1, ensure_ascii=False))
 
 
+MARKS = {",": ",", ".": ".", "?": "?", "!": "!", ";": ";", ":": ":", "…": "…", "...": "…", "—": "—", "--": "—", "–": "—", "-": "-"}
+_core = lambda t: re.sub(r"[^\w']+", "", t.replace("’", "'")).lower()
+
+
+def _tidy_load(a):
+    cap = json.load(open(a.captions)); W = cap["data"]["words"]; held = set()
+    if a.edits:   # his corrected words and his own marks are left as they are
+        E = json.load(open(a.edits)); P = E.get("params") or {}
+        keys = list((E.get("fixes") or {}).keys()) + list((P.get("punctAdd") or {}).keys())
+        rm = cap.get("remap") or {}
+        if (E.get("base") or 1) != cap.get("rev", 1):
+            if not (a.remap and rm.get("from") == E.get("base")):
+                sys.exit(f"edits are on rev {E.get('base')}, captions rev {cap.get('rev', 1)}: pass --remap (it maps from rev {rm.get('from')})")
+            keys = [rm["map"][k] for k in keys if k in rm.get("map", {})]
+        held = {int(k) for k in keys}
+    return cap, W, held
+
+
+def cmd_tidy(a):
+    """Claude's punctuation and paragraphs for the studio (process-voice-notes 3b; VV-3, 12 Dec 2026). Writes data.tidy =
+    {at, from, punct: {index: mark | ""}} for every word of the stretch but his own, and data.paras = {from, at: [index]}, merged
+    with what earlier stretches wrote; the words' own trailing marks in the stretch move into the proposal, and a capital the
+    prose writes in lower case, or a sentence start's capital on a word that appears in lower case elsewhere, is dropped. Same rev: the studio merges the marks once (applyTidy) as one step."""
+    cap, W, held = _tidy_load(a)
+    if a.show is not None:
+        lo, hi = (int(a.show[0]), int(a.show[1])) if len(a.show) == 2 else (0, len(W))
+        out, prev = [f"@{lo}"], None
+        for i in range(lo, min(hi, len(W))):
+            w = W[i]; t = w["w"].strip()
+            if prev is not None and w["s"] - prev >= 1.5: out.append("‖")
+            prev = w["e"]; bare = t.rstrip(".,;:!?…—-") or t
+            out.append("{" + t + "}" if i in held else "[" + bare + "]" if w.get("fl") else bare)
+        print(" ".join(out)); return
+    text = open(a.prose).read().replace("¶", " ¶ ")
+    toks = text.split(); i = None; punct, paras, first, last, said = {}, set(), None, None, {}
+    for k, tok in enumerate(toks):
+        if tok.startswith("@") and tok[1:].isdigit(): i = int(tok[1:]); continue
+        if i is None: i = 0
+        if tok == "¶": paras.add(i); continue
+        if tok == "‖": continue
+        if tok in MARKS or tok in ("—", "–", "--"):   # a dash standing between words belongs to the word before
+            if i > 0: punct[i - 1] = MARKS.get(tok, "—")
+            continue
+        core = _core(tok.strip("[]{}"))
+        if i >= len(W) or core != _core(W[i]["w"]):
+            ctx = " ".join(x["w"].strip() for x in W[max(0, i - 4):i + 5]) if i < len(W) else "(past the last word)"
+            sys.exit(f"mismatch at word {i}: the prose has {tok!r}, the captions {W[i]['w'].strip() if i < len(W) else None!r}\n  around: {ctx}")
+        tail = re.search(r"(\.\.\.|--|[.,?!;:…—–-])[\"”’)\]}]*$", tok.strip("[]{}"))
+        punct[i] = MARKS.get(tail.group(1), "") if tail else ""; said[i] = tok.strip("[]{}\"“‘(")
+        if first is None: first = i
+        last = i; i += 1
+    if first is None: sys.exit("the prose holds no words")
+    D = cap["data"]; T = D.get("tidy") or {}; PR = D.get("paras") or {}
+    mine = {str(j): m for j, m in punct.items() if j not in held}
+    old = {k: v for k, v in (T.get("punct") or {}).items() if not first <= int(k) <= last}
+    lower = {(_core(w["w"])) for w in W if w["w"].strip()[:1].islower()}
+    ends = {j for j, m in punct.items() if m in (".", "?", "!", "…")}
+    for j in range(first, last + 1):
+        if j in held: continue
+        w = W[j]; t = w["w"].strip(); bare = t.rstrip(".,;:!?…—-") or t
+        start = j - 1 in ends or j == first
+        if bare[:1].isupper() and bare != "I" and not bare.startswith("I'") and ((start and _core(bare) in lower) or (not start and said.get(j, "")[:1].islower())):
+            bare = bare[0].lower() + bare[1:]   # a capital only for the sentence: the studio capitalizes after . ? !
+        if bare != t: w["w"] = w["w"].replace(t, bare)
+    D["tidy"] = {"at": int(time.time() * 1000), "from": min([first] + [int(k) for k in old]), "punct": dict(sorted({**old, **mine}.items(), key=lambda kv: int(kv[0])))}
+    D["paras"] = {"from": min([first] + ([PR["from"]] if "from" in PR else [])), "at": sorted({j for j in PR.get("at", []) if not first <= j <= last} | paras)}
+    meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
+    write_captions(os.path.dirname(os.path.abspath(a.captions)), meta, D)
+    print(json.dumps({"words": last - first + 1, "from": first, "to": last, "marks": sum(1 for m in mine.values() if m), "paragraphs": len(paras),
+                      "left": len([j for j in range(first, last + 1) if j in held]), "captions_ref": ref(a.captions)}, indent=1))
+
+
 def cmd_set(a):
     cap = json.load(open(f"{a.dir}/captions.json"))
     meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
@@ -776,6 +858,8 @@ def main():
     dk = sp.add_parser("deck"); dk.add_argument("dir"); dk.add_argument("draft")
     md = sp.add_parser("media"); md.add_argument("dir"); md.add_argument("edits")
     st = sp.add_parser("set"); st.add_argument("dir"); st.add_argument("pairs", nargs="+")
+    td = sp.add_parser("tidy"); td.add_argument("captions"); td.add_argument("prose", nargs="?"); td.add_argument("--show", nargs="*")
+    td.add_argument("--edits"); td.add_argument("--remap", action="store_true")
     rt = sp.add_parser("retime"); rt.add_argument("audio"); rt.add_argument("captions")
     eg = sp.add_parser("edges"); eg.add_argument("audio"); eg.add_argument("captions")
     gl = sp.add_parser("glossary"); gl.add_argument("rows"); gl.add_argument("-o", "--out", default=os.path.join(WORK, "glossary.json"))
@@ -800,6 +884,9 @@ def main():
         cmd_clean(a)
     elif a.cmd == "restore":
         cmd_restore(a)
+    elif a.cmd == "tidy":
+        if a.show is None and not a.prose: sys.exit("tidy: --show, or a prose file")
+        cmd_tidy(a)
     elif a.cmd == "set":
         cmd_set(a)
     elif a.cmd == "deck":
