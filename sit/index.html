@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en" data-sit="rest">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4D8CD">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script src="../arzaghi.js"></script>
+<link rel="stylesheet" href="../arzaghi.css">
+<link rel="stylesheet" href="../app.css">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Sit">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<title>Sit</title>
+<style>
+  /* Sit, on Arzaghi2.0: role tokens and role variables only (../arzaghi.css, ../app.css). The idiom may change how things are
+     drawn; no style is named. At rest: the length, the bell, one control, the record. During a sit: the minutes left. */
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; }
+  body { font:15px/1.45 var(--font-label-role); -webkit-user-select:none; user-select:none; overscroll-behavior:none;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .wrap { max-width:440px; min-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); margin:0 auto; padding:0 22px 14px;
+    display:flex; flex-direction:column; text-align:var(--align); }
+  header { display:flex; align-items:center; gap:var(--space-2); padding:16px 0 8px; }
+  header .mark { flex:1; text-align:left; }
+  header .ds-tile { color:var(--ink); }
+
+  /* the length: the one large thing; it is set on itself */
+  .len { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:var(--justify); padding:12px 0 20px; min-height:230px; }
+  .num { font-family:var(--font-display-role); font-weight:var(--display-weight); letter-spacing:var(--display-tracking);
+    font-size:clamp(112px, 38vw, 184px); line-height:.92; font-variant-numeric:tabular-nums lining-nums; font-feature-settings:"tnum" 1, "lnum" 1;
+    color:var(--ink); padding:4px 0; margin:0 -6px; padding-inline:6px; touch-action:none; cursor:ns-resize; outline:none; border-radius:var(--radius);
+    transition:color var(--duration-scene) var(--i-ease-move); }
+  .num.held { color:var(--accent-text); }
+  .num:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  html.ptr .num:focus-visible { outline:none; }
+  .unit { color:var(--muted); margin:6px 0 0; min-height:1.3em; }
+  .len .ds-first { margin:var(--space-3) 0 0; }
+  .wrap .note-i { margin:0; }
+  .wrap .note-i.on { margin:var(--space-2) 0 0; }
+
+  /* the bell: chips that are their own names; a tap rings one and chooses it */
+  .bell { padding:14px 0 12px; border-top:var(--rule) solid var(--rule-color); }
+  .bell .line { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); justify-content:var(--justify); }
+  .bell .ds-first { margin:var(--space-2) 0 0; }
+  .chips .ds-tile.chip { padding:0 9px; font-size:12.5px; }
+  @media (pointer:coarse) { .chips .ds-tile.chip { height:34px; padding:0 8px; font-size:12.5px; } header .ds-tile { height:34px; min-width:44px; } .ib-i { width:28px; height:28px; font-size:13px; } }
+
+  @media (hover:hover) and (pointer:fine) { .wrap { padding-bottom:76px; } }   /* room under the record for its tip */
+  #go { min-height:54px; margin:10px 0 14px; font-size:15px; }
+
+  /* the record at rest: the last fourteen days, one mark a day */
+  .rec { appearance:none; width:100%; min-height:48px; padding:10px 0 4px; border:0; border-top:var(--rule) solid var(--rule-color); background:none; color:inherit; font:inherit;
+    display:flex; align-items:center; gap:var(--space-3); justify-content:var(--justify); cursor:pointer; }
+  .rec .ds-dots { gap:5px; flex-wrap:nowrap; }
+  .rec .ds-dots > i { width:8px; height:8px; }
+
+  /* a sit: the apparatus leaves (principle 11); the number stays where it was and counts the minutes left */
+  header, .rest, #go { transition:opacity var(--t-in) var(--i-ease), color var(--duration-settle) var(--i-ease-move), background-color var(--duration-settle) var(--i-ease-move); }
+  html:not([data-sit="rest"]) header, html:not([data-sit="rest"]) .rest { opacity:0; pointer-events:none; transition:opacity var(--t-out) var(--i-ease-leave); }
+  html:not([data-sit="rest"]) .num { color:var(--muted); cursor:default; }
+  html[data-sit="on"] #go:not(.primary) { color:var(--muted); }
+  html[data-sit="on"] #go:not(.primary):hover { background:transparent; }
+  html[data-sit="closing"] #go { opacity:0; pointer-events:none; }
+
+  /* the record, opened */
+  .sheet h3 { margin-bottom:var(--space-2); }
+  .sheet .sum { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); margin:0 0 var(--space-4); color:var(--muted); }
+  .sheet .sum b { font-weight:500; color:var(--ink); font-variant-numeric:tabular-nums; }
+  #recList { margin:0 0 var(--space-2); }
+  #recList .day { margin:var(--space-4) 0 var(--space-1); color:var(--muted); padding-top:var(--space-2); border-top:var(--stroke-hair) solid var(--line); }
+  #recList .day:first-child { margin-top:0; }
+  .row { appearance:none; display:flex; align-items:baseline; gap:var(--space-3); width:100%; min-height:38px; padding:6px 0; border:0; background:none; color:var(--ink); text-align:left;
+    font:15px/1.3 var(--font-label-role); font-variant-numeric:tabular-nums; cursor:pointer; transition:opacity var(--duration-tap) var(--i-ease-move); }
+  .row .tm { min-width:5.2em; color:var(--muted); }
+  .row .nt { margin-left:auto; font-size:11.5px; color:var(--muted); }
+  .row[aria-pressed="true"] { opacity:var(--fade-unchosen); }
+  .row[aria-pressed="true"] .tm, .row[aria-pressed="true"] .ln { text-decoration:line-through; }
+  .sheet .ds-tiles { gap:6px; }
+  #picker .az-idioms { margin-top:var(--space-3); }
+  .toast { display:flex; align-items:center; gap:14px; white-space:nowrap; }
+  .toast button { appearance:none; border:0; background:none; color:inherit; font:600 12.5px/1 var(--font-label-role); padding:6px 0 6px 2px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+
+  @media (prefers-reduced-motion: reduce) { header, .rest, #go, .num, .row { transition-duration:1ms !important; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1 class="mark">Sit</h1>
+    <button class="ib-i" id="info" type="button" aria-label="How it works" aria-expanded="false">i</button>
+    <button class="ds-tile" id="lookBtn" type="button" aria-label="Look" data-tip="look&#10;&#10;style and idiom"><svg width="27" height="16" viewBox="0 0 27 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="13.5" cy="8" r="6.2"/><path d="M13.5 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" stroke="none"/></svg></button>
+  </header>
+
+  <section class="len" aria-label="Length">
+    <div class="num" id="num" role="spinbutton" tabindex="0" aria-label="Length in minutes" aria-valuemin="1" aria-valuemax="180" aria-valuenow="20" data-tip="length&#10;&#10;drag up or down, or use the arrow keys">20</div>
+    <p class="ds-label unit" id="unit">min</p>
+    <p id="lenFirst" data-first="sit-length">drag the number up or down to set the length</p>
+    <p class="note-i">Drag the number up or down to set the length. On a keyboard, up and down move one minute, left and right five.</p>
+  </section>
+
+  <section class="bell rest" aria-label="Bell">
+    <div class="line"><span class="ds-head">bell</span><div class="ds-tiles chips" id="bells" role="group" aria-label="Bell"></div></div>
+    <p id="bellFirst" data-first="sit-bell">tap a bell to hear it; it opens and closes the sit</p>
+    <p class="note-i">One strike opens the sit and one closes it. Tap a bell to hear it and choose it.</p>
+  </section>
+
+  <button class="btn primary" id="go" type="button">Begin</button>
+
+  <button class="rec rest" id="recBtn" type="button" data-tip="record&#10;&#10;the last fourteen days; every sit is behind it"><span class="ds-head">record</span><span class="ds-dots" id="dots" aria-hidden="true"></span></button>
+  <p class="note-i rest">The marks are the last fourteen days. Tap them for every sit.</p>
+</main>
+
+<div class="sheet-bg" id="bg"></div>
+
+<div class="sheet" id="recSheet" role="dialog" aria-label="Record">
+  <button class="grab" type="button" aria-label="Close" data-tip="close&#10;&#10;drag down, or tap outside"></button>
+  <h3>Record</h3>
+  <p class="sum ds-label"><b id="recTotal"></b><span class="badge b-wait" data-tip="on this device&#10;&#10;the record is kept in this app on this device and nowhere else"><i></i>on this device only</span></p>
+  <p id="recFirst" data-first="sit-record">tap a sit to strike it from the totals; tap again to bring it back</p>
+  <div id="recList"></div>
+  <h2>saving</h2>
+  <div class="ds-tiles"><button class="tile" id="exp" type="button">export</button><button class="tile" id="imp" type="button">import</button></div>
+  <input type="file" id="impFile" accept=".json,application/json" hidden>
+</div>
+
+<div class="sheet" id="lookSheet" role="dialog" aria-label="Look">
+  <button class="grab" type="button" aria-label="Close" data-tip="close&#10;&#10;drag down, or tap outside"></button>
+  <h2>look</h2>
+  <div id="picker"></div>
+</div>
+
+<div class="toast" id="toast" role="status"><span></span><button type="button" hidden></button></div>
+
+<script src="../ui.js"></script>
+<script src="sit.js"></script>
+</body>
+</html>

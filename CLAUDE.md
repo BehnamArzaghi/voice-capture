@@ -47,6 +47,7 @@ A review of a month of correction turns found them on amount, location, register
 | `tools/notion_batch.py` | Many Notion updates in one command (needs `NOTION_TOKEN`; desktop runs) |
 | `technically-speaking/` | Technically Speaking, Behnam's short animated piece: a built page (`index.html`), its sounds, and `puppet.json`, the animation set-up it plays. Not part of the app (see its section below) |
 | `tools/ts_push.py` | Takes a set-up pushed from the piece's Puppet Mode into `technically-speaking/puppet.json`, checking the copy |
+| `sit/` | Sit, Behnam's sitting timer: a separate Home Screen web app (see its section below). `tests/test_sit.py` checks it |
 | `tests/` | Browser tests (Playwright) and pipeline checks, on a synthetic recording |
 
 ## Test before every push
@@ -79,6 +80,16 @@ python3 tests/run_tests.py themes  # one group: library, looks, follow, themes, 
   3. Tell the artifact it is live: `db_write` with op `set` on `puppet/pushed`, data `{at: <the document's at>, commit: <short sha>, doneAt: <now, ISO>}` (pass `ifVersion` from a `db_get` of `puppet/pushed` when it exists). The artifact's dock then reads "live" for that push.
 - If `puppet/push` has the same `at` as `puppet/pushed`, there is nothing new: say so and stop.
 - The set-up is animation data only (offsets, sizes, angles, times, pin places). It holds no recordings or transcripts.
+
+## Sit (`sit/`)
+- A sitting timer at https://behnamarzaghi.github.io/voice-capture/sit/, added to the iPhone's Home Screen as its own icon. A separate page with its own manifest, icon and service worker (`sit-shell-vN` in `sit/sw.js`; raise N when its files change). It loads the repo's `arzaghi.js`, `arzaghi.css`, `app.css` and `ui.js` from the folder above, so the design system has one copy. `tools/bump.py` and the root `sw.js` list do not cover it.
+- Contract (14 Dec 2026): set a length, press once, a bell opens the sit and a bell closes it; every sit goes into a record. The one property that must hold: the closing bell rings on time with the screen dimmed or locked. Behnam asked for it to stay basic ("I only use Insight Timer's basic functions"): no interval bells, presets, streaks, statistics, ambient sound, guided audio, accounts or sync were built. Offers, not built: a second bell for the closing, interval bells, a start delay, Insight Timer history import, a copy of the record in Drive.
+- At rest: the length (set on the number: drag, wheel, arrow keys), four bell chips (a tap rings and chooses), Begin, and the record as fourteen day marks. During a sit everything but the number leaves; it counts whole minutes left. End can be undone for 8 s.
+- Sound (`sit.js`): one `<audio>` element plays without a gap from Begin to the end of the closing bell: the opening bell, near-silent filler (8 kHz WAV made in the page, in pieces of at most 5 min, the last cut to the exact time left), the closing bell. Each hand-over happens in the element's `ended` event and is worked out from the clock, so it does not rely on timers, which a locked phone throttles. A foreground timer and a check on returning to the page back it up. The screen is also kept awake (`wakeLock`). The bells are fetched once as blobs.
+- Record: events in `localStorage["sit.log.v1"]` (`begin`, `end` with `sat` ms, `done`, `late` s, `unheard`; `resume`; `strike`, `restore`), replayed by `sits()`. A running sit is in `sit.run`. The record is on the device only; export and import (a JSON file, merged without doubles) are in the record sheet. A Home Screen icon has its own storage, so moving the page to another address means export, then import.
+- Bells: `sit/bells/`, four CC0 recordings from freesound.org, listed with what was changed in `sit/CREDITS.md`.
+- Test hooks: `?unit=2000` (a "minute" of 2 s), `?nowatch=1` (no foreground timer), `?chunk=3` (filler in 3 s pieces). `window.__sit.trace` lists what played.
+- Not yet confirmed on his iPhone (headless Chrome only): the bell with the phone locked by hand, the bell with the ring switch on silent, the share sheet for export.
 
 ## Styles (Arzaghi2.0)
 - Every page loads `arzaghi.js` (in `<head>`, before first paint), then `arzaghi.css`, then `app.css`; `ui.js` before the page script. `arzaghi.js` puts `data-theme` (style: typewriter, manuscript, poster, mission, night, score, ticker, plain) and `data-idiom` (`studio` = rounded lines, `game` = pixel frames) on `<html>`, remembered per device (`arzaghi-style`, `arzaghi-idiom`; older `log.style`/`log.idiom` choices carry over). The Library's Settings holds the picker (`Arzaghi.picker`).
