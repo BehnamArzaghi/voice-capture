@@ -64,7 +64,9 @@
   @media (pointer:coarse) { .chips .ds-tile.chip { height:34px; padding:0 8px; font-size:12.5px; } header .ds-tile { height:34px; min-width:44px; } .ib-i { width:28px; height:28px; font-size:13px; } }
 
   @media (hover:hover) and (pointer:fine) { .wrap { padding-bottom:76px; } }   /* room under the record for its tip */
-  #go { min-height:54px; margin:10px 0 14px; font-size:15px; }
+  .acts { display:flex; gap:var(--space-2); margin:10px 0 14px; }
+  .acts .btn { flex:1; min-width:0; min-height:54px; margin:0; font-size:15px; }
+  html:not([data-sit="on"]) #pause { display:none; }   /* Pause exists only during a session, beside End */
 
   /* the record at rest: the last fourteen days, one mark a day */
   .rec { appearance:none; width:100%; min-height:48px; padding:10px 0 4px; border:0; border-top:var(--rule) solid var(--rule-color); background:none; color:inherit; font:inherit;
@@ -76,9 +78,10 @@
   header, .rest, #go { transition:opacity var(--t-in) var(--i-ease), color var(--duration-settle) var(--i-ease-move), background-color var(--duration-settle) var(--i-ease-move); }
   html:not([data-sit="rest"]) header, html:not([data-sit="rest"]) .rest { opacity:0; pointer-events:none; transition:opacity var(--t-out) var(--i-ease-leave); }
   html:not([data-sit="rest"]) .num { color:var(--muted); cursor:default; }
-  html[data-sit="on"] #go:not(.primary) { color:var(--muted); }
-  html[data-sit="on"] #go:not(.primary):hover { background:transparent; }
+  html[data-sit="on"] .acts .btn:not(.primary) { color:var(--muted); }
+  html[data-sit="on"] .acts .btn:not(.primary):hover { background:transparent; }
   html[data-sit="closing"] #go { opacity:0; pointer-events:none; }
+  html:not([data-sit="rest"]) #lenFirst { visibility:hidden; }   /* the note on setting the length is for the rest screen */
 
   /* the record, opened */
   .sheet h3 { margin-bottom:var(--space-2); }
@@ -129,7 +132,7 @@
     <p class="note-i">One strike opens the session and one closes it. Tap a bell to hear it and choose it.</p>
   </section>
 
-  <button class="btn primary" id="go" type="button">Begin</button>
+  <div class="acts"><button class="btn" id="pause" type="button">Pause</button><button class="btn primary" id="go" type="button">Begin</button></div>
 
   <button class="rec rest" id="recBtn" type="button" data-tip="record&#10;&#10;the last fourteen days; every session is behind it"><span class="ds-head">record</span><span class="ds-dots" id="dots" aria-hidden="true"></span></button>
   <p class="note-i rest">The marks are the last fourteen days. Tap them for every session.</p>

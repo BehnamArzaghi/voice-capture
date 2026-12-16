@@ -90,7 +90,7 @@
 
   /* the next piece of a running sit, chosen by the clock each time so nothing drifts */
   function next() {
-    if (!run || run.rung) return;
+    if (!run || run.rung || run.pausedAt) return;
     var rem = (run.endAt - Date.now()) / 1000;
     if (rem <= 0.06) return ringClose();
     if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
@@ -105,8 +105,8 @@
   });
   /* a call, an alarm or the lock screen's pause button can stop the element mid-sit: start it again where it can */
   player.addEventListener("pause", function () {
-    if (!run || run.rung || player.ended || !piece) return; var mine = seq;
-    setTimeout(function () { if (run && !run.rung && seq === mine && player.paused && !player.ended) { var p = player.play(); if (p && p.catch) p.catch(function () { if (seq === mine) blocked(piece); }); } }, 400);
+    if (!run || run.rung || run.pausedAt || player.ended || !piece) return; var mine = seq;
+    setTimeout(function () { if (run && !run.rung && !run.pausedAt && seq === mine && player.paused && !player.ended) { var p = player.play(); if (p && p.catch) p.catch(function () { if (seq === mine) blocked(piece); }); } }, 400);
   });
   function session() {
     if (!("mediaSession" in navigator)) return;
@@ -130,14 +130,14 @@
   var run = get("sit.run", null), wd = 0, tick = 0, undo = null, beganAt = 0;
   var asked = get("sit.ask", null);                        // the session last ended, still to be named: {id, t}
   function ask(id) { asked = id ? { id: id, t: Date.now() } : null; if (asked) put("sit.ask", asked); else drop("sit.ask"); }
-  function keep() { if (run) put("sit.run", { id: run.id, at: run.at, endAt: run.endAt, len: run.len, bell: run.bell }); else drop("sit.run"); }
+  function keep() { if (run) put("sit.run", { id: run.id, at: run.at, endAt: run.endAt, len: run.len, bell: run.bell, paused: run.paused || 0, pausedAt: run.pausedAt || 0 }); else drop("sit.run"); }
   function watch() {
     clearTimeout(wd); clearInterval(tick);
     if (!run) return;
     tick = setInterval(paintTime, Math.min(1000, UNIT / 4));
-    if (WATCH && !run.rung) wd = setTimeout(due, Math.max(0, run.endAt - Date.now()));
+    if (WATCH && !run.rung && !run.pausedAt) wd = setTimeout(due, Math.max(0, run.endAt - Date.now()));
   }
-  function due() { if (run && !run.rung && Date.now() >= run.endAt - 60) ringClose(); else if (run && !run.rung) watch(); }
+  function due() { if (!run || run.rung || run.pausedAt) return; if (Date.now() >= run.endAt - 60) ringClose(); else watch(); }
 
   function begin() {
     if (run) return;
@@ -152,7 +152,7 @@
     if (!run || run.rung) return;
     var now = Date.now(), late = Math.max(0, Math.round((now - run.endAt) / 100) / 10);
     run.rung = true; clearTimeout(wd);
-    log({ t: now, k: "end", id: run.id, sat: run.endAt - run.at, done: 1, late: late >= 1 ? late : undefined });
+    log({ t: now, k: "end", id: run.id, sat: run.endAt - run.at - (run.paused || 0), done: 1, late: late >= 1 ? late : undefined });
     drop("sit.run"); trace("close", { late: late }); ask(run.id);
     play(bellSrc(run.bell), "close"); paint();
     setTimeout(function () { if (run && run.rung) finish(); }, 40000);   // if the bell never reports its end
@@ -161,19 +161,27 @@
   function endEarly() {
     if (!run || run.rung) return;
     if (Date.now() - beganAt < 700) return;                 // a second tap of the same press is not an end
-    var now = Date.now(), was = run;
-    quiet(); log({ t: now, k: "end", id: was.id, sat: now - was.at, done: 0 });
-    run = null; keep(); awake(false); watch(); ask(now - was.at >= UNIT ? was.id : null); paint();
+    var now = Date.now(), was = run, sat = (was.pausedAt || now) - was.at - (was.paused || 0);   // time paused is not time done
+    quiet(); log({ t: now, k: "end", id: was.id, sat: sat, done: 0 });
+    run = null; keep(); awake(false); watch(); ask(sat >= UNIT ? was.id : null); paint();
     undo = was;
-    toast("ended at " + Math.floor((now - was.at) / UNIT) + " min", "undo", function () {
+    toast("ended at " + Math.floor(sat / UNIT) + " min", "undo", function () {
       if (!undo) return; var u = undo; undo = null;
       log({ k: "resume", id: u.id }); run = u; run.need = false; ask(null); keep(); watch(); paint();
+      if (run.pausedAt) return;                             // ended while paused: back to paused
       if (Date.now() >= run.endAt) ringClose(); else { next(); session(); awake(true); }
     }, GRACE, function () { undo = null; });
   }
+  /* pause: the sound stops and the time left stands still; on resume the end moves later by as long as the pause was */
+  function pauseToggle() {
+    if (!run || run.rung) return; var now = Date.now(); if (now - beganAt < 700) return;
+    if (!run.pausedAt) { run.pausedAt = now; quiet(); clearTimeout(wd); awake(false); log({ t: now, k: "pause", id: run.id }); keep(); watch(); paint(); return; }
+    var d = now - run.pausedAt; run.endAt += d; run.paused = (run.paused || 0) + d; run.pausedAt = 0; run.need = false;
+    log({ t: now, k: "unpause", id: run.id }); keep(); next(); session(); awake(true); watch(); paint();
+  }
   /* coming back to the page: a bell that is due rings now; a sit whose page was closed is closed in the record */
   function back() {
-    if (!run) return;
+    if (!run || run.pausedAt) return;
     if (!run.rung && Date.now() >= run.endAt) { if (WATCH) ringClose(); return; }
     awake(true);
     watch();
@@ -186,23 +194,25 @@
   }, true);
 
   /* ---------------------------------------------------------------- the page */
-  var num = $("num"), unit = $("unit"), go = $("go");
+  var num = $("num"), unit = $("unit"), go = $("go"), pauseB = $("pause");
   function setLen(v) { v = Math.min(MAX, Math.max(MIN, Math.round(v))); if (v === len) return; len = v; put("sit.len", len); paint(); }
-  function left() { return Math.max(1, Math.ceil((run.endAt - Date.now()) / UNIT)); }
+  function left() { return Math.max(1, Math.ceil((run.endAt - (run.pausedAt || Date.now())) / UNIT)); }
   function paintTime() { if (!run) return; if (!run.rung) { var m = String(left()); if (num.textContent !== m) num.textContent = m; num.setAttribute("aria-valuetext", m + " minutes left"); } }
   function paint() {
     var st = !run ? "rest" : run.rung ? "closing" : "on";
     root.setAttribute("data-sit", st);
     if (st === "rest") { num.textContent = String(len); unit.textContent = "min"; go.textContent = "Begin"; }
-    else if (st === "on") { num.textContent = String(left()); unit.textContent = "min left"; go.textContent = run.need ? "Arm bell" : "End"; }
+    else if (st === "on") { num.textContent = String(left()); unit.textContent = run.pausedAt ? "min left · paused" : "min left"; go.textContent = run.need && !run.pausedAt ? "Arm bell" : "End"; }
     else { num.textContent = String(run.len); unit.textContent = run.need ? "min done · tap for the bell" : "min done"; go.textContent = "End"; }
-    go.classList.toggle("primary", st === "rest" || (st === "on" && !!run.need));
+    go.classList.toggle("primary", st === "rest" || (st === "on" && !!run.need && !run.pausedAt));
+    pauseB.textContent = run && run.pausedAt ? "Resume" : "Pause"; pauseB.classList.toggle("primary", !!(run && run.pausedAt));
     num.setAttribute("aria-valuenow", st === "rest" ? len : run.len); num.setAttribute("aria-valuetext", num.textContent + " minutes");
     num.setAttribute("aria-readonly", String(st !== "rest"));
     [].forEach.call($("bells").children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.bell === bell)); });
     dots(); paintAsk();
   }
-  go.addEventListener("click", function () { if (!run) begin(); else if (run.need && !run.rung) arm(); else endEarly(); });
+  go.addEventListener("click", function () { if (!run) begin(); else if (run.need && !run.rung && !run.pausedAt) arm(); else endEarly(); });
+  pauseB.addEventListener("click", pauseToggle);
 
   /* the length is set on the number itself: drag up or down, the wheel, the arrow keys */
   var dr = null;
@@ -222,7 +232,7 @@
     if (step && !run && (!inCtl || t === num)) { e.preventDefault(); setLen(len + step); learned("sit-length"); }
     else if (e.key === "Home" && !run && t === num) { e.preventDefault(); setLen(MIN); }
     else if (e.key === "End" && !run && t === num) { e.preventDefault(); setLen(MAX); }
-    else if ((e.key === "Enter" || e.key === " ") && !inCtl) { e.preventDefault(); if (!run) begin(); else if (run.need && !run.rung) arm(); }
+    else if ((e.key === "Enter" || e.key === " ") && !inCtl) { e.preventDefault(); if (!run) begin(); else if (run.need && !run.rung && !run.pausedAt) arm(); else if (e.key === " ") pauseToggle(); }
     else if (e.key === "Escape" && run && !run.rung) { e.preventDefault(); endEarly(); }
   });
   function learned(key) { var n = document.querySelector('[data-first="' + key + '"]'); if (n && !n.classList.contains("out")) { try { localStorage.setItem("arzaghi-learned-" + key, "1"); } catch (e) {} n.classList.add("out"); } }
@@ -375,9 +385,9 @@
 
   /* ---------------------------------------------------------------- start */
   if (run && run.id && run.endAt) {
-    if (Date.now() >= run.endAt) {                        // the page was closed before the bell: close the sit in the record, bell unconfirmed
-      log({ k: "end", id: run.id, sat: run.endAt - run.at, done: 1, unheard: 1 }); run = null; drop("sit.run");
-    } else { run.need = true; watch(); }                   // still running: the bell needs one tap to be allowed to sound
+    if (!run.pausedAt && Date.now() >= run.endAt) {       // the page was closed before the bell: close the sit in the record, bell unconfirmed
+      log({ k: "end", id: run.id, sat: run.endAt - run.at - (run.paused || 0), done: 1, unheard: 1 }); run = null; drop("sit.run");
+    } else { run.need = !run.pausedAt; watch(); }          // paused stays paused; Resume is the tap that lets the bell sound                   // still running: the bell needs one tap to be allowed to sound
   } else run = null;
   sits().forEach(function (s) { if (s.open && (!run || run.id !== s.id)) log({ k: "end", id: s.id, sat: Math.min(Date.now() - s.at, s.len * s.unit), done: Date.now() - s.at >= s.len * s.unit ? 1 : 0, unheard: 1 }); });
   preload(bell); paint();

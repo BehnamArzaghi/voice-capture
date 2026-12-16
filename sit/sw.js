@@ -1,5 +1,5 @@
 // Sit's own shell cache, so the timer opens and rings without signal. Network first, so updates arrive.
-const CACHE = "sit-shell-v2";
+const CACHE = "sit-shell-v3";
 const SHELL = ["./", "index.html", "sit.js", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "bells/bowl-large.mp3", "bells/bowl-small.mp3", "bells/temple-bell.mp3", "bells/tingsha.mp3",
   "../arzaghi.js", "../arzaghi.css", "../app.css", "../ui.js"];

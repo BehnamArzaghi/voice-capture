@@ -158,6 +158,24 @@ def main():
         ok([e["k"] for e in ev] == ["begin", "end", "resume", "end"] and ev[-1].get("done") == 1, "every step is an event: begin, end, resume, end", [e["k"] for e in ev])
         ok(not errs, "no page errors", errs); ctx.close()
 
+        print("pause")
+        ctx, pg, errs = page(store={"sit.bell": json.dumps("tingsha"), "sit.len": "3"}); pg.goto(base + "/sit/?unit=4000&nowatch=1"); pg.wait_for_function("window.__sit")
+        ok(not pg.locator("#pause").is_visible(), "no Pause at rest")
+        pg.click("#go"); t0 = first(trace(pg), "play", "open")["t"]; time.sleep(1.5)
+        ok(pg.locator("#pause").is_visible() and pg.inner_text("#pause") == "Pause", "Pause sits beside End during a session")
+        pg.click("#pause"); p0 = time.time(); n0 = pg.inner_text("#num")
+        ok(pg.inner_text("#pause") == "Resume" and "paused" in pg.inner_text("#unit") and pg.get_attribute("html", "data-sit") == "on", "paused: it says so, and the control reads Resume", pg.inner_text("#unit"))
+        time.sleep(5.5); ok(pg.inner_text("#num") == n0 and not first(trace(pg), "close"), "while paused the minutes stand still and no bell rings")
+        pg.reload(); pg.wait_for_function("window.__sit"); ok(pg.inner_text("#pause") == "Resume" and pg.inner_text("#num") == n0, "a reload keeps it paused")
+        fl = pg.evaluate(CHECK); ok(not fl, "floor check, paused", fl); pg.screenshot(path=os.path.join(OUT, "sit-paused.png"))
+        gone = int(pg.evaluate("Date.now() - JSON.parse(localStorage.getItem('sit.run')).pausedAt")); r0 = int(pg.evaluate("Date.now()")); pg.click("#pause")
+        ok(pg.inner_text("#pause") == "Pause" and pg.inner_text("#go") == "End", "Resume goes on")
+        ok(wait_close(pg, 16), "the closing bell rang after the pause"); late = first(trace(pg), "close")["t"] - (t0 + 12000 + gone)
+        ok(abs(late) < 700, "later by as long as the pause was, by the chain alone", f"{late} ms")
+        ev = json.loads(pg.evaluate("localStorage.getItem('sit.log.v1')"))
+        ok([e["k"] for e in ev] == ["begin", "pause", "unpause", "end"] and abs(ev[-1]["sat"] - 12000) < 5, "pause and resume are events; the time done leaves the pause out", [(e["k"], e.get("sat")) for e in ev])
+        ok(not errs, "no page errors", errs); ctx.close()
+
         # ---- 4. the length, the bells, the record, export and import, the floor check, screenshots
         print("page")
         now = int(time.time() * 1000); day = 86400000; seed = []
