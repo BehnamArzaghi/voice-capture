@@ -19,7 +19,7 @@
 <title>Sit</title>
 <style>
   /* Sit, on Arzaghi2.0: role tokens and role variables only (../arzaghi.css, ../app.css). The idiom may change how things are
-     drawn; no style is named. At rest: the length, the bell, one control, the record. During a sit: the minutes left. */
+     drawn; no style is named. At rest: the length, the bell, one control, the record. During a session: the minutes left; after it, one line asks what it was for. */
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; }
   body { font:15px/1.45 var(--font-label-role); -webkit-user-select:none; user-select:none; overscroll-behavior:none;
@@ -41,6 +41,18 @@
   html.ptr .num:focus-visible { outline:none; }
   .unit { color:var(--muted); margin:6px 0 0; min-height:1.3em; }
   .len .ds-first { margin:var(--space-3) 0 0; }
+
+  /* what the session just ended was for: one line under the number, its room kept so nothing shifts when it comes */
+  .ask { display:flex; align-items:center; gap:var(--space-2); max-width:100%; min-height:36px; margin-top:var(--space-2); opacity:0; pointer-events:none; transition:opacity var(--t-out) var(--i-ease-leave); }
+  .ask.on { opacity:1; pointer-events:auto; transition:opacity var(--t-in) var(--i-ease); }
+  .ask .ds-label, .rowx .ds-label { flex:none; color:var(--muted); }
+  .ask .chips, .rowx .chips { flex-wrap:nowrap; min-width:0; overflow-x:auto; scrollbar-width:none; }
+  .ask .chips::-webkit-scrollbar, .rowx .chips::-webkit-scrollbar { display:none; }
+  .chips .ds-tile.chip { flex:none; }
+  .name-in { flex:none; width:8.5em; height:26px; padding:0 8px; border:0; border-radius:var(--radius); background:var(--tint); color:var(--ink); box-shadow:inset 0 0 0 1px var(--neutral);
+    font:12.5px/1 var(--font-label-role); -webkit-user-select:text; user-select:text; outline:none; }
+  .name-in:focus { box-shadow:inset 0 0 0 1px var(--ink); }
+  @media (pointer:coarse) { .ask { min-height:40px; } .name-in { height:34px; font-size:16px; } }   /* 16 px: a phone does not zoom the page for the field */
   .wrap .note-i { margin:0; }
   .wrap .note-i.on { margin:var(--space-2) 0 0; }
 
@@ -78,9 +90,15 @@
   .row { appearance:none; display:flex; align-items:baseline; gap:var(--space-3); width:100%; min-height:38px; padding:6px 0; border:0; background:none; color:var(--ink); text-align:left;
     font:15px/1.3 var(--font-label-role); font-variant-numeric:tabular-nums; cursor:pointer; transition:opacity var(--duration-tap) var(--i-ease-move); }
   .row .tm { min-width:5.2em; color:var(--muted); }
+  .row { flex-wrap:wrap; }
   .row .nt { margin-left:auto; font-size:11.5px; color:var(--muted); }
-  .row[aria-pressed="true"] { opacity:var(--fade-unchosen); }
-  .row[aria-pressed="true"] .tm, .row[aria-pressed="true"] .ln { text-decoration:line-through; }
+  .row[data-struck] { opacity:var(--fade-unchosen); }
+  .row[data-struck] .tm, .row[data-struck] .ln, .row[data-struck] .wh { text-decoration:line-through; }
+  .rowx { display:flex; align-items:center; gap:var(--space-2); padding:0 0 10px; }
+  .rowx .chips { flex:1; }
+  .rowx .strike { flex:none; }
+  #recFor { margin:0 0 var(--space-4); }
+  #recFor[hidden] { display:none; }
   .sheet .ds-tiles { gap:6px; }
   #picker .az-idioms { margin-top:var(--space-3); }
   .toast { display:flex; align-items:center; gap:14px; white-space:nowrap; }
@@ -100,20 +118,21 @@
   <section class="len" aria-label="Length">
     <div class="num" id="num" role="spinbutton" tabindex="0" aria-label="Length in minutes" aria-valuemin="1" aria-valuemax="180" aria-valuenow="20" data-tip="length&#10;&#10;drag up or down, or use the arrow keys">20</div>
     <p class="ds-label unit" id="unit">min</p>
+    <div class="ask" id="ask"><span class="ds-label" id="askT"></span><div class="ds-tiles chips" id="askChips" role="group" aria-label="What it was for"></div></div>
     <p id="lenFirst" data-first="sit-length">drag the number up or down to set the length</p>
     <p class="note-i">Drag the number up or down to set the length. On a keyboard, up and down move one minute, left and right five.</p>
   </section>
 
   <section class="bell rest" aria-label="Bell">
     <div class="line"><span class="ds-head">bell</span><div class="ds-tiles chips" id="bells" role="group" aria-label="Bell"></div></div>
-    <p id="bellFirst" data-first="sit-bell">tap a bell to hear it; it opens and closes the sit</p>
-    <p class="note-i">One strike opens the sit and one closes it. Tap a bell to hear it and choose it.</p>
+    <p id="bellFirst" data-first="sit-bell">tap a bell to hear it; it opens and closes the session</p>
+    <p class="note-i">One strike opens the session and one closes it. Tap a bell to hear it and choose it.</p>
   </section>
 
   <button class="btn primary" id="go" type="button">Begin</button>
 
-  <button class="rec rest" id="recBtn" type="button" data-tip="record&#10;&#10;the last fourteen days; every sit is behind it"><span class="ds-head">record</span><span class="ds-dots" id="dots" aria-hidden="true"></span></button>
-  <p class="note-i rest">The marks are the last fourteen days. Tap them for every sit.</p>
+  <button class="rec rest" id="recBtn" type="button" data-tip="record&#10;&#10;the last fourteen days; every session is behind it"><span class="ds-head">record</span><span class="ds-dots" id="dots" aria-hidden="true"></span></button>
+  <p class="note-i rest">The marks are the last fourteen days. Tap them for every session.</p>
 </main>
 
 <div class="sheet-bg" id="bg"></div>
@@ -122,7 +141,8 @@
   <button class="grab" type="button" aria-label="Close" data-tip="close&#10;&#10;drag down, or tap outside"></button>
   <h3>Record</h3>
   <p class="sum ds-label"><b id="recTotal"></b><span class="badge b-wait" data-tip="on this device&#10;&#10;the record is kept in this app on this device and nowhere else"><i></i>on this device only</span></p>
-  <p id="recFirst" data-first="sit-record">tap a sit to strike it from the totals; tap again to bring it back</p>
+  <div class="ds-tiles chips" id="recFor" role="group" aria-label="Show" hidden></div>
+  <p id="recFirst" data-first="sit-record">tap a session to name it or strike it</p>
   <div id="recList"></div>
   <h2>saving</h2>
   <div class="ds-tiles"><button class="tile" id="exp" type="button">export</button><button class="tile" id="imp" type="button">import</button></div>

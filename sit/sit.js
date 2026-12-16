@@ -3,7 +3,10 @@
    Brief (the three lines design/README asks for before building)
    1. Material: the sit (its length, its elapsing, its two bells) and the record of sits.
    2. Attention: a finger on the phone. On a computer the pointer, and the arrow keys (up and down one minute, left and right five).
-   3. Never lost: the record. Every begin, end, strike and import is an event with a time; what shows is a replay of the events.
+   3. Never lost: the record. Every begin, end, name, strike and import is an event with a time; what shows is a replay of the events.
+
+   What a session was for (16 Dec 2026): when a timer ends, the page asks once, beside the number, with the names already in use
+   as chips and a + that becomes a field. The same chips sit under a session's row in the record. A name is an event ("for").
 
    The one property that must hold: the closing bell rings on time, with the screen dimmed or locked.
    How: every sound of a sit goes through one <audio> element that never stops playing between the two bells
@@ -47,6 +50,7 @@
       else if (!s) return;
       else if (e.k === "end") { s.open = false; s.sat = e.sat; s.done = !!e.done; s.late = e.late || 0; s.unheard = !!e.unheard; }
       else if (e.k === "resume") { s.open = true; delete s.sat; }
+      else if (e.k === "for") s.what = e.v || "";
       else if (e.k === "strike") s.struck = true;
       else if (e.k === "restore") s.struck = false;
     });
@@ -124,6 +128,8 @@
 
   /* ---------------------------------------------------------------- a sit */
   var run = get("sit.run", null), wd = 0, tick = 0, undo = null, beganAt = 0;
+  var asked = get("sit.ask", null);                        // the session last ended, still to be named: {id, t}
+  function ask(id) { asked = id ? { id: id, t: Date.now() } : null; if (asked) put("sit.ask", asked); else drop("sit.ask"); }
   function keep() { if (run) put("sit.run", { id: run.id, at: run.at, endAt: run.endAt, len: run.len, bell: run.bell }); else drop("sit.run"); }
   function watch() {
     clearTimeout(wd); clearInterval(tick);
@@ -139,7 +145,7 @@
     run = { id: uid(), at: now, endAt: now + len * UNIT, len: len, bell: bell };
     play(bellSrc(bell), "open");                           // first, inside the tap
     beganAt = now; log({ t: now, k: "begin", id: run.id, len: len, bell: bell, unit: UNIT === 60000 ? undefined : UNIT });
-    keep(); session(); awake(true); hideToast(); watch(); paint();
+    ask(null); keep(); session(); awake(true); hideToast(); watch(); paint();
   }
   function arm() { if (!run || run.rung) return; run.need = false; next(); session(); awake(true); paint(); }
   function ringClose() {
@@ -147,7 +153,7 @@
     var now = Date.now(), late = Math.max(0, Math.round((now - run.endAt) / 100) / 10);
     run.rung = true; clearTimeout(wd);
     log({ t: now, k: "end", id: run.id, sat: run.endAt - run.at, done: 1, late: late >= 1 ? late : undefined });
-    drop("sit.run"); trace("close", { late: late });
+    drop("sit.run"); trace("close", { late: late }); ask(run.id);
     play(bellSrc(run.bell), "close"); paint();
     setTimeout(function () { if (run && run.rung) finish(); }, 40000);   // if the bell never reports its end
   }
@@ -157,11 +163,11 @@
     if (Date.now() - beganAt < 700) return;                 // a second tap of the same press is not an end
     var now = Date.now(), was = run;
     quiet(); log({ t: now, k: "end", id: was.id, sat: now - was.at, done: 0 });
-    run = null; keep(); awake(false); watch(); paint();
+    run = null; keep(); awake(false); watch(); ask(now - was.at >= UNIT ? was.id : null); paint();
     undo = was;
     toast("ended at " + Math.floor((now - was.at) / UNIT) + " min", "undo", function () {
       if (!undo) return; var u = undo; undo = null;
-      log({ k: "resume", id: u.id }); run = u; run.need = false; keep(); watch(); paint();
+      log({ k: "resume", id: u.id }); run = u; run.need = false; ask(null); keep(); watch(); paint();
       if (Date.now() >= run.endAt) ringClose(); else { next(); session(); awake(true); }
     }, GRACE, function () { undo = null; });
   }
@@ -189,12 +195,12 @@
     root.setAttribute("data-sit", st);
     if (st === "rest") { num.textContent = String(len); unit.textContent = "min"; go.textContent = "Begin"; }
     else if (st === "on") { num.textContent = String(left()); unit.textContent = "min left"; go.textContent = run.need ? "Arm bell" : "End"; }
-    else { num.textContent = String(run.len); unit.textContent = run.need ? "min sat · tap for the bell" : "min sat"; go.textContent = "End"; }
+    else { num.textContent = String(run.len); unit.textContent = run.need ? "min done · tap for the bell" : "min done"; go.textContent = "End"; }
     go.classList.toggle("primary", st === "rest" || (st === "on" && !!run.need));
     num.setAttribute("aria-valuenow", st === "rest" ? len : run.len); num.setAttribute("aria-valuetext", num.textContent + " minutes");
     num.setAttribute("aria-readonly", String(st !== "rest"));
     [].forEach.call($("bells").children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.bell === bell)); });
-    dots();
+    dots(); paintAsk();
   }
   go.addEventListener("click", function () { if (!run) begin(); else if (run.need && !run.rung) arm(); else endEarly(); });
 
@@ -229,6 +235,50 @@
     $("bells").appendChild(c);
   });
 
+  /* ---------------------------------------------------------------- what a session was for */
+  function names() {                                      // the names in use, newest first; one suggestion before there are any
+    var seen = {}, out = [];
+    sits().filter(function (s) { return !s.open && s.what; }).sort(function (a, b) { return b.at - a.at; }).forEach(function (s) { if (!seen[s.what]) { seen[s.what] = 1; out.push(s.what); } });
+    return out.length ? out : ["meditation"];
+  }
+  function sitOf(id) { return sits().filter(function (s) { return s.id === id; })[0]; }
+  function chipOf(text) { var c = document.createElement("button"); c.type = "button"; c.className = "ds-tile chip"; c.innerHTML = "<span></span>"; c.firstChild.textContent = text; return c; }
+  /* chips for one session: a tap names it, a tap on the lit one takes the name off, + becomes a field */
+  function namer(host, id, after) {
+    var s = sitOf(id); host.innerHTML = ""; if (!s) return;
+    var list = names().slice(0, 6); if (s.what && list.indexOf(s.what) < 0) list.unshift(s.what);
+    function set(v) { log({ k: "for", id: id, v: v }); after(); }
+    list.forEach(function (n) {
+      var c = chipOf(n); c.setAttribute("aria-pressed", String(n === s.what));
+      c.addEventListener("click", function () { set(n === s.what ? "" : n); }); host.appendChild(c);
+    });
+    var plus = chipOf("+"); plus.setAttribute("aria-label", "Another name"); plus.setAttribute("data-tip", "another\n\ntype what it was for");
+    plus.addEventListener("click", function () {
+      var f = document.createElement("input"), done = false; f.type = "text"; f.className = "name-in"; f.maxLength = 24; f.placeholder = "what for";
+      f.setAttribute("aria-label", "What it was for"); f.setAttribute("autocapitalize", "none"); f.setAttribute("autocomplete", "off"); f.setAttribute("enterkeyhint", "done");
+      function end(keepIt) {
+        if (done) return; done = true; var v = f.value.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 24);
+        if (f.parentNode) f.parentNode.removeChild(f);    // out first, so the chips can be drawn again
+        if (keepIt && v) set(v); else after();
+      }
+      f.addEventListener("keydown", function (e) { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } });
+      f.addEventListener("blur", function () { end(true); });
+      host.replaceChild(f, plus); f.focus();
+    });
+    host.appendChild(plus);
+  }
+  /* the question on the timer: once, for the session that just ended; gone at the next Begin or after three hours */
+  var askKey = "";
+  function paintAsk() {
+    var box = $("ask"), s = asked && Date.now() - asked.t < 3 * 3600000 ? sitOf(asked.id) : null;
+    if (!s || s.open || s.struck) { box.classList.remove("on"); askKey = ""; if (asked && !s) ask(null); return; }
+    var key = s.id + "|" + (s.what || "") + "|" + names().join(",");
+    if (key === askKey || $("askChips").querySelector("input")) return;
+    askKey = key; $("askT").textContent = s.done ? "for" : mins(s) + " min for";
+    namer($("askChips"), s.id, function () { askKey = ""; paintAsk(); });
+    box.classList.add("on");
+  }
+
   /* ---------------------------------------------------------------- the record */
   function dayKey(t) { var d = new Date(t); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
   function counted(s) { return !s.open && !s.struck && s.sat >= s.unit; }
@@ -241,22 +291,38 @@
   }
   function dayName(t) { return new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }).replace(/[.,]/g, "").toLowerCase(); }
   function clock(t) { return new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase(); }
+  var recFor = null, openRow = null;                       // the record's filter (null all, "" unnamed, or a name) and the row opened
   function drawRecord() {
     var all = sits().filter(function (s) { return !s.open; }).sort(function (a, b) { return b.at - a.at; });
-    var good = all.filter(counted), total = good.reduce(function (n, s) { return n + mins(s); }, 0);
-    $("recTotal").textContent = good.length ? good.length + (good.length === 1 ? " sit · " : " sits · ") + span(total) : "no sits yet";
+    var per = {}, bare = 0; all.filter(counted).forEach(function (s) { if (s.what) per[s.what] = (per[s.what] || 0) + mins(s); else bare++; });
+    var named = Object.keys(per).sort(function (a, b) { return per[b] - per[a]; });
+    if (recFor !== null && (recFor === "" ? !(bare && named.length) : !(recFor in per))) recFor = null;
+    var fh = $("recFor"); fh.innerHTML = ""; fh.hidden = !named.length;
+    if (named.length) [[null, "all"]].concat(named.map(function (n) { return [n, n]; }), bare ? [["", "unnamed"]] : []).forEach(function (o) {
+      var c = chipOf(o[1]); c.setAttribute("aria-pressed", String(recFor === o[0]));
+      c.addEventListener("click", function () { recFor = o[0]; drawRecord(); }); fh.appendChild(c);
+    });
+    var shown = all.filter(function (s) { return recFor === null || (s.what || "") === recFor; });
+    var good = shown.filter(counted), total = good.reduce(function (n, s) { return n + mins(s); }, 0);
+    $("recTotal").textContent = good.length ? good.length + (good.length === 1 ? " session · " : " sessions · ") + span(total) : "no sessions yet";
     var host = $("recList"), day = ""; host.innerHTML = "";
-    all.forEach(function (s) {
+    shown.forEach(function (s) {
       var k = dayKey(s.at);
       if (k !== day) { day = k; var h = document.createElement("p"); h.className = "day ds-label"; h.textContent = dayName(s.at); host.appendChild(h); }
-      var r = document.createElement("button"); r.type = "button"; r.className = "row"; r.dataset.id = s.id; r.setAttribute("aria-pressed", String(!!s.struck));
-      var a = document.createElement("span"), b = document.createElement("span"), c = document.createElement("span");
-      a.className = "tm"; a.textContent = clock(s.at);
-      b.className = "ln"; b.textContent = s.done ? s.len + " min" : mins(s) + " of " + s.len + " min";
-      c.className = "nt"; c.textContent = s.unheard ? "bell unconfirmed" : s.late ? "bell " + s.late + " s late" : "";
-      r.appendChild(a); r.appendChild(b); if (c.textContent) r.appendChild(c);
-      r.addEventListener("click", function () { log({ k: s.struck ? "restore" : "strike", id: s.id }); drawRecord(); dots(); });
+      var r = document.createElement("button"); r.type = "button"; r.className = "row"; r.dataset.id = s.id; r.setAttribute("aria-expanded", String(openRow === s.id));
+      if (s.struck) r.setAttribute("data-struck", "");
+      [["tm", clock(s.at)], ["ln", s.done ? s.len + " min" : mins(s) + " of " + s.len + " min"], ["wh", s.what || ""],
+        ["nt", s.unheard ? "bell unconfirmed" : s.late ? "bell " + s.late + " s late" : ""]].forEach(function (c) {
+        if (!c[1]) return; var x = document.createElement("span"); x.className = c[0]; x.textContent = c[1]; r.appendChild(x);
+      });
+      r.addEventListener("click", function () { openRow = openRow === s.id ? null : s.id; drawRecord(); });
       host.appendChild(r);
+      if (openRow !== s.id) return;
+      var x = document.createElement("div"), l = document.createElement("span"), ch = document.createElement("div"), st = chipOf(s.struck ? "restore" : "strike");
+      x.className = "rowx"; l.className = "ds-label"; l.textContent = "for"; ch.className = "ds-tiles chips"; ch.setAttribute("role", "group"); ch.setAttribute("aria-label", "What it was for");
+      namer(ch, s.id, function () { drawRecord(); askKey = ""; paintAsk(); });
+      st.classList.add("strike"); st.addEventListener("click", function () { log({ k: s.struck ? "restore" : "strike", id: s.id }); drawRecord(); dots(); paintAsk(); });
+      x.appendChild(l); x.appendChild(ch); x.appendChild(st); host.appendChild(x);
     });
   }
   function stamp() { var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
@@ -274,8 +340,8 @@
       var d = JSON.parse(text); if (!d || d.app !== "sit" || !Array.isArray(d.events)) throw 0;
       var have = {}, n = 0; events.forEach(function (e) { have[e.k + "|" + e.id + "|" + e.t] = 1; });
       d.events.forEach(function (e) { if (!e || !e.k || !e.id || !e.t || have[e.k + "|" + e.id + "|" + e.t]) return; events.push(e); if (e.k === "begin") n++; });
-      events.sort(function (a, b) { return a.t - b.t; }); put("sit.log.v1", events); drawRecord(); dots();
-      toast(n ? n + (n === 1 ? " sit added" : " sits added") : "nothing new in that file");
+      events.sort(function (a, b) { return a.t - b.t; }); put("sit.log.v1", events); drawRecord(); dots(); askKey = ""; paintAsk();
+      toast(n ? n + (n === 1 ? " session added" : " sessions added") : "nothing new in that file");
     }).catch(function () { toast("not a Sit record"); });
   });
 
