@@ -4489,7 +4489,8 @@ function glideTick() {
 const PEEK = { a: 0, c: 0, d: 1 };
 const SWC = { p: null, c: 0 };
 // right edge: the next scene, once this one's narration has finished; left edge: the previous scene, at any time
-function peekWant() { if (PUP.on) return 0;
+function peekWant() { if (PUP.on || $('#panel').classList.contains('on')) return 0;      // no leaning while the Style drawer is open
+  if (STIR.inside && STIR.fx < .3 && STIR.fy < .16) return 0;              // nor at the top left, where the Style button is
   if (!S.peek) return 0;
   // the very first wait only: the next scene seeps in at the right by itself, slowly, as a prompt
   const hint = si === 0 && mode === 'wait' && !PEEK.shown ? .55 * ss(3, 10, waitT) * (.85 + .15 * Math.sin(clock * .9)) : 0;
