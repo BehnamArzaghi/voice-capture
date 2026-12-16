@@ -1,6 +1,6 @@
 # Voice capture
 
-A one-button voice recorder for iPhone that saves straight to a Google Drive folder ("Voice Notes Inbox" by default), where the voice-caption studio picks recordings up.
+A one-button voice recorder for iPhone, with LOG (a word-by-word log, kept in Drive under Voice Notes Inbox/LOG) as its third tab, that saves straight to a Google Drive folder ("Voice Notes Inbox" by default), where the voice-caption studio picks recordings up.
 
 - Records with the phone's microphone; every 4 seconds of audio is written to the phone as it's recorded, so a crash or closed app loses at most a few seconds.
 - Uploads to Google Drive with resumable uploads; a dropped connection picks up where it left off.

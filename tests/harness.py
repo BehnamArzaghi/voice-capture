@@ -35,6 +35,7 @@ ASSETS = []         # files listed in the "Via Voce assets" folder: [{"id", "nam
 UPLOADS = []        # names of files the studio uploaded with Drive's resumable protocol
 STUDIOLIST = []     # files the Library lists in the Studio folder, with their descriptions (edits summaries)
 NAMES = ""          # path of a names.json (his own names for recordings) in the Studio folder
+LOGFILES = {}       # LOG's files in Drive: id -> {"name", "folder": "LOGF" | "LOGIMP", "body": dict}; the page's own writes land here too
 # the Library's recordings: (id, captions title or None = not processed yet, duration, put the summary in the description?)
 LIB = [(AID, json.load(open(CAPS)).get("title"), round(json.load(open(CAPS))["duration"]), True),
        ("LIBONLY000000000000000000000000", "Summary only in library.json", 300, False),
@@ -66,11 +67,25 @@ async def drive(route):
             body = raw[raw.index(b"\r\n\r\n", raw.index(b"Content-Type", head.index("\r\n--"))) + 4:raw.rindex(b"\r\n--")]
             PARTUPS.append(dict(meta, size=len(body), body=body))
             return await route.fulfill(json={"id": f"P{len(PARTUPS)}"})
-        SAVES.append(raw.decode("utf-8", "replace"))  # uploads may be binary (thumbnail PNG)
+        txt = raw.decode("utf-8", "replace")
+        if '"ev"' in txt and '"log.' in txt or "/files/LOG" in u:  # one of LOG's own files: kept, so a reload reads it back
+            parts = [x for x in txt.split("\r\n\r\n")[1:]]
+            meta = json.loads(parts[0].split("\r\n--")[0]) if parts else {}
+            body = json.loads(parts[1].split("\r\n--")[0]) if len(parts) > 1 else {}
+            fid = u.split("/files/")[1].split("?")[0] if "/files/LOG" in u else "LOG%d" % (len(LOGFILES) + 1)
+            f = LOGFILES.setdefault(fid, {"name": meta.get("name", ""), "folder": "LOGF"}); f["body"] = body; f["mt"] = "2026-01-01T00:00:%02dZ" % (len(SAVES) % 60)
+            SAVES.append(txt)
+            return await route.fulfill(json={"id": fid, "modifiedTime": f["mt"]})
+        SAVES.append(txt)  # uploads may be binary (thumbnail PNG)
         return await route.fulfill(json={"id": "SAVED", "modifiedTime": "2026-01-01T00:00:00Z"})
     p = urlparse(u); q = parse_qs(p.query).get("q", [""])[0]
     files = lambda fs: route.fulfill(json={"files": fs})
     if p.path.endswith("/files"):
+        if "name = 'LOG'" in q: return await files([{"id": "LOGF", "name": "LOG"}])
+        if "name = 'LOG import'" in q: return await files([{"id": "LOGIMP", "name": "LOG import"}] if any(f["folder"] == "LOGIMP" for f in LOGFILES.values()) else [])
+        for fold in ("LOGF", "LOGIMP"):
+            if f"'{fold}' in parents" in q:
+                return await files([{"id": i, "name": f["name"], "modifiedTime": f.get("mt", "2026-01-01T00:00:00Z")} for i, f in LOGFILES.items() if f["folder"] == fold])
         if "mimeType = 'application/vnd.google-apps.folder'" in q and q.startswith("'") and "name =" not in q:
             return await files([{"id": "CAPS", "name": "Captions"}, {"id": "BIGFOLDER", "name": "Over 10 MB"}])
         if "name = 'Parts'" in q: return await files([{"id": "PARTS", "name": "Parts"}] if BIG else [])
@@ -118,6 +133,8 @@ async def drive(route):
     if "/PART" in p.path or "/LPART" in p.path:  # byte thirds of the fixture audio
         data = open(AUDIO, "rb").read(); n = -(-len(data) // 3); i = int(p.path[-1]) - 1
         return await route.fulfill(body=data[i * n:(i + 1) * n], content_type="application/octet-stream")
+    for fid, f in LOGFILES.items():
+        if p.path.endswith("/" + fid): return await route.fulfill(json=f["body"])
     for fid, (path, typ) in EXTRA.items():
         if p.path.endswith("/" + fid): return await route.fulfill(path=path, content_type=typ)
     for key, path, typ in (("/CAPFILE", CAPS, "application/json"), ("/GLOSS", GLOSSF, "application/json"), ("/EDITS", EDITS, "application/json"),

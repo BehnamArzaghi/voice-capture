@@ -472,7 +472,7 @@
   };
   function maybeSilentSignIn() {
     // one quiet round-trip to Google to renew the 1-hour access token; never while recording; at most every 10 minutes
-    if (cur || document.visibilityState !== "visible" || !conf().clientId || !S.get("email", "")) return;
+    if (cur || logBusy() || document.visibilityState !== "visible" || !conf().clientId || !S.get("email", "")) return;
     const last = S.get("silentAt", 0); if (Date.now() - last < 600000) return;
     S.set("silentAt", Date.now()); Auth.signIn(true);
   }
@@ -626,10 +626,21 @@
   function showTab(t) {
     curTab = t; S.set("tab", t);
     document.querySelectorAll("#tabs button").forEach((b) => { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-pressed", String(b.dataset.t === t)); });
-    ["record", "library"].forEach((x) => $("tab-" + x).classList.toggle("on", x === t));
-    history.replaceState(null, "", APP_URL + location.search + (t === "library" ? "#library" : ""));
+    ["record", "library", "log"].forEach((x) => $("tab-" + x).classList.toggle("on", x === t));
+    history.replaceState(null, "", APP_URL + location.search + (t === "library" ? "#library" : t === "log" ? "#log" : ""));
+    document.body.classList.toggle("logon", t === "log");
     if (t === "library") Lib.load();
+    if (t === "log") logOpen();
   }
+  // LOG lives in its own page (log/), loaded the first time its tab opens and kept as tall as the window below the tabs
+  function logOpen() {
+    const f = $("logf"); if (!f.src) f.src = f.dataset.src;
+    logFit(); f.focus();
+  }
+  function logFit() { const f = $("logf"); if (curTab !== "log") return; const top = f.getBoundingClientRect().top + scrollY; document.body.style.setProperty("--logh", Math.max(320, innerHeight - top) + "px"); }
+  addEventListener("resize", logFit);
+  // while LOG is being typed into, a sign-in round trip waits for a pause of 30 s, and the words not yet saved are kept first
+  function logBusy() { if (curTab !== "log") return false; try { const w = $("logf").contentWindow; if (!w || !w.__log) return false; if (w.__log.idle() < 30000) return true; w.__log.flush(); } catch (e) {} return false; };
   $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) showTab(b.dataset.t); });
   // ---------------------------------------------------------------- large recordings for Claude: a recording over 9 MB that
   // didn't come from the recorder (a Voice Memos import, say) is copied into byte pieces in "Parts". Joined in order they are the
@@ -942,7 +953,7 @@
     }
     if (back && back.ok) { await fetchEmail(); S.del("silentAt"); }
     else if (back && back.error && !back.silent) notice(back.error === "access_denied" ? "Google access wasn't granted." : back.error === "admin_policy_enforced" ? "This Google account's administrator doesn't allow that permission for this app." : "Google sign-in didn't finish (" + back.error + ").");
-    showTab(location.hash === "#library" ? "library" : back ? S.get("tab", "record") : "record");
+    showTab(location.hash === "#library" ? "library" : location.hash === "#log" ? "log" : back ? S.get("tab", "record") : "record");
     await recover();
     await cleanup();
     await render();

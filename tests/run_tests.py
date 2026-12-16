@@ -1946,7 +1946,83 @@ async def t_audio(p, base):
         await b.close()
 
 
-GROUPS = {"selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+
+async def t_log(p, base):
+    """LOG in the app's third tab: reads every device's files and the one-time import from Drive, writes only its own file,
+    keeps unsaved words through a sign-out, and is capture-only on a phone."""
+    now = 1797000000000
+    w = lambda i, b, t, a, g=None: dict({"k": "w", "i": i, "b": b, "t": t, "a": a, "d": "imp"}, **({"g": g} if g else {}))
+    H.LOGFILES = {
+        "IMP1": {"name": "log.import.0000.json", "folder": "LOGIMP", "body": {"v": 1, "d": "imp", "n": 0, "ev": [
+            {"k": "tg", "i": "eg1", "a": now, "d": "imp", "g": "gj", "set": {"n": "journal", "del": 0}},
+            w("wi1", "bi", "Imported", now + 1000, ["gj"]), w("wi2", "bi", "words", now + 1500, ["gj"]), w("wi3", "bi", "here.", now + 2000)]}},
+        "OTHER": {"name": "log.zzzzz.0000.json", "folder": "LOGF", "body": {"v": 1, "d": "zzzzz", "n": 0, "ev": [
+            dict(w("wo1", "bo", "From", now + 9000), d="zzzzz"), dict(w("wo2", "bo", "phone.", now + 9500), d="zzzzz")]}}}
+    LOGW = "(() => { const d = document.querySelector('#logf').contentDocument; return d ? d.querySelectorAll('#logc .w').length : 0 })()"
+    KEPT = "document.querySelector('#logf').contentDocument.querySelector('#kept').dataset.s"
+    b, pg, errs = await H.page(p, 1440, 900)
+    await pg.goto(f"{base}/index.html")
+    C(await pg.locator("#tabs button").count() == 3, "three tabs: record, library, log")
+    await pg.click("#tabs button[data-t=log]")
+    await pg.wait_for_function(f"{LOGW} >= 5", timeout=30000)
+    await pg.wait_for_function(f"{KEPT} === 'synced'", timeout=15000)
+    C(await pg.evaluate(LOGW) == 5, "the import and another device's file are both read", await pg.evaluate(LOGW))
+    C(await pg.evaluate("location.hash") == "#log", "the address remembers the log tab")
+    fr = pg.frame_locator("#logf")
+    C(await fr.locator(".side .tc").filter(has_text="journal").count() >= 1, "the imported tag is listed")
+    h = await pg.evaluate("document.querySelector('#logf').getBoundingClientRect().bottom")
+    C(abs(h - 900) < 4, "the log fills the window below the tabs", h)
+    await pg.screenshot(path=os.path.join(H.OUT, "log-desktop.png"))
+    # typing: saved into this device's own file, never into the import or the other device's
+    f = pg.frame(url=lambda u: "/log/" in u)
+    await f.focus('#in')
+    await pg.keyboard.type("Typed in the app ", delay=30)
+    await pg.wait_for_timeout(5500)
+    await f.evaluate("window.__log.flush()"); await pg.wait_for_timeout(2500)
+    mine = [x for x in H.LOGFILES.values() if x["folder"] == "LOGF" and not x["name"].startswith("log.zzzzz")]
+    C(len(mine) == 1 and mine[0]["name"].startswith("log.") and any(e.get("t") == "Typed" for e in mine[0]["body"].get("ev", [])), "typed words go into this device's own file", [x["name"] for x in mine])
+    C(all(e["d"] == mine[0]["body"]["d"] for e in mine[0]["body"]["ev"]) if mine else False, "its own file holds only its own events")
+    C(H.LOGFILES["IMP1"]["body"]["ev"][2]["t"] == "words" and len(H.LOGFILES["OTHER"]["body"]["ev"]) == 2, "the import and the other device's file are left as they were")
+    # a reload reads its own file back: the words are still there, none counted twice
+    await pg.reload(); await pg.wait_for_function(f"{LOGW} >= 9", timeout=30000); await pg.wait_for_timeout(1500)
+    C(await pg.evaluate(LOGW) == 9, "after a reload: 5 read + 4 typed, none doubled", await pg.evaluate(LOGW))
+    # signed out: kept on the device, said so, and back after a reload
+    await pg.evaluate("localStorage.removeItem('vc.token')")
+    f = pg.frame(url=lambda u: "/log/" in u)
+    await f.focus('#in')
+    await pg.keyboard.type("offline words ", delay=30)
+    await f.evaluate("window.__log.flush()"); await pg.wait_for_timeout(1500)
+    C(await pg.evaluate(KEPT) in ("signin", "saving"), "signed out: the log says it is kept on this device", await pg.evaluate(KEPT))
+    await pg.reload(); await pg.wait_for_function(f"{LOGW} >= 11", timeout=30000)
+    C(await pg.evaluate(LOGW) == 11, "signed out: words typed survive a reload", await pg.evaluate(LOGW))
+    # the move from the LOG artifact: events copied there are merged here and saved as this device's own
+    await pg.evaluate("localStorage.setItem('vc.token', JSON.stringify({value:'x',exp:Date.now()+3.6e6}))")
+    f = pg.frame(url=lambda u: "/log/" in u)
+    copied = json.dumps([{"k": "w", "i": "wart1", "b": "bart", "t": "From", "a": now - 5e6, "d": "d8nbg"}, {"k": "w", "i": "wart2", "b": "bart", "t": "artifact.", "a": now - 4e6, "d": "d8nbg"}, {"k": "w", "i": "wi1", "b": "bi", "t": "Imported", "a": now + 1000, "d": "imp"}])
+    await f.evaluate("(() => { document.querySelector('button.tile.do[aria-label=merge]').click() })()")
+    await f.fill("#modal textarea.io", copied); await f.click("#modal button:text-is('merge')")
+    await pg.wait_for_timeout(800); await f.evaluate("window.__log.flush()"); await pg.wait_for_timeout(2500)
+    C(await pg.evaluate(LOGW) == 13, "merging a copy adds only what is new", await pg.evaluate(LOGW))
+    mine = [x for x in H.LOGFILES.values() if x["folder"] == "LOGF" and not x["name"].startswith("log.zzzzz")]
+    ids = {e["i"] for x in mine for e in x["body"].get("ev", [])}
+    C({"wart1", "wart2"} <= ids, "merged words are written to Drive as this device's own")
+    C(not errs, "no page errors on desktop", errs[:3]); await b.close()
+    # phone: capture only
+    b, pg, errs = await H.page(p, 390, 844, mobile=True)
+    await pg.goto(f"{base}/index.html#log")
+    await pg.wait_for_function(f"{LOGW} >= 5", timeout=30000); await pg.wait_for_timeout(800)
+    f = pg.frame(url=lambda u: "/log/" in u)
+    C(await f.evaluate("document.querySelector('#app').dataset.capture") == "1", "phone: capture mode on")
+    C(await f.evaluate("document.querySelector('#capb').hidden"), "phone: no way out of capture mode")
+    C(await f.evaluate("[...document.querySelectorAll('.side,.qwrap')].every(e => !e.offsetParent)"), "phone: filter and side panels are not shown")
+    shown = await f.evaluate("[...document.querySelectorAll('#logc .w')].map(e => e.textContent).join(' ')")
+    C("Imported" not in shown and "Typed" in shown, "phone: only the last three days are drawn", shown[:80])
+    await f.focus("#in"); await pg.keyboard.type("phone words ", delay=40); await pg.wait_for_timeout(6000); await f.evaluate("window.__log.flush()"); await pg.wait_for_timeout(2500)
+    C(any(e.get("t") == "phone" for x in H.LOGFILES.values() if x["folder"] == "LOGF" for e in x["body"].get("ev", [])), "phone: words typed there reach Drive")
+    await pg.screenshot(path=os.path.join(H.OUT, "log-phone.png"))
+    C(not errs, "no page errors on the phone", errs[:3]); await b.close()
+
+GROUPS = {"log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):
