@@ -6,7 +6,9 @@
         transcribe (accurate settings + forced alignment) -> WORK/ID/: captions.json, listen.m4a, verbatim.txt, clean.txt
   notes.py join OUT PART [PART ...] [--sha256 HEX]  rebuild a long recording from its Drive "Parts" pieces
   notes.py restore AUDIO CAPTIONS.json             rebuild WORK/ID in a fresh session (before apply/render)
-  notes.py apply WORK/ID EDITS.json [--vocab FILE]  bake the studio's word corrections in (re-timed), rev+1, remap for the app
+  notes.py apply WORK/ID EDITS.json [--vocab FILE] [--render-later]
+        bake the studio's word corrections in (re-timed), rev+1, remap for the app. Refuses while a video asked for in the
+        studio is not made: render first, then apply (--render-later applies anyway)
   notes.py retime AUDIO CAPTIONS.json              fix captions that drift from the audio (same words and rev; studio edits still fit)
   notes.py edges AUDIO CAPTIONS.json               check word edges against the voice: a word placed in a pause moves onto its
                                                    sound (same words and rev; no transcription; for captions made before Dec 5, 2026)
@@ -15,7 +17,8 @@
   notes.py publish CAPTIONS.json ... [--extra FILE ...] [--library library.json] [--drive-dir DIR]
         hand a run's files to Drive in one step: updates Captions/library.json; with --drive-dir writes into a Drive for desktop
         folder, otherwise prints one upload plan for the Drive connector
-  notes.py render WORK/ID EDITS.json               render the requested video (+ .srt) with the studio's look
+  notes.py render WORK/ID EDITS.json               render the requested video (+ .srt) with the studio's look. Before `apply` when
+                                                   both are due; after it, the look follows its words through the captions' remap
   notes.py clean WORK/ID AUDIO                    noise-reduced listening copies (light, full) for a recording already transcribed
   notes.py thumb WORK/ID EDITS.json [--glossary glossary.json]   the studio's thumbnail as a PNG (3840 x 2160 for 16:9)
   notes.py deck WORK/ID DRAFT.json                 Via Voce: store Claude's slide draft (anchored to quotes) in the captions (same rev)
@@ -213,6 +216,10 @@ def cmd_apply(a):
     adds = (E.get("params") or {}).get("adds") or {}
     if not fixes and not adds:
         print(json.dumps({"changed": False})); return
+    if render_pending(E, cap) and not a.render_later:
+        sys.exit("the studio has asked for a video that is not made yet. Render first (notes.py render DIR EDITS.json), so the video"
+                 " shows the corrections exactly as the studio does; then apply. --render-later applies now, and the render then"
+                 " carries the look through the remap")
     sys.path.insert(0, HERE)
     import vc
     old = vc.expand(cap["data"], adds)["words"]
@@ -271,6 +278,63 @@ def cmd_clean(a):
     info, files = make_clean_copies(a.audio, d, aid, cap.get("duration") or words[-1]["e"], words)
     print(json.dumps({"noise": info, "files": {k: {"name": os.path.basename(v), "ref": ref(v), "mb": round(os.path.getsize(v) / 1e6, 2)} for k, v in files.items()},
                       "next": "upload both to Listening copies (or pass them to publish with --listening)"}, indent=1))
+
+
+# what the studio keeps by a word's place: it moves with its word when `apply` changes the words. The same lists as the studio's
+# own hand-over (studio.html boot; transcript.js AK)
+PLACE_KEYS = ("edits", "thEdits", "marks", "times", "breaks", "punctAdd")
+PLACE_RANGES = ("spans", "styles")
+
+
+def carry_look(params, cap, base):
+    """A look saved on an earlier rev of the captions, as the studio holds it once it has opened the newer rev (studio.html
+    boot): emphasis, themes, marks, word times, joins and added punctuation follow their words through the remap `apply` wrote,
+    stretches and styled words follow their first and last word, and the added words (now in the captions themselves) are left
+    out. A look saved on the captions' own rev comes back as it is. With no map from the look's rev the places cannot be
+    trusted, and nothing is drawn (16 Dec 2026: a video rendered after `apply` had every join, mark and emphasis after the
+    first changed word on the wrong word)."""
+    base, rev = base or 1, cap.get("rev", 1)
+    if base >= rev or not params:
+        return params
+    P = {k: v for k, v in params.items() if k != "adds"}
+    if not any(P.get(k) for k in PLACE_KEYS + PLACE_RANGES + ("sunHolds",)):
+        return P
+    rm = cap.get("remap") or {}
+    m = rm.get("map")
+    if rm.get("from") != base or not isinstance(m, dict):
+        sys.exit(f"the look was saved on rev {base} of the captions, which are now rev {rev} and carry no map from rev {base}"
+                 f" (theirs is from rev {rm.get('from')}): nothing rendered. Opening the recording in the studio once saves the look"
+                 f" on rev {rev}; then render again")
+
+    def to(i):
+        n = m.get(str(i))
+        return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+    for k in PLACE_KEYS:
+        if isinstance(P.get(k), dict):
+            P[k] = {str(to(i)): v for i, v in P[k].items() if to(i) is not None}
+    if isinstance(P.get("sunHolds"), list):
+        P["sunHolds"] = [to(i) for i in P["sunHolds"] if to(i) is not None]
+    for k in PLACE_RANGES:
+        if isinstance(P.get(k), list):
+            P[k] = [dict(r, a=to(r.get("a")), b=to(r.get("b"))) for r in P[k]
+                    if isinstance(r, dict) and to(r.get("a")) is not None and to(r.get("b")) is not None and to(r.get("b")) >= to(r.get("a"))]
+    return P
+
+
+def render_look(E, cap):
+    """What a render draws with, as (look, corrections). Edits made on the captions' own rev: the look as saved, and the
+    corrections `apply` has not baked in yet, shown the way the studio shows them. Edits from an earlier rev (`apply` ran
+    first): the look carried to its words (carry_look), and no corrections, since the captions hold them."""
+    params = (E.get("render") or {}).get("params") or E.get("params") or {}
+    if (E.get("base") or 1) >= cap.get("rev", 1):
+        return params, (E.get("fixes") or {})
+    return carry_look(params, cap, E.get("base")), {}
+
+
+def render_pending(E, cap):
+    """True when the studio has asked for a video that is not made yet (the Library's own test: renderAt later than videoAt)."""
+    at = (E.get("render") or {}).get("at") or 0
+    return bool(at) and at > ((cap.get("video") or {}).get("at") or 0)
 
 
 def render_audio(d, params, cap):
@@ -413,12 +477,12 @@ def cmd_render(a):
     d = a.dir
     E = json.load(open(a.edits))
     req = E.get("render") or {}
-    params = req.get("params") or E.get("params") or {}
-    # corrections made in the studio go into the video as the studio shows them, whether or not `apply` has re-timed them yet
-    cap_rev = json.load(open(f"{d}/captions.json")).get("rev", 1)
-    fixes = (E.get("fixes") or {}) if (E.get("base") or 1) >= cap_rev else {}
-    if (E.get("base") or 1) < cap_rev and params.get("adds"):  # `apply` has put the added words into the captions themselves
-        params = {k: v for k, v in params.items() if k != "adds"}
+    # corrections made in the studio go into the video as the studio shows them, whether or not `apply` has re-timed them yet;
+    # after `apply`, the look follows its words to their new places
+    cap0 = json.load(open(f"{d}/captions.json"))
+    params, fixes = render_look(E, cap0)
+    if (E.get("base") or 1) < cap0.get("rev", 1):
+        print(f"look carried from rev {E.get('base') or 1} to rev {cap0.get('rev', 1)} by the captions' remap", file=sys.stderr)
     json.dump(dict(params, fixes=fixes) if fixes else params, open(f"{d}/params.json", "w"))
     if os.path.exists(f"{d}/data.json"):  # the work copy follows the captions' Via Voce draft
         cap0, D = json.load(open(f"{d}/captions.json")), json.load(open(f"{d}/data.json"))
@@ -454,7 +518,7 @@ def cmd_thumb(a):
         t = cap.get("title") or ""
         k = t.find(":")
         th.update({"title": t[:k].strip(), "subtitle": t[k + 1:].strip()} if k > 0 else {"title": t})
-    spec = {"thumb": th, "params": E.get("params") or {}}
+    spec = {"thumb": th, "params": carry_look(E.get("params") or {}, cap, E.get("base"))}
     sp, dp = f"{d}/thumb.spec.json", f"{d}/thumb.data.json"
     json.dump(spec, open(sp, "w")); json.dump(data, open(dp, "w"))
     out = a.out or f"{d}/thumbnail.png"
@@ -849,7 +913,7 @@ def main():
     p = sp.add_parser("prepare"); p.add_argument("audio"); p.add_argument("--id", required=True); p.add_argument("--title", required=True)
     p.add_argument("--recorded"); p.add_argument("--vocab")
     j = sp.add_parser("join"); j.add_argument("out"); j.add_argument("parts", nargs="+"); j.add_argument("--sha256")
-    x = sp.add_parser("apply"); x.add_argument("dir"); x.add_argument("edits"); x.add_argument("--vocab")
+    x = sp.add_parser("apply"); x.add_argument("dir"); x.add_argument("edits"); x.add_argument("--vocab"); x.add_argument("--render-later", action="store_true")
     r = sp.add_parser("render"); r.add_argument("dir"); r.add_argument("edits")
     f = sp.add_parser("ref"); f.add_argument("file")
     cl = sp.add_parser("clean"); cl.add_argument("dir"); cl.add_argument("audio")

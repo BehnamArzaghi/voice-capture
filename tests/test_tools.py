@@ -211,6 +211,42 @@ except FileNotFoundError:
 if jx != "no node":
     C(isinstance(jx, dict) and jx["words"] == EX["words"] and jx["terms"] == EX["terms"], "added words: the studio (engine.js) and the render put them in alike, to the letter",
       jx if not isinstance(jx, dict) else [x for x, y in zip(jx["words"], EX["words"]) if x != y][:3])
+# a look saved before `apply` changed the words (16 Dec 2026): a render made afterwards carries each setting to its word through the
+# captions' remap, as the studio does when it opens the newer rev; with no map it draws nothing; and `apply` waits for a video
+# the studio has asked for, so the video shows the corrections as the studio does
+LOOK = {"preset": "Typewriter", "punctAdd": {str(m): "."}, "edits": {str(m): 2}, "times": {str(m): [ws[m]["s"], ws[m]["e"]]},
+        "spans": [{"id": "s", "a": m, "b": m + 3}], "styles": [{"id": "y", "a": k, "b": k}], "sunHolds": [k, m]}
+ED = {"base": 1, "fixes": {str(k): ""}, "params": dict(LOOK, adds=ADDS), "render": {"at": 5, "params": dict(LOOK, adds=ADDS)}}
+D2 = dict(D, words=[x for i, x in enumerate(D["words"]) if i != k]); D2.pop("terms", None)
+CAP2 = {"rev": 2, "remap": {"from": 1, "map": {str(o): (o if o < k else o - 1) for o in range(len(D["words"])) if o != k}}, "data": D2}
+P2, fx2 = notes.render_look(ED, CAP2)
+C(P2["punctAdd"] == {str(m - 1): "."} and P2["edits"] == {str(m - 1): 2} and list(P2["times"]) == [str(m - 1)] and fx2 == {} and "adds" not in P2,
+  "carry: after apply, a render's joins, marks, emphasis and word times follow their words; the corrections and added words are the captions' own", P2)
+C(P2["spans"] == [{"id": "s", "a": m - 1, "b": m + 2}] and P2["styles"] == [] and P2["sunHolds"] == [m - 1] and P2["preset"] == "Typewriter",
+  "carry: stretches follow their first and last word, a range on a struck word goes, the rest of the look is as saved", P2)
+same_rev = notes.render_look(dict(ED, base=2), CAP2)
+C(same_rev[0] is ED["render"]["params"] and same_rev[1] == ED["fixes"], "carry: edits made on the captions' own rev render as saved, with their corrections")
+body = lambda txt: [l for l in txt.splitlines() if l and "-->" not in l and not l.isdigit()]
+t_was, _ = cues(dict(LOOK, fixes=ED["fixes"]))
+w2 = tempfile.mkdtemp(); json.dump(D2, open(f"{w2}/data.json", "w"))
+vc.srt(w2, json.dumps(P2)); t_now = open(f"{w2}/captions.srt").read()
+vc.srt(w2, json.dumps(LOOK)); t_off = open(f"{w2}/captions.srt").read()
+C(body(t_now) == body(t_was) and body(t_off) != body(t_was), "carry: the subtitles after apply read as the studio showed them; uncarried, the full stop lands a word late")
+def _refused(f, *a):
+    try:
+        f(*a); return ""
+    except SystemExit as e:
+        return str(e)
+C("no map" in _refused(notes.render_look, ED, dict(CAP2, remap={"from": 3, "map": {}})) and "no map" in _refused(notes.render_look, ED, dict(CAP2, remap=None)),
+  "carry: with no map from the look's rev, a render draws nothing and says why")
+C(notes.render_look({"base": 1, "params": {"preset": "Poster", "adds": ADDS}}, dict(CAP2, remap=None)) == ({"preset": "Poster"}, {}),
+  "carry: a look that keeps nothing by a word's place needs no map")
+json.dump(dict(CAP2, rev=1, remap=None, data=D), open(f"{w2}/captions.json", "w")); json.dump(ED, open(f"{w2}/edits.json", "w"))
+ap = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "notes.py"), "apply", w2, f"{w2}/edits.json"], capture_output=True, text=True)
+C(ap.returncode != 0 and "Render first" in ap.stderr and json.load(open(f"{w2}/captions.json"))["rev"] == 1,
+  "carry: apply waits while a video the studio asked for is not made (render first), and leaves the captions as they were", ap.stderr[-200:])
+C(notes.render_pending(ED, {"video": {"at": 4}}) and not notes.render_pending(ED, {"video": {"at": 5}}) and not notes.render_pending({"render": None}, {}),
+  "carry: a video is pending when the studio asked after the last one was made")
 sine = f"{w}/sine.flac"
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", sine], check=True)
 vc.cut_audio(sine, [[1.0, 2.0]], 3.0, f"{w}/sine_cut.flac")
