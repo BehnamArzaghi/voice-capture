@@ -38,6 +38,10 @@ a{color:inherit;text-decoration-color:var(--ember);text-underline-offset:.18em} 
 
 <style>
 #wrap{height:100%;display:grid;place-items:center;container-type:size}
+#fullBtn{display:none;position:absolute;right:2.4cqw;top:2cqw;opacity:.55;font-size:max(12px,1.1cqw);z-index:5}
+@media (pointer:coarse){#fullBtn{display:block}}
+html.side,html.side body{overflow:hidden;background:#000}
+@media (orientation:portrait){html.side #wrap{position:fixed;top:0;left:100vw;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)} html.side #styleBtn,html.side #panel{display:none}}
 #stage{position:relative;width:min(100cqw,calc(100cqh*16/9));aspect-ratio:16/9;container-type:inline-size;cursor:pointer;overflow:hidden;background:#000}
 #view{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;display:block}
 #title,#end,#nogl,#mark{position:absolute;inset:0;display:none}
@@ -155,6 +159,7 @@ html.pup #peek,html.pup #hint,html.pup #lightme,html.pup #styleBtn,html.pup #cap
     </div>
     <div id="nogl"><p>This piece draws with WebGL2, which this browser has switched off or does not support. A current Chrome, Safari, Firefox or Edge will play it.</p></div>
     <button type="button" class="btn" id="styleBtn">Style</button>
+    <button type="button" class="btn" id="fullBtn" aria-label="full screen">⤢</button>
   </div>
 </main>
 
@@ -279,20 +284,27 @@ window.AMBIENCE_URL = "ambience.mp3";
 (function (root) {
   const ASPECTS = { "16:9": [1920, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350] };
   const FONTS = {
-    "EB Garamond": { w: [400, 800], gf: "EB+Garamond:wght@400..800", file: "EBGaramond[wght].ttf", label: "Classic serif" },
-    "Newsreader": { w: [200, 800], gf: "Newsreader:opsz,wght@6..72,200..800", file: "Newsreader[opsz,wght].ttf", label: "Editorial serif" },
-    "Fraunces": { w: [100, 900], gf: "Fraunces:opsz,wght@9..144,100..900", file: "Fraunces[SOFT,WONK,opsz,wght].ttf", label: "Soft serif" },
-    "Source Serif 4": { w: [200, 900], gf: "Source+Serif+4:opsz,wght@8..60,200..900", file: "SourceSerif4[opsz,wght].ttf", label: "Modern serif" },
-    "Hanken Grotesk": { w: [100, 900], gf: "Hanken+Grotesk:wght@100..900", file: "HankenGrotesk[wght].ttf", label: "Humanist sans" },
-    "Inter": { w: [100, 900], gf: "Inter:opsz,wght@14..32,100..900", file: "Inter[opsz,wght].ttf", label: "Neutral sans" },
-    "DM Sans": { w: [100, 1000], gf: "DM+Sans:opsz,wght@9..40,100..1000", file: "DMSans[opsz,wght].ttf", label: "Geometric sans" },
-    "Bricolage Grotesque": { w: [200, 800], gf: "Bricolage+Grotesque:opsz,wght@12..96,200..800", file: "BricolageGrotesque[opsz,wdth,wght].ttf", label: "Expressive sans" },
+    "EB Garamond": { w: [400, 800], gf: "EB+Garamond:wght@400..800", file: "EBGaramond[wght].ttf", label: "Classic serif", gh: "ofl/ebgaramond/EBGaramond[wght].ttf" },
+    "Newsreader": { w: [200, 800], gf: "Newsreader:opsz,wght@6..72,200..800", file: "Newsreader[opsz,wght].ttf", label: "Editorial serif", gh: "ofl/newsreader/Newsreader[opsz,wght].ttf" },
+    "Fraunces": { w: [100, 900], gf: "Fraunces:opsz,wght@9..144,100..900", file: "Fraunces[SOFT,WONK,opsz,wght].ttf", label: "Soft serif", gh: "ofl/fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf" },
+    "Source Serif 4": { w: [200, 900], gf: "Source+Serif+4:opsz,wght@8..60,200..900", file: "SourceSerif4[opsz,wght].ttf", label: "Modern serif", gh: "ofl/sourceserif4/SourceSerif4[opsz,wght].ttf" },
+    "Hanken Grotesk": { w: [100, 900], gf: "Hanken+Grotesk:wght@100..900", file: "HankenGrotesk[wght].ttf", label: "Humanist sans", gh: "ofl/hankengrotesk/HankenGrotesk[wght].ttf" },
+    "Inter": { w: [100, 900], gf: "Inter:opsz,wght@14..32,100..900", file: "Inter[opsz,wght].ttf", label: "Neutral sans", gh: "ofl/inter/Inter[opsz,wght].ttf" },
+    "DM Sans": { w: [100, 1000], gf: "DM+Sans:opsz,wght@9..40,100..1000", file: "DMSans[opsz,wght].ttf", label: "Geometric sans", gh: "ofl/dmsans/DMSans[opsz,wght].ttf" },
+    "Bricolage Grotesque": { w: [200, 800], gf: "Bricolage+Grotesque:opsz,wght@12..96,200..800", file: "BricolageGrotesque[opsz,wdth,wght].ttf", label: "Expressive sans", gh: "ofl/bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf" },
     // Via Voce voices (static families: weights outside the list are clamped, never synthesized)
-    "IM Fell English": { w: [400, 400], gf: "IM+Fell+English:ital@0;1", file: "IMFeENrm28P.ttf", label: "Broadside serif", italic: true },
-    "IBM Plex Mono": { w: [400, 600], gf: "IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400", file: "IBMPlexMono-Regular.ttf", label: "Technical mono", italic: true },
-    "Special Elite": { w: [400, 400], gf: "Special+Elite", file: "SpecialElite-Regular.ttf", label: "Inked typewriter" },
-    "Silkscreen": { w: [400, 700], gf: "Silkscreen:wght@400;700", file: "Silkscreen-Regular.ttf", label: "1-bit pixel stamp" },
-    "Syne Tactile": { w: [400, 400], gf: "Syne+Tactile", file: "SyneTactile-Regular.ttf", label: "Calligraphic marginalia" },
+    "IM Fell English": { w: [400, 400], gf: "IM+Fell+English:ital@0;1", file: "IMFeENrm28P.ttf", label: "Broadside serif", italic: true, gh: [["ofl/imfellenglish/IMFeENrm28P.ttf", 400, "normal"], ["ofl/imfellenglish/IMFeENit28P.ttf", 400, "italic"]] },
+    "IBM Plex Mono": { w: [400, 600], gf: "IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400", file: "IBMPlexMono-Regular.ttf", label: "Technical mono", italic: true, gh: [["ofl/ibmplexmono/IBMPlexMono-Regular.ttf", 400, "normal"], ["ofl/ibmplexmono/IBMPlexMono-Medium.ttf", 500, "normal"], ["ofl/ibmplexmono/IBMPlexMono-SemiBold.ttf", 600, "normal"], ["ofl/ibmplexmono/IBMPlexMono-Italic.ttf", 400, "italic"]] },
+    "Special Elite": { w: [400, 400], gf: "Special+Elite", file: "SpecialElite-Regular.ttf", label: "Inked typewriter", gh: [["apache/specialelite/SpecialElite-Regular.ttf", 400, "normal"]] },
+    "Silkscreen": { w: [400, 700], gf: "Silkscreen:wght@400;700", file: "Silkscreen-Regular.ttf", label: "1-bit pixel stamp", gh: [["ofl/silkscreen/Silkscreen-Regular.ttf", 400, "normal"], ["ofl/silkscreen/Silkscreen-Bold.ttf", 700, "normal"]] },
+    "Syne Tactile": { w: [400, 400], gf: "Syne+Tactile", file: "SyneTactile-Regular.ttf", label: "Calligraphic marginalia", gh: [["ofl/synetactile/SyneTactile-Regular.ttf", 400, "normal"]] },
+    // Technically Speaking's worlds (outlines with every axis in the sunset's "cel" letters; the browser draws default axes)
+    "Jacquard 24": { w: [400, 400], gf: "Jacquard+24", file: "Jacquard24-Regular.ttf", label: "Needlework pixels", gh: [["ofl/jacquard24/Jacquard24-Regular.ttf", 400, "normal"]] },
+    "Handjet": { w: [100, 900], gf: "Handjet:wght@100..900", file: "Handjet[ELGR,ELSH,wght].ttf", label: "Modular elements", gh: "ofl/handjet/Handjet[ELGR,ELSH,wght].ttf" },
+    "Doto": { w: [100, 900], gf: "Doto:wght@100..900", file: "Doto[ROND,wght].ttf", label: "Dot matrix", gh: "ofl/doto/Doto[ROND,wght].ttf" },
+    "Workbench": { w: [400, 400], gf: "Workbench", file: "Workbench[BLED,SCAN].ttf", label: "CRT phosphor", gh: "ofl/workbench/Workbench[BLED,SCAN].ttf" },
+    "Grenze Gotisch": { w: [100, 900], gf: "Grenze+Gotisch:wght@100..900", file: "GrenzeGotisch[wght].ttf", label: "Blackletter", gh: "ofl/grenzegotisch/GrenzeGotisch[wght].ttf" },
+    "Pixelify Sans": { w: [400, 700], gf: "Pixelify+Sans:wght@400..700", file: "PixelifySans[wght].ttf", label: "1980s pixel sans", gh: "ofl/pixelifysans/PixelifySans[wght].ttf" },
   };
   const PALETTES = {
     Blush: { bg: "#F4D8CD", ink: "#2B1712", neutral: "#A1857C", accent: "#D9381E" },
@@ -325,10 +337,27 @@ window.AMBIENCE_URL = "ambience.mp3";
     // The three dials (texture, night, flow) and the words' light; sunPal "" = the night dial's palette; sunDepth "among" = the
     // nearest seed heads cross in front of the words, "front" = nothing does
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
+    sunWordTex: 0,  // how far the scene's grain, flow, boil and colour steps act on the captions (0 = crisp words)
+    sunAmb: 0.45,  // the evening's sound (klankbeeld's field recordings, one bed per phase, following the hour): its level, 0 = none
+    voiceFx: "clean",  // the voice's processing: a key of VOICE_FX
+    voiceAmt: 1,  // how much of the processed voice against the voice as recorded (0..1)
+    voiceHp: null, voiceBody: null, voicePres: null, voiceAir: null, voiceLp: null, voiceGrit: null, voiceLevel: null, voiceSpace: null, voiceSize: null, voiceGain: null,  // the dials over the preset (null = the preset's)
+    spOn: 0,  // the voice placed in space (binaural, for headphones): 0 = as recorded
+    spAz: 0, spEl: 0, spDist: 1.2,  // where the voice starts: degrees right of centre, degrees above the ear, metres away
+    spRise: 0.6,  // how far it climbs and draws away as the evening darkens (0 = it stays)
+    spDrift: 0,  // a slow wander left and right (0..1)
+    spRoom: 0.5,  // how much the space around it grows with distance (0..1)
+    sunAmbDuck: 0.4,  // how far the evening's sound steps back while the voice is loud (0..1)
+    sunAmbTone: 1,  // the evening's sound from dark (0, closed above 1.5 kHz) to open (1)
+    sunLetters: "drawn",  // how the letters are made in the field: drawn (the browser's text), stamped, sown, cel, ember
+    sunCouple: 0,  // the words in the field: they stir the grass and mist as the cursor does, and the gusts and the cursor move them (0 = apart)
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
     spans: [],
+    sunKeys: [],  // the evening set by hand: [[seconds of the recording, hour 0 gold .. 1 night], ...]; between them the hour runs straight (per recording)
+    sunHolds: [],  // paragraphs where playback waits for a tap before going on: "all", or the word indices that start them (per recording)
+    styles: [],  // styled words: [{id, a, b, set}], words a..b drawn in line with the look keys in set (per recording)
     // word timing moved in the studio: {word index: [start, end]} in seconds. Per recording.
     times: {},
     // cuts: stretches of the recording left out of the video, [[from, to], ...] in seconds of the recording. Per recording.
@@ -638,8 +667,121 @@ window.AMBIENCE_URL = "ambience.mp3";
       .forEach((x) => { if (x.a > end) { out.push(x); end = x.b; } });
     return out;
   }
+  /* the voice's processing, shared by the studio (sound.js, Web Audio) and the render (vc.py voice_chain, ffmpeg): high and low
+     pass (Hz), low and high shelves [Hz, dB], a peak [Hz, dB, octaves], soft drive (0..1), compression [threshold dB, ratio],
+     a reverb [seconds, wet 0..1] from a seeded impulse (the same noise in both), and a gain in dB */
+  const VOICE_FX = {
+    clean: { name: "clean", note: "The voice as recorded." },
+    warm: { name: "warm", note: "Fuller low end, softer top, gently levelled.", hp: 70, low: [200, 3], high: [6000, -2.5], comp: [-22, 3] },
+    close: { name: "close", note: "Near the ear: presence, body and firm levelling.", hp: 80, low: [150, 2.5], peak: [4000, 3, 0.8], comp: [-26, 5] },
+    radio: { name: "radio", note: "A narrow band with a little grit, like a small speaker.", hp: 320, lp: 3400, peak: [1500, 5, 1], drive: 0.35, comp: [-24, 4] },
+    room: { name: "room", note: "A small room around the voice.", hp: 60, rev: [0.7, 0.2] },
+    hall: { name: "hall", note: "A long, high space.", hp: 60, rev: [2.8, 0.32] },
+    field: { name: "field", note: "Across the meadow: duller, further, with the evening's air around it.", hp: 120, lp: 5500, high: [4000, -4], rev: [1.6, 0.38], gain: -3 },
+  };
+  /* the dials under the presets: each one, left alone (null), keeps the preset's value; moved, it sets that part of the voice. A
+     preset chosen again sets them all back. f: the part of the processing it sets; off: the value at which that part is left out. */
+  const VOICE_DIALS = [
+    { key: "voiceHp", label: "low\u00a0cut", min: 20, max: 400, step: 5, off: 20, unit: " Hz", tip: "Takes away the rumble and boom under the voice. Off at the left." },
+    { key: "voiceBody", label: "body", min: -12, max: 12, step: 0.5, off: 0, unit: " dB", tip: "The chest of the voice, around 180 Hz: fuller to the right, thinner to the left." },
+    { key: "voicePres", label: "presence", min: -12, max: 12, step: 0.5, off: 0, unit: " dB", tip: "The middle where words become clear, around 3.5 kHz: nearer to the right, further to the left." },
+    { key: "voiceAir", label: "air", min: -12, max: 12, step: 0.5, off: 0, unit: " dB", tip: "The breath and sparkle on top, from 6 kHz: brighter to the right, darker to the left." },
+    { key: "voiceLp", label: "high\u00a0cut", min: 2000, max: 20000, step: 100, off: 20000, unit: " Hz", tip: "Closes the top: a telephone toward the left. Off at the right." },
+    { key: "voiceGrit", label: "grit", min: 0, max: 1, step: 0.05, off: 0, unit: "", tip: "A soft saturation, like a small speaker pushed a little." },
+    { key: "voiceLevel", label: "level", min: 0, max: 1, step: 0.05, off: 0, unit: "", tip: "Compression: quiet words lifted toward loud ones, so the voice sits steady. Off at the left." },
+    { key: "voiceSpace", label: "space", min: 0, max: 0.6, step: 0.02, off: 0, unit: "", tip: "How much of the room around the voice is heard. Off at the left." },
+    { key: "voiceSize", label: "size", min: 0.2, max: 4, step: 0.1, off: null, unit: " s", tip: "How long the room rings: a booth at the left, a cathedral at the right." },
+    { key: "voiceGain", label: "gain", min: -12, max: 6, step: 0.5, off: 0, unit: " dB", tip: "The processed voice's level." },
+  ];
+  /* a dial's value as the preset has it */
+  function dialOf(F, key) {
+    switch (key) {
+      case "voiceHp": return F.hp || 20; case "voiceLp": return F.lp || 20000;
+      case "voiceBody": return F.low ? F.low[1] : 0; case "voicePres": return F.peak ? F.peak[1] : 0; case "voiceAir": return F.high ? F.high[1] : 0;
+      case "voiceGrit": return F.drive || 0; case "voiceLevel": return F.comp ? clamp((F.comp[1] - 1) / 5, 0, 1) : 0;
+      case "voiceSpace": return F.rev ? F.rev[1] : 0; case "voiceSize": return F.rev ? F.rev[0] : 1.2; case "voiceGain": return F.gain || 0;
+    }
+    return 0;
+  }
+  const dialSet = (P) => VOICE_DIALS.some((d) => P && P[d.key] != null && P[d.key] !== "");
+  /* the voice's processing: the preset (P.voiceFx) with every dial that was moved over it; {} = the voice as recorded */
+  function voiceSpec(P) {
+    const F0 = VOICE_FX[(P && P.voiceFx) || "clean"] || VOICE_FX.clean, F = {};
+    for (const k of ["hp", "lp", "low", "high", "peak", "drive", "comp", "rev", "gain"]) if (F0[k] != null) F[k] = Array.isArray(F0[k]) ? F0[k].slice() : F0[k];
+    const v = (k) => (P && P[k] != null && P[k] !== "" ? +P[k] : null);
+    let x;
+    if ((x = v("voiceHp")) != null) { if (x <= 20) delete F.hp; else F.hp = x; }
+    if ((x = v("voiceLp")) != null) { if (x >= 20000) delete F.lp; else F.lp = x; }
+    if ((x = v("voiceBody")) != null) { if (!x) delete F.low; else F.low = [F0.low ? F0.low[0] : 180, x]; }
+    if ((x = v("voicePres")) != null) { if (!x) delete F.peak; else F.peak = [F0.peak ? F0.peak[0] : 3500, x, F0.peak ? F0.peak[2] : 1]; }
+    if ((x = v("voiceAir")) != null) { if (!x) delete F.high; else F.high = [F0.high ? F0.high[0] : 6000, x]; }
+    if ((x = v("voiceGrit")) != null) { if (!x) delete F.drive; else F.drive = x; }
+    if ((x = v("voiceLevel")) != null) { if (!x) delete F.comp; else F.comp = [Math.round((-10 - 20 * x) * 10) / 10, Math.round((1 + 5 * x) * 100) / 100]; }
+    const wet = v("voiceSpace"), size = v("voiceSize");
+    if (wet != null || size != null) { const w = wet != null ? wet : F0.rev ? F0.rev[1] : 0, sz = size != null ? size : F0.rev ? F0.rev[0] : 1.2; if (!w) delete F.rev; else F.rev = [sz, w]; }
+    if ((x = v("voiceGain")) != null) { if (!x) delete F.gain; else F.gain = x; }
+    return F;
+  }
+  /* the voice in space: a small binaural model shared by the studio (sound.js, Web Audio) and the render (vc.py spatialize), so both
+     place it alike. It is a model built from textbook cues, not a measured head: the delay between the ears (Woodworth's formula,
+     head radius 8.75 cm), the far ear's high frequencies shaded by the head, an outer-ear notch that climbs in frequency as the source
+     rises and a lift near 8 kHz that reads as above, and for distance a quieter, duller voice with more of the room around it. As the
+     evening darkens (the hour u, 0..1) the voice climbs spRise × 55° and draws away to (1 + 5 spRise) times its distance. */
+  const SPATIAL_DIALS = [
+    { key: "spAz", label: "left·right", min: -90, max: 90, step: 1, unit: "°", tip: "Where the voice starts: left of you at the left, right of you at the right." },
+    { key: "spEl", label: "height", min: -30, max: 60, step: 1, unit: "°", tip: "Where the voice starts: below the ear at the left, above at the right." },
+    { key: "spDist", label: "distance", min: 0.5, max: 10, step: 0.1, unit: " m", tip: "How far away the voice starts." },
+    { key: "spRise", label: "rise", min: 0, max: 1, step: 0.05, unit: "", tip: "How far the voice climbs into the sky and draws away as the evening darkens. Nothing at the left." },
+    { key: "spDrift", label: "drift", min: 0, max: 1, step: 0.05, unit: "", tip: "A slow wander left and right, about once every 45 seconds." },
+    { key: "spRoom", label: "room", min: 0, max: 1, step: 0.05, unit: "", tip: "How much of the space around the voice grows as it draws away." },
+  ];
+  const num = (v, d) => (v == null || v === "" || isNaN(+v) ? d : +v);
+  /* where the voice is at hour u and time t (seconds of the recording) */
+  function spatialAt(P, u, t) {
+    const rise = clamp(num(P.spRise, 0.6), 0, 1), dr = clamp(num(P.spDrift, 0), 0, 1);
+    return { az: clamp(num(P.spAz, 0) + dr * 35 * Math.sin((2 * Math.PI * t) / 45), -90, 90), el: clamp(num(P.spEl, 0) + rise * clamp(u, 0, 1) * 55, -30, 90),
+      dist: Math.max(0.3, num(P.spDist, 1.2) * (1 + rise * clamp(u, 0, 1) * 5)) };
+  }
+  /* what the model does to each ear for a place: delays (s), the far ear's shading (dB at 1.5 kHz), the outer-ear notch (Hz, dB),
+     the lift above (dB at 8 kHz), the level, the air (lowpass Hz) and the room's share */
+  function spatialParams(pos, room) {
+    const th = (Math.abs(pos.az) * Math.PI) / 180, itd = (0.0875 / 343) * (th + Math.sin(th)), sh = -12 * Math.sin(th), right = pos.az >= 0;
+    const e = clamp(pos.el, -30, 90), up = clamp(e / 60, 0, 1);
+    const q = { dL: right ? itd : 0, dR: right ? 0 : itd, shL: right ? sh : 0, shR: right ? 0 : sh,
+      notchF: 6000 + 5000 * clamp((e + 30) / 120, 0, 1), notchG: -9 * (1 - 0.6 * up), lift: 6 * up,
+      gain: Math.min(1, 1.2 / pos.dist), air: Math.max(2500, Math.min(20000, 20000 * Math.sqrt(1.2 / pos.dist))),
+      wet: clamp(num(room, 0.5), 0, 1) * 0.8 * clamp((pos.dist - 1) / (pos.dist + 3), 0, 1) };
+    q.gL = q.gain * Math.pow(10, (0.3 * q.shL) / 20); q.gR = q.gain * Math.pow(10, (0.3 * q.shR) / 20);   // the head's shade at every pitch, a little (about 3.6 dB at the side)
+    return q;
+  }
+  /* the evening's sound: field recordings by klankbeeld (freesound.org/people/klankbeeld, Attribution 4.0), one bed per phase of the
+     sunset (u: the hour it belongs to; afterglow has none of its own since 189324, which has a fly buzzing close, was taken out, so
+     low sun and dusk meet across it), crossfaded as the hour moves; files in sounds/klankbeeld/<id>.mp3, or the Freesound preview */
+  const BEDS = [
+    { id: 240108, u: 0, gain: 0.9, title: "meadow-land summer ambience NL 140603_0262", note: "afternoon meadow, birds in the trees, buzzing insects" },
+    { id: 238734, u: 0.28, gain: 1, title: "meadow near city NL Moerputten 140525_0254", note: "a reserve just before sunset, birdsong everywhere" },
+    { id: 639744, u: 0.74, gain: 1.1, title: null, note: "a quiet polder on a summer evening, insects and crickets, Hedikhuizen" },
+    { id: 690282, u: 1, gain: 1.2, title: "village field night 1051PM 220811_0495", note: "far crickets, light wind in the corn" },
+  ];
+  const bedUrl = (b, q = "hq") => `https://cdn.freesound.org/previews/${Math.floor(b.id / 1000)}/${b.id}_1648170-${q}.mp3`;
+  /* each bed's weight at hour u: a tent between its neighbours' hours (the weights sum to 1) */
+  function bedWeights(u) { u = clamp(u, 0, 1); return BEDS.map((b, i) => { const a = i ? BEDS[i - 1].u : -1, c = i < BEDS.length - 1 ? BEDS[i + 1].u : 2;
+    return u <= b.u ? (u <= a ? 0 : (u - a) / (b.u - a)) : u >= c ? 0 : (c - u) / (c - b.u); }); }
+  /* styled words (P.styles: [{id, a, b, set}]): words a..b keep their place in the captions but are drawn with the keys in set
+     (type, colour, size, voice, motion); the caption's own keys (where it sits, how much shows, the ground) stay the look's.
+     Ranges never overlap; the first one wins. */
+  const CAPTION_KEYS = ["placement", "align", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
+  const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "voiceHp", "voiceBody", "voicePres", "voiceAir", "voiceLp", "voiceGrit", "voiceLevel", "voiceSpace", "voiceSize", "voiceGain", "spOn", "spAz", "spEl", "spDist", "spRise", "spDrift", "spRoom", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
+  const wordKey = (k) => !CAPTION_KEYS.includes(k) && !WHOLE_KEYS.includes(k) && !k.startsWith("sun") && !PER_RECORDING.includes(k) && k[0] !== "_";
+  function normStyles(list, n) {
+    const out = []; let end = -1;
+    (Array.isArray(list) ? list : []).map((x) => Object.assign({}, x, { a: Math.max(0, Math.floor(+x.a)), b: Math.min(n - 1, Math.floor(+x.b)) }))
+      .filter((x) => x.a <= x.b && x.set && typeof x.set === "object").sort((x, y) => x.a - y.a)
+      .forEach((x) => { if (x.a > end) { out.push(x); end = x.b; } });
+    return out;
+  }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -660,6 +802,16 @@ window.AMBIENCE_URL = "ambience.mp3";
     Object.values(P.thEdits || {}).forEach((v) => { if (typeof v === "string" && v && !themes.includes(v)) { themes.push(v); tcolors.push(null); } });
     const tcol = themePalette(pal, themes, tcolors);
     const thOff = new Set(P.thOff || []);
+    // styled words: each range's look (the scene's with the range's own keys over it), its palette and theme colours
+    const QOf = new Array(data.words.length).fill(null);
+    normStyles(P.styles, data.words.length).forEach((st) => {
+      const set = {}; for (const [k, v] of Object.entries(st.set)) if (wordKey(k) && v !== undefined && v !== null) set[k] = v;
+      if (!Object.keys(set).length) return;
+      const Q = Object.assign({}, P, set); Q._k = clamp((+Q.size || P.size) / P.size, 0.2, 5);
+      Q._F = FONTS[Q.font] || F; Q._pal = set.palette ? (+P.sun ? onPicture(PALETTES[Q.palette] || pal) : PALETTES[Q.palette] || pal) : pal;
+      Q._tcol = set.palette ? themePalette(Q._pal, themes, tcolors) : null; Q._thr = Q.emphasis > 0 ? 2.4 - 1.7 * Q.emphasis : Infinity;
+      for (let q = st.a; q <= st.b; q++) QOf[q] = Q;
+    });
     // receding words: as close to the background as possible while keeping >= 3.4:1 contrast
     let neutral = pal.ink;
     for (let k = 0.05; k <= 0.75; k += 0.05) { const c = mix(pal.ink, pal.bg, k); if (contrast(c, pal.bg) >= 3.4) neutral = c; else break; }
@@ -674,12 +826,15 @@ window.AMBIENCE_URL = "ambience.mp3";
     const placement = P.placement;
     const align = placement === "editorial" || placement === "ticker" ? "left" : placement === "page" ? P.align : P.align;
     const maxLines = placement === "ticker" ? 1 : P.maxLines;
-    const wOf = (a, w) => {
-      let x = P.weight + P.weightAmt * (a - 0.55) * (wmax - wmin) * 1.1;
-      if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= P.recede * 90;
-      return Math.round(clamp(x, wmin, wmax) / 10) * 10;
+    const wOf = (a, w, Q = P) => {
+      const [w0, w1] = Q === P ? [wmin, wmax] : Q._F.w;
+      let x = Q.weight + Q.weightAmt * (a - 0.55) * (w1 - w0) * 1.1;
+      if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= Q.recede * 90;
+      return Math.round(clamp(x, w0, w1) / 10) * 10;
     };
-    const sOf = (a, w) => 1 + P.sizeAmt * (a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? P.recede * 0.06 : 0);
+    const sOf = (a, w, Q = P) => 1 + Q.sizeAmt * (a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? Q.recede * 0.06 : 0);
+    const neutralOf = (Q) => { if (Q === P || !Q._pal || Q._pal === pal) return neutral; if (Q._neu) return Q._neu; let c = Q._pal.ink;
+      for (let k = 0.05; k <= 0.75; k += 0.05) { const m = mix(Q._pal.ink, pal.bg, k); if (contrast(m, pal.bg) >= 3.4) c = m; else break; } return (Q._neu = c); };
     const words = [], onsets = [];  // onsets: every letter's onset in order (running max), to find the letter being spoken
     // fillers (um, uh...) flagged in the data: hidden ones leave the layout entirely and neighbours take their cleaned text (wh)
     const hideF = P.fillers !== "show";
@@ -695,6 +850,7 @@ window.AMBIENCE_URL = "ambience.mp3";
       if (d.fl && hideF) return;
       if (spans.length && runK[runOf[i]] !== seg) return;
       if (cuts.length && cutAt(cuts, (d.s + d.e) / 2)) return;  // cut out of the video, with its sound
+      const Q = QOf[i] || P, qp = Q === P ? pal : Q._pal, qt = (Q !== P && Q._tcol) || tcol;
       let src = hideF && d.wh != null ? d.wh : d.w;
       const mk = markOf(src); let mark = P.marks[i] || mk.mark; src = mk.text;
       if (mark === "none") mark = null;
@@ -703,31 +859,32 @@ window.AMBIENCE_URL = "ambience.mp3";
       if (capNext && P.textCase === "as-is") src = src.replace(/^(\s*)(\p{Ll})/u, (m, a, c) => a + c.toUpperCase());
       if (pa && src.trim()) src = src.replace(/\s+$/, "") + pa;
       const hy = /\p{L}[-‐‑]$/u.test(src.trim());  // a hyphen at the end joins the next word, with no space between
-      let text = displayText(mark === "tag" ? src.toUpperCase() : src, P); if (!text) return;
+      let text = displayText(mark === "tag" ? src.toUpperCase() : src, Q); if (!text) return;
       if (hy && !/[-‐‑]$/.test(text)) text += "-";
       capNext = !!pa && /[.?!]$/.test(pa);
-      const raw = src.trim(), off = P.punct ? 0 : raw.length - raw.replace(/^[^\p{L}\p{N}']+/u, "").length;
+      const raw = src.trim(), off = Q.punct ? 0 : raw.length - raw.replace(/^[^\p{L}\p{N}']+/u, "").length;
       const ed = P.edits[i];
       // pauses count a hidden filler as speech (phrasing matches the shown version); sentence breaks use the visible gap
       const vgap = Math.max(0, d.s - lastE); lastE = d.e;
       const pw = words[words.length - 1], bj = B[i];
       const glue = !!(pw && pw.run === runOf[i] && (bj === -1 || (bj == null && (pw.hy || /^[-‐‑]\p{L}/u.test(text)))));
       const w = { i, text, raw, s: d.s, e: d.e, gap: d.gap || 0, vgap, hy, glue, fn: (!!d.fn || !!d.fl) && ed !== "emph" && ed !== "normal", th: d.th, fl: !!d.fl,
-        emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= thr), quiet: ed === "quiet",
+        emph: ed === "emph" || (ed !== "normal" && ed !== "quiet" && !d.fn && (d.emph || 0) >= (Q === P ? thr : Q._thr)), quiet: ed === "quiet",
         pitch: d.pitch, slope: d.slope || 0, stretch: d.stretch || 0, p: d.p, mark, run: runOf[i] };
       // a marked word may speak in another voice: accent = the italic of P.accentFont, tag = P.tagFont
-      if (mark === "accent") { w.fam = P.accentFont || P.font; w.style = (FONTS[w.fam] || {}).italic !== false ? "italic " : ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
-      else if (mark === "tag") { w.fam = P.tagFont || P.font; w.style = ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      if (mark === "accent") { w.fam = Q.accentFont || Q.font; w.style = (FONTS[w.fam] || {}).italic !== false ? "italic " : ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      else if (mark === "tag") { w.fam = Q.tagFont || Q.font; w.style = ""; w.fixW = (FONTS[w.fam] || F).w[0]; }
+      if (Q !== P) { w.Q = Q; w.k = Q._k; if (!w.fam) w.fam = Q.font; }
       const te = themeIndex((P.thEdits || {})[i], themes);
       if (te !== undefined) { w.th = te; if (te != null) w.fn = false; }
-      let color = pal.ink;
+      let color = qp.ink;
       if (w.th != null && thOff.has(themes[w.th])) w.th = null;
-      if (w.th != null && P.semantic > 0) color = mix(pal.ink, tcol[w.th % tcol.length], P.semantic);
-      else if (w.emph && P.semantic <= 0) color = mix(pal.ink, pal.accent, 0.75);
-      if (w.fn || w.quiet) color = mix(color, neutral, P.recede || (w.quiet ? 0.8 : 0));
-      if (mark === "accent") { color = P.accentColor || pal.accent; w.fn = false; }
+      if (w.th != null && Q.semantic > 0) color = mix(qp.ink, qt[w.th % qt.length], Q.semantic);
+      else if (w.emph && Q.semantic <= 0) color = mix(qp.ink, qp.accent, 0.75);
+      if (w.fn || w.quiet) color = mix(color, neutralOf(Q), Q.recede || (w.quiet ? 0.8 : 0));
+      if (mark === "accent") { color = Q.accentColor || qp.accent; w.fn = false; }
       w.color = color;
-      const em = S, sp = P.stretch * Math.max(0, clamp(w.stretch, -1, 2.5)) * 0.045 * em;
+      const em = S * (w.k || 1), sp = Q.stretch * Math.max(0, clamp(w.stretch, -1, 2.5)) * 0.045 * em;
       const chars = [...text];
       const lo = d.lo || [], lc = d.lc || "", la = d.la || [], lp = d.lp || [], sy = d.sy || [0];
       const shift = off, gl = lo.length ? null : guessLetters(d, chars, env);  // no letter timing (a studio correction): from the sound
@@ -738,7 +895,7 @@ window.AMBIENCE_URL = "ambience.mp3";
         while (sIdx + 1 < sy.length && sy[sIdx + 1] <= kk) sIdx++;
         const onset = d.s + (g ? g[0] : lo.length ? lo[kk] / 1000 : 0);
         const sOn = d.s + (lo.length ? lo[clamp(sy[sIdx], 0, lo.length - 1)] / 1000 : 0);
-        const wt = w.fixW || wOf(a, w), sc = w.fixW ? 1 : sOf(a, w), size = em * sc;
+        const wt = w.fixW || wOf(a, w, Q), sc = w.fixW ? 1 : sOf(a, w, Q), size = em * sc;
         const cw = measure(c, w.fam || P.font, (w.style || "") + wt, size);
         const ch = { c, x, cw, a, wt, size, onset, sOn, cls: lc[kk] || "V", pit: g ? g[2] : lp.length && lp[kk] ? (lp[kk] - 128) / 8 : null };
         x += cw + sp;
@@ -837,20 +994,21 @@ window.AMBIENCE_URL = "ambience.mp3";
           });
           const sm = filled.map((v, k) => (filled[Math.max(0, k - 1)] + 2 * v + filled[Math.min(n - 1, k + 1)]) / 4);
           const mean = sm.reduce((x, y) => x + y, 0) / n;
-          w.chars.forEach((c, k) => { c.dy = -clamp(((mean - ref) + 0.6 * clamp(sm[k] - mean, -3, 3)) * pitchPx, -0.55 * S, 0.55 * S); });
+          const pp = w.Q ? w.Q.lift * S * w.k * 0.07 : pitchPx, sk = S * (w.k || 1);
+          w.chars.forEach((c, k) => { c.dy = -clamp(((mean - ref) + 0.6 * clamp(sm[k] - mean, -3, 3)) * pp, -0.55 * sk, 0.55 * sk); });
         }
-        w.rot = clamp(P.tilt * w.slope * 0.5, -9, 9); w.ref = ref;
+        w.rot = clamp((w.Q || P).tilt * w.slope * 0.5, -9, 9); w.ref = ref;
       });
     };
     const median = (arr) => { const a = arr.filter((v) => v != null).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
-    const pitchLH = P.lineHeight * S;
+    const pitchLH = P.lineHeight * S, pitchLH0 = pitchLH;
     if (placement === "page") {
       lines.forEach((L) => { L.ref = median(L.words.flatMap((w) => w.chars.map((c) => c.pit))); placeLine(L, 0, L.ref); });
     } else {
       phrases.forEach((ph, k) => {
         ph.start = ph.words[0].s; ph.end = ph.words[ph.words.length - 1].e;
         ph.ref = median(ph.words.flatMap((w) => w.chars.map((c) => c.pit)));
-        const n = ph.lines.length;
+        const n = ph.lines.length, pitchLH = pitchLH0 * Math.max(1, ...ph.words.map((w) => w.k || 1));   // larger styled words take more room
         let top;
         if (placement === "ticker") top = vertical ? box.y1 - pitchLH : H * 0.74;
         else if (placement === "editorial") top = vertical ? box.y0 + (box.y1 - box.y0) * 0.18 : H * clamp(P.position - 0.14, 0.1, 0.6);
@@ -910,16 +1068,16 @@ window.AMBIENCE_URL = "ambience.mp3";
 
   // ---------- drawing
   function charState(c, w, t, scene) {
-    const P = scene.P;
+    const P = w.Q || scene.P, SS = scene.S * (w.k || 1);   // a styled word moves by its own look, at its own size
     const ta = P.unit === "letter" ? c.onset : P.unit === "syllable" ? c.sOn : w.s;
     let alpha = 1, dy = 0, sc = 1, blur = 0;
     if (t < ta) { if (P.ghost <= 0) return null; alpha = P.ghost; }
     else if (P.entrance !== "instant" && P.entrance !== "none") {
       const p = (t - ta) / Math.max(0.02, P.enterMs / 1000), e = ease(p);
       if (P.entrance === "fade") alpha = P.ghost + (1 - P.ghost) * e;
-      else if (P.entrance === "rise") { alpha = P.ghost + (1 - P.ghost) * e; dy = (1 - e) * 0.22 * scene.S; }
+      else if (P.entrance === "rise") { alpha = P.ghost + (1 - P.ghost) * e; dy = (1 - e) * 0.22 * SS; }
       else if (P.entrance === "scale") { alpha = P.ghost + (1 - P.ghost) * Math.min(1, e * 1.6); sc = 0.55 + 0.45 * e; }
-      else if (P.entrance === "blur") { alpha = P.ghost + (1 - P.ghost) * e; blur = (1 - e) * 0.12 * scene.S; }
+      else if (P.entrance === "blur") { alpha = P.ghost + (1 - P.ghost) * e; blur = (1 - e) * 0.12 * SS; }
     }
     // loudness driving weight/size
     let a = c.a;
@@ -944,12 +1102,12 @@ window.AMBIENCE_URL = "ambience.mp3";
       if (P.ripple > 0) a += P.ripple * 1.2 * (wave - 0.35) * reach;
       if (P.sway > 0 && w.ref != null) {  // sway: typed letters keep riding the current melody (last voiced pitch within 0.25 s)
         let v = null; for (let q = 0; q < 6 && v == null; q++) v = pitchAt(scene.env, tw - q * 0.05);
-        if (v != null) dy -= P.sway * clamp(v - w.ref, -5, 5) * scene.S * 0.11 * (0.4 + 0.6 * reach);
+        if (v != null) dy -= P.sway * clamp(v - w.ref, -5, 5) * SS * 0.11 * (0.4 + 0.6 * reach);
       }
       if (P.shimmer > 0) {  // shimmer: a tremor whose size follows the energy of the voice
         const e = P.shimmer * clamp(wave * 1.3 - 0.15, 0, 1) * (0.35 + 0.65 * reach), g = c.gi;
-        dx = e * scene.S * 0.055 * (Math.sin(t * 11.3 + g * 1.7) * 0.6 + Math.sin(t * 23.1 + g * 2.9) * 0.4);
-        dy += e * scene.S * 0.055 * (Math.sin(t * 13.7 + g * 2.3) * 0.6 + Math.sin(t * 19.9 + g * 0.7) * 0.4);
+        dx = e * SS * 0.055 * (Math.sin(t * 11.3 + g * 1.7) * 0.6 + Math.sin(t * 23.1 + g * 2.9) * 0.4);
+        dy += e * SS * 0.055 * (Math.sin(t * 13.7 + g * 2.3) * 0.6 + Math.sin(t * 19.9 + g * 0.7) * 0.4);
         rot = e * 9 * Math.sin(t * 9.1 + g * 3.1);
       }
       if (P.glow > 0) heat = P.glow * clamp((wave - 0.45) / 0.35, 0, 1) * (0.25 + 0.75 * reach);
@@ -957,13 +1115,13 @@ window.AMBIENCE_URL = "ambience.mp3";
     return { alpha, dy, dx, rot, sc, blur, a: clamp(a, 0, 1.3), heat };
   }
   function weightFor(a, w, scene) {
-    const P = scene.P, [wmin, wmax] = (FONTS[P.font] || FONTS.Inter).w;
+    const P = w.Q || scene.P, [wmin, wmax] = (FONTS[P.font] || FONTS.Inter).w;
     let x = P.weight + P.weightAmt * (a - 0.55) * (wmax - wmin) * 1.1;
     if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= P.recede * 90;
     return Math.round(clamp(x, wmin, wmax) / 10) * 10;
   }
   function drawWord(ctx, w, t, scene, y0, fade, boxes, over) {
-    const P = scene.P, S = scene.S;
+    const P = w.Q || scene.P, S = scene.S * (w.k || 1);
     const cx = w.x + w.width / 2, cy = y0 + w.base - S * 0.3;
     let drew = false;
     // over: a stage's say on this word right now ({color, hide}); scene.fx draws behind it (pill) and returns that say
@@ -982,7 +1140,7 @@ window.AMBIENCE_URL = "ambience.mp3";
       const f = `${sty}${wt} ${size.toFixed(1)}px "${fam}"`; if (f !== lastFont) { ctx.font = f; lastFont = f; }
       ctx.globalAlpha = st.alpha * fade;
       if (st.blur > 0.4 && typeof ctx.filter === "string") ctx.filter = `blur(${st.blur.toFixed(1)}px)`; else if (ctx.filter && ctx.filter !== "none") ctx.filter = "none";
-      if (P.glow > 0) ctx.fillStyle = st.heat > 0.01 ? mix(color, scene.pal.accent, st.heat) : color;
+      if (P.glow > 0) ctx.fillStyle = st.heat > 0.01 ? mix(color, (w.Q ? w.Q._pal : scene.pal).accent, st.heat) : color;
       const px = w.x + c.x + c.cw / 2 + st.dx, py = y0 + w.base + c.dy + st.dy;
       if (Math.abs(st.rot) > 0.05) { ctx.save(); ctx.translate(px, py); ctx.rotate((st.rot * Math.PI) / 180); ctx.fillText(c.c, 0, 0); ctx.restore(); }
       else ctx.fillText(c.c, px, py);
@@ -1434,7 +1592,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -4380,7 +4538,12 @@ function step(dt) {
   if (PUP.scrub) { /* Puppet Mode is only looking at a moment: no sound */ } else if (baked() && voice) {                                              // keep the recording on the clock
     const A = audioAt(si, segT);
     if (A.hold || segT >= s._len) { if (!voice.paused) voice.pause(); }
-    else { if (Math.abs(voice.currentTime - A.a) > .3) { try { voice.currentTime = A.a; } catch (e) {} } if (voice.paused) voice.play().catch(() => {}); }
+    else { const d = voice.currentTime - A.a;
+      // while the voice plays, the picture follows the voice: a phone that drops frames moves the picture on, never the sound back
+      // (seeking the voice whenever the two drifted 0.3 s apart was the stutter on phones). The voice is moved only when far out
+      if (!voice.paused && !voice.seeking && Math.abs(d) < 2) { if (Math.abs(d) > .04) segT = Math.max(0, segT + d); }
+      else if (Math.abs(d) > .3) { try { voice.currentTime = A.a; } catch (e) {} }
+      if (voice.paused) voice.play().catch(() => {}); }
   } else if (voice && s._a0 !== undefined && !s._vp && segT >= s._lead) { s._vp = 1; try { voice.currentTime = s._a0 + (segT - s._lead); voice.play(); } catch (e) {} }
   while (bi + 1 < T.length && segT >= T[bi + 1].t) { bi++; onBeat(s.beats[bi], T[bi]); }
   for (const p of pend) if (!p.done && segT >= p.at) {
@@ -4456,10 +4619,14 @@ function voiceFeel(a) {
    Only movement counts. The cursor's speed is kept as one wind (WIND): a place that trails the cursor and a push that takes up
    the movement and lets go over about a second. The shader reads that one spot; at rest it fades to nothing. */
 const STIR = { fx: .5, fy: .5, inside: false, mouse: false, last: null, t: 0, v: [0, 0] };
+// a pointer's place on the picture, 0..1 across and down; turned sideways on a phone, the picture's across runs down the screen
+function stageAt(e) { const r = $('#stage').getBoundingClientRect(); if (!r.width) return null;
+  return SIDE() ? [(e.clientY - r.top) / r.height, (r.right - e.clientX) / r.width] : [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; }
+const SIDE = () => document.documentElement.classList.contains('side') && matchMedia('(orientation: portrait)').matches;
 function windMove(e) {
-  const r = $('#stage').getBoundingClientRect(); if (!r.width) return;
-  const p = [(e.clientX - r.left) / r.width * 16 / 9, (e.clientY - r.top) / r.height], n = performance.now() / 1000;
-  STIR.fx = (e.clientX - r.left) / r.width; STIR.fy = p[1]; STIR.inside = true; if (e.pointerType === 'mouse') STIR.mouse = true;
+  const q = stageAt(e); if (!q) return;
+  const p = [q[0] * 16 / 9, q[1]], n = performance.now() / 1000;
+  STIR.fx = q[0]; STIR.fy = p[1]; STIR.inside = true; if (e.pointerType === 'mouse') STIR.mouse = true;
   if (STIR.last && n - STIR.t < .25) {
     const dt = Math.max(.008, n - STIR.t); for (let i = 0; i < 2; i++) STIR.v[i] += ((p[i] - STIR.last[i]) / dt - STIR.v[i]) * .35;
   } else STIR.v[0] = STIR.v[1] = 0;
@@ -4914,7 +5081,7 @@ function boot() {
   $('#scenes').addEventListener('click', e => { const i = e.target.dataset.i; if (i !== undefined) jump(+i); });
   $('#stage').addEventListener('pointermove', windMove);
   $('#stage').addEventListener('pointerleave', () => { STIR.inside = false; });
-  $('#stage').addEventListener('click', e => { if (PUP.on || e.target.closest('a,button,#end,#pupList')) return; if (mode === 'mark') return markStamp(); if (mode === 'end') { const r = $('#stage').getBoundingClientRect(), fx = (e.clientX - r.left) / r.width; if (fx > .8) END.held = 9; return; }   // a tap on the door (touch screens)
+  $('#stage').addEventListener('click', e => { if (PUP.on || e.target.closest('a,button,#end,#pupList')) return; if (mode === 'mark') return markStamp(); if (mode === 'end') { const fx = (stageAt(e) || [0])[0]; if (fx > .8) END.held = 9; return; }   // a tap on the door (touch screens)
     if (S.peek && PEEK.a > .3 && (PEEK.d < 0 || STIR.fx > .5)) return goNext(); if (mode === 'wait') PEEK.shown = true; advance(); });
   addEventListener('keydown', e => {
     if (e.target.matches('input,select,textarea')) return;
@@ -4922,6 +5089,14 @@ function boot() {
     if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (mode === 'mark') markStamp(); else advance(); }
     if (e.key === 's' || e.key === 'S') $('#panel').classList.toggle('on');
   });
+  // full screen on a phone: where the browser allows it (Android, iPad), the page goes full screen and asks for landscape;
+  // on an iPhone, which allows neither for a page, the picture is turned sideways to fill the screen held in portrait
+  { const fb = $('#fullBtn'), fs = document.documentElement;
+    fb.addEventListener('click', async e => { e.stopPropagation(); const on = fs.classList.contains('side') || document.fullscreenElement || document.webkitFullscreenElement;
+      if (on) { fs.classList.remove('side'); try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (x) {} }
+      else if (fs.requestFullscreen && document.fullscreenEnabled) { try { await fs.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch (x) { if (!document.fullscreenElement) fs.classList.add('side'); } }
+      else fs.classList.add('side');
+      $('#panel').classList.remove('on'); setTimeout(() => { GLIDE._resize = true; }, 60); }); }
   const place = () => { const r = $('#styleBtn').getBoundingClientRect(), P = $('#panel'); P.style.setProperty('--pl', Math.max(8, r.left) + 'px'); P.style.setProperty('--pt', (r.bottom + 8) + 'px'); };
   place(); addEventListener('resize', place);
   new MutationObserver(place).observe($('#panel'), { attributes: true, attributeFilter: ['class'] });
