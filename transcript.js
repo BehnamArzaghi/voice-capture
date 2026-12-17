@@ -526,6 +526,7 @@
   }
   /* a change to the look (a card, an option, a slider): undoable like any edit; a slider's drag is one step */
   function look(patch, label, key) {
+    patch = boxFold(patch); if (LAND_KEYS.some((k) => k in patch)) landPing();
     tsEnd(); const before = snap(), n = scopeIds().length, pp = scoped(patch);
     setP(pp, false); undoStep(n && pp !== patch ? `${label} · ${plural(n, "word")}` : label, before, snap(), key && n ? key + ":sel" : key);
   }
@@ -534,7 +535,7 @@
     const last = TX.past[TX.past.length - 1];
     if (key && last && last.key === key && Date.now() - last.at < 2500) { last.after = after; last.at = Date.now(); last.label = label; }
     else { TX.past.push({ label, before, after, key, at: Date.now() }); if (TX.past.length > 300) TX.past.shift(); if (!key) toast(label); }
-    TX.fut = []; undoUI(); ctlSync(); changed(); whenBuilt(picSoon);
+    TX.fut = []; undoUI(); ctlSync(); changed(); whenBuilt(picSoon); whenBuilt(landSync);
   }
   /* the thumbnail's controls (its own panel) step through the same history */
   if (typeof setT === "function") { const setT0 = setT; setT = function (patch, lk) { const before = snap(); setT0(patch, lk, false); undoStep("thumbnail", before, snap(), "thumb:" + Object.keys(Object.assign({}, patch || {}, lk || {})).join(",")); }; }
@@ -2304,6 +2305,98 @@
     ["editorial", "poster", pic(`<path d="M4 5h13M4 10h9" stroke-width="3.2"/>`), "Large words, set to the left."]];
   const SHAPE = [["16:9", "16:9", pic(`<rect x="2" y="3" width="20" height="11" rx="1"/>`), "Wide, as on YouTube."], ["9:16", "9:16", pic(`<rect x="8" y="1" width="8" height="14" rx="1"/>`), "Tall, for Shorts and Reels."],
     ["1:1", "1:1", pic(`<rect x="5" y="1.5" width="13" height="13" rx="1"/>`), "Square."], ["4:5", "4:5", pic(`<rect x="6" y="1" width="11.5" height="14" rx="1"/>`), "Portrait, for a feed."]];
+  /* ---- where the text lands: the box on the picture (scene.land from the engine), its guide lines, and the snap -------------------
+     The box and the guides show while a format control is moved; the grid switch (per device) keeps them, and then the box is moved
+     by dragging it, sized by an edge (one direction) or a corner (both; Shift, or a finger, keeps its proportion). It catches on the
+     guides unless Alt is held. A double-click gives the layout's own box back. One undo step per drag. */
+  const SIDES = [["left", "left", pic(`<path d="M4 2v12" stroke-width="1"/><path d="M7 5.5h12M7 10.5h7"/>`), "The lines keep to the left of the box."],
+    ["center", "centre", pic(`<path d="M12 2v12" stroke-width="1" opacity=".5"/><path d="M6 5.5h12M8.5 10.5h7"/>`), "The lines sit in the middle of the box."],
+    ["right", "right", pic(`<path d="M20 2v12" stroke-width="1"/><path d="M5 5.5h12M10 10.5h7"/>`), "The lines keep to the right of the box."]];
+  const LAND_KEYS = ["placement", "aspect", "snap", "frame", "size", "width", "maxLines", "lineHeight", "position"];
+  const LAND = { el: null, bx: null, t: 0, gx: [], gy: [], drag: false };
+  const landView = () => { const ids = scopeIds(); return ids.length ? Object.assign({}, P, viewAt(ids[0])) : P; };
+  const landScene = () => { if (typeof scene === "undefined" || !scene) return null; const ids = scopeIds();
+    if (ids.length && scene.spans) { const sp = scene.spans.find((x) => x.a <= ids[0] && ids[0] <= x.b); if (sp && sp.scene) return sp.scene; } return scene; };
+  const frameNow = () => { const V = landView(), f = V.frame && V.frame[V.aspect]; return Array.isArray(f) && f.length === 4 ? f.map(Number) : null; };
+  const alignNow = () => { const V = landView(); return V.snap || (V.placement === "editorial" || V.placement === "ticker" ? "left" : V.align || "center"); };
+  const r4 = (x) => Math.round(x * 10000) / 10000;
+  const framePatch = (f) => { const V = landView(); return { frame: Object.assign({}, V.frame || {}, { [V.aspect]: f ? f.map(r4) : undefined }) }; };
+  function boxEff(k) { const V = landView(), f = frameNow(), sc = landScene(); if (!f || !sc) return V[k];
+    return k === "width" ? f[2] - f[0] : k === "position" ? (f[1] + f[3]) / 2 : sc.maxLines || V.maxLines; }
+  /* with a box set by hand, the width, height and lines cards move the box */
+  function boxFold(patch) {
+    const f = frameNow(), sc = landScene(); if (!f || !sc || !patch || "frame" in patch || !["width", "position", "maxLines"].some((k) => k in patch)) return patch;
+    let [x0, y0, x1, y1] = f; const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+    if ("width" in patch) { const w = cl(+patch.width, 0.1, 1), c = cl((x0 + x1) / 2, w / 2, 1 - w / 2); x0 = c - w / 2; x1 = c + w / 2; }
+    if ("maxLines" in patch) { const hh = (Math.max(1, +patch.maxLines) * sc.pitchLH) / sc.H + 0.0005, c = (y0 + y1) / 2; y0 = c - hh / 2; y1 = c + hh / 2; }
+    if ("position" in patch) { const hh = y1 - y0, c = +patch.position; y0 = c - hh / 2; y1 = c + hh / 2; }
+    if (y0 < 0) { y1 -= y0; y0 = 0; } if (y1 > 1) { y0 = Math.max(0, y0 - (y1 - 1)); y1 = 1; }
+    return Object.assign({}, patch, framePatch([x0, y0, x1, y1]));
+  }
+  function gridTog() {
+    const b = h("button", { type: "button", class: "xtg", "data-k": "grid", "data-v": "1", "aria-pressed": "false", "data-tip": "grid\n\nKeeps the box and the guide lines on the picture. While it is on, drag the box to move it, an edge or a corner to size it." }, "grid");
+    b._eff = () => (prefs.grid ? "1" : "0"); b.addEventListener("click", () => { prefs.grid = !prefs.grid; savePrefs(); ctlSync(); landSync(); }); return b;
+  }
+  function landGuides(sc) {
+    const tall = sc.H > sc.W, gx = [0.04, 1 / 3, 0.5, 2 / 3, 0.96], gy = [0.04, 1 / 3, 0.5, 2 / 3, 0.96];
+    if (tall && sc.W === 1080 && sc.H === 1920) { gx.push(60 / 1080, 888 / 1080); gy.push(288 / 1920, 1248 / 1920); }   // what the Shorts buttons leave clear
+    return [gx, gy];
+  }
+  function landBuild() {
+    const st = document.getElementById("stage"); if (!st || LAND.el) return;
+    const bx = h("div", { class: "bx" }, ...["n", "s", "e", "w", "nw", "ne", "sw", "se"].map((d) => h("b", { "data-h": d })));
+    LAND.el = h("div", { class: "xland", "aria-hidden": "true" }, h("div", { class: "gs" }), bx); LAND.bx = bx; st.append(LAND.el);
+    bx.addEventListener("pointerdown", landDown); bx.addEventListener("dblclick", () => { if (prefs.grid && frameNow()) look(framePatch(null), "text box · the layout's own"); });
+  }
+  function landPing() { clearTimeout(LAND.t); LAND.until = Date.now() + 1800; LAND.t = setTimeout(landSync, 1850); landSync(); }
+  function landSync() {
+    landBuild(); const el = LAND.el, sc = landScene(); if (!el) return;
+    const on = !!sc && !!sc.land && !sc.vv && !(typeof thumbOn !== "undefined" && thumbOn) && (prefs.grid || LAND.drag || Date.now() < (LAND.until || 0));
+    el.classList.toggle("on", on); el.classList.toggle("edit", on && !!prefs.grid); if (!sc || !sc.land) return;
+    const L = sc.land, pc = (v) => (v * 100).toFixed(3) + "%";
+    Object.assign(LAND.bx.style, { left: pc(L.x0 / sc.W), top: pc(L.y0 / sc.H), width: pc((L.x1 - L.x0) / sc.W), height: pc((L.y1 - L.y0) / sc.H) });
+    LAND.bx.dataset.snap = alignNow(); LAND.bx.classList.toggle("own", !L.set);
+    const [gx, gy] = landGuides(sc), key = gx.join() + "|" + gy.join();
+    if (LAND.gk !== key) { LAND.gk = key; LAND.gx = gx; LAND.gy = gy; el.firstChild.replaceChildren(...gx.map((v) => h("i", { class: "g v", style: `left:${pc(v)}` })), ...gy.map((v) => h("i", { class: "g h", style: `top:${pc(v)}` }))); }
+  }
+  function landDown(e) {
+    if (!prefs.grid || (e.pointerType === "mouse" && e.button)) return; const sc = landScene(); if (!sc || !sc.land) return;
+    e.preventDefault(); e.stopPropagation();
+    const st = document.getElementById("stage").getBoundingClientRect(), hd = e.target.dataset.h || "m", L = sc.land, f0 = [L.x0 / sc.W, L.y0 / sc.H, L.x1 / sc.W, L.y1 / sc.H];
+    const w0 = f0[2] - f0[0], h0 = f0[3] - f0[1], minW = 0.1, minH = sc.placement === "ticker" ? h0 : (sc.pitchLH / sc.H) * 1.001, key = "box:" + Date.now(), [gx, gy] = [LAND.gx, LAND.gy], TH = 0.012;
+    const near = (v, G) => { let b = null; G.forEach((g) => { if (Math.abs(g - v) < TH && (b == null || Math.abs(g - v) < Math.abs(b - v))) b = g; }); return b; };
+    const lit = (xs, ys) => $$(".g", LAND.el).forEach((g) => { const v = parseFloat(g.style.left || g.style.top) / 100, V = g.classList.contains("v") ? xs : ys; g.classList.toggle("hit", V.some((x) => Math.abs(x - v) < 0.0006)); });
+    let moved = false, raf = 0, last = null; LAND.bx.setPointerCapture(e.pointerId); LAND.bx.dataset.grab = hd;
+    const apply = () => { raf = 0; const ev = last; if (!ev) return;
+      let dx = (ev.clientX - e.clientX) / st.width, dy = (ev.clientY - e.clientY) / st.height, [x0, y0, x1, y1] = f0; const free = ev.altKey, hx = [], hy = [];
+      if (hd === "m") {
+        dx = Math.max(-x0, Math.min(1 - x1, dx)); dy = Math.max(-y0, Math.min(1 - y1, dy));
+        if (!free) { const cx = [[x0 + dx, 0], [(x0 + x1) / 2 + dx, 1], [x1 + dx, 2]].map(([v]) => [v, near(v, gx)]).filter((x) => x[1] != null).sort((a, b) => Math.abs(a[0] - a[1]) - Math.abs(b[0] - b[1]))[0];
+          if (cx) { dx += cx[1] - cx[0]; hx.push(cx[1]); }
+          const cy = [[y0 + dy], [(y0 + y1) / 2 + dy], [y1 + dy]].map(([v]) => [v, near(v, gy)]).filter((x) => x[1] != null).sort((a, b) => Math.abs(a[0] - a[1]) - Math.abs(b[0] - b[1]))[0];
+          if (cy) { dy += cy[1] - cy[0]; hy.push(cy[1]); } }
+        x0 += dx; x1 += dx; y0 += dy; y1 += dy;
+      } else {
+        const W = hd.includes("w"), E = hd.includes("e"), N = hd.includes("n"), S = hd.includes("s");
+        if (W) x0 = Math.max(0, Math.min(x1 - minW, x0 + dx)); if (E) x1 = Math.min(1, Math.max(x0 + minW, x1 + dx));
+        if (N) y0 = Math.max(0, Math.min(y1 - minH, y0 + dy)); if (S) y1 = Math.min(1, Math.max(y0 + minH, y1 + dy));
+        if (hd.length === 2 && (ev.shiftKey || ev.pointerType === "touch")) {   // the box keeps its proportion, from the corner across
+          let k = Math.max((x1 - x0) / w0, (y1 - y0) / h0); k = Math.max(k, minW / w0, minH / h0);
+          k = Math.min(k, (W ? f0[2] : 1 - f0[0]) / w0, (N ? f0[3] : 1 - f0[1]) / h0);
+          if (W) x0 = f0[2] - w0 * k; else x1 = f0[0] + w0 * k; if (N) y0 = f0[3] - h0 * k; else y1 = f0[1] + h0 * k;
+        } else if (!free) {
+          if (W) { const g = near(x0, gx); if (g != null && g <= x1 - minW) { x0 = g; hx.push(g); } } if (E) { const g = near(x1, gx); if (g != null && g >= x0 + minW) { x1 = g; hx.push(g); } }
+          if (N) { const g = near(y0, gy); if (g != null && g <= y1 - minH) { y0 = g; hy.push(g); } } if (S) { const g = near(y1, gy); if (g != null && g >= y0 + minH) { y1 = g; hy.push(g); } }
+        }
+      }
+      lit(hx, hy); look(framePatch([x0, y0, x1, y1]), "text box", key); landSync(); };
+    const move = (ev) => { if (ev.pointerType !== "touch" && !(ev.buttons & 1)) return end();
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return; moved = true; LAND.drag = true; last = ev; if (!raf) raf = requestAnimationFrame(apply); };
+    const end = () => { LAND.bx.removeEventListener("pointermove", move); ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => LAND.bx.removeEventListener(t, end));
+      if (raf) { cancelAnimationFrame(raf); apply(); } LAND.drag = false; delete LAND.bx.dataset.grab; lit([], []); landSync(); };
+    LAND.bx.addEventListener("pointermove", move); ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => LAND.bx.addEventListener(t, end));
+  }
+  TXI.hooks.push(() => landSync());
   function buildCtl() {
     pvEnd(); const host = $("#txctl"); host.replaceChildren();
     // look
@@ -2328,9 +2421,14 @@
     const W = SL["look-sliders"].find((x) => x[0] === "weight");
     host.append(sec("type", "type", "The typeface of the captions. The voice moves its weight from here.", fonts, fname, W ? fxGrid(ctlRange(W)) : null));
     // format
-    host.append(sec("format", "format", "Where the captions sit, how much shows at once, and the picture's shape.",
-      ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE),
-      fxGrid(...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => (x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block") : ctlRange(x))))));
+    const sideRow = ctlTiles("snap", "snap", SIDES); $$("[data-k=snap]", sideRow).forEach((b) => { b._eff = () => alignNow(); });
+    sideRow.lastChild.append(gridTog());
+    const fmtSec = sec("format", "format", "Where the captions sit, how much shows at once, and the picture's shape. With the grid on, the box on the picture can be dragged, and sized by its edges and corners.",
+      ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE), sideRow,
+      fxGrid(...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => { const c = x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block" || !!frameNow()) : ctlRange(x);
+        if (x[0] === "width" || x[0] === "position" || x[0] === "maxLines") c._eff = () => boxEff(x[0]); return c; })));
+    fmtSec.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb")) landPing(); }); fmtSec.addEventListener("keydown", (e) => { if (e.target.closest(".sb")) landPing(); });
+    host.append(fmtSec);
     host.append(sec("voice", "voice", "How loudness, pitch and stress shape the letters. Each card draws its effect on its own name, at its amount (the band); a tap turns it full on or off, a drag sets it.",
       fxGrid(...SL["voice-sliders"].map(ctlRange))));
     host.append(sec("meaning", "meaning", "Theme colours, the little words, definition cards and fillers.", fxGrid(...SL["meaning-sliders"].map(ctlRange)),
@@ -2448,6 +2546,7 @@
     $$("#txlooks .lk[data-look]", host).forEach((c) => { const on = cur ? c.dataset.look === cur : plain && c.dataset.look === P.preset; c.classList.toggle("q-on", on); c.classList.toggle("q-near", !on && !cur && c.dataset.look === P.preset); c.setAttribute("aria-pressed", String(on)); });
     const fn = $(".fnm", host); if (fn && fn._sync && (touch || !host.querySelector(".fo:hover"))) fn._sync();   // a touch leaves :hover on the tapped face
     const sl = $("#txslides"); if (sl) { const d = Array.isArray(P.deck) ? P.deck : (data && data.deck) || []; sl.textContent = d.length ? `${plural(d.length, "slide")} · on the video view's timeline` : "no slides yet · the video view's timeline adds them, or asks Claude for a draft"; }
+    landSync();
     if (!noUI) renderUI();
   }
   /* the thumbnail's controls (studio.html's panel, beside or under the picture in the thumbnail view) in the looks panel's idiom:

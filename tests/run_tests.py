@@ -2285,7 +2285,69 @@ async def t_keep(p, base):
     H.HISTFILES.clear(); H.REMOTE_AT = 0
 
 
-GROUPS = {"keep": t_keep, "ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+async def t_box(p, base):
+    """The box the text lands in: shown on the picture with guide lines, moved and sized by hand with the grid on (one undo step a
+    drag, catching on the guides, Shift keeping its proportion), the snap to a side in every layout, and nothing changed until it is touched."""
+    b, pg, errs = await H.page(p, 1440, 900)
+    await pg.add_init_script("try{const o=JSON.parse(localStorage.getItem('vc-tx')||'{}');if(!o._t){o._t=1;o.ctl={format:true};localStorage.setItem('vc-tx',JSON.stringify(o));}}catch(e){}")
+    await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+    await pg.wait_for_timeout(700)
+    await pg.evaluate("document.activeElement && document.activeElement.blur(); document.getElementById('txswap').click()")
+    await pg.wait_for_timeout(600)
+    ST = """() => { const s = scene, L = s.land, q = document.querySelector('#tx .xland'), r = q.querySelector('.bx').getBoundingClientRect(), st = document.getElementById('stage').getBoundingClientRect();
+      const sc = VC.buildScene(data, P, measure), ws = sc.phrases.flatMap((p) => p.words);
+      return { land: [L.x0 / s.W, L.y0 / s.H, L.x1 / s.W, L.y1 / s.H], set: L.set, lines: s.maxLines, frame: P.frame && P.frame[P.aspect], cls: q.className, px: [r.left, r.top, r.width, r.height],
+        dom: [(r.left - st.left) / st.width, (r.top - st.top) / st.height, (r.right - st.left) / st.width, (r.bottom - st.top) / st.height],
+        wx: [Math.min(...ws.map((w) => w.x)) / s.W, Math.max(...ws.map((w) => w.x + w.width)) / s.W], top: Math.min(...sc.phrases.map((p) => p.top)) / s.H, bot: Math.max(...sc.phrases.map((p) => p.bottom)) / s.H,
+        past: window.__tx.state.past.length, snapOn: [...document.querySelectorAll('#txctl [data-k=snap][aria-pressed=true]')].map((e) => e.dataset.v), words: JSON.stringify(sc.phrases.map((p) => [p.top, p.words.map((w) => [w.x, w.base])])) }; }"""
+    near = lambda a, c, e=0.004: all(abs(x - y) < e for x, y in zip(a, c))
+    s0 = await pg.evaluate(ST)
+    C("on" not in s0["cls"].split() and s0["set"] is False and not s0["frame"], "box: at rest nothing shows on the picture, and the recording has no box of its own", s0["cls"])
+    await pg.evaluate("document.querySelector('#txctl [data-k=grid]').click()"); await pg.wait_for_timeout(300)
+    s1 = await pg.evaluate(ST)
+    C("edit" in s1["cls"] and near(s1["dom"], s1["land"]) and s1["words"] == s0["words"], "box: the grid switch shows the layout's own box where the engine lands the text, and moves no word", [s1["dom"], s1["land"]])
+    C(s1["snapOn"] == ["center"], "box: the snap shows the side the layout keeps to", s1["snapOn"])
+    x, y, w, hh = s1["px"]
+    await pg.mouse.move(x + w / 2, y + hh / 2); await pg.mouse.down(); await pg.mouse.move(x + w / 2 - 60, y + hh / 2 + 90, steps=6); await pg.wait_for_timeout(150); await pg.mouse.up(); await pg.wait_for_timeout(400)
+    s2 = await pg.evaluate(ST)
+    C(s2["set"] and s2["past"] == s1["past"] + 1 and near(s2["dom"], s2["land"]) and near(s2["frame"], s2["land"]) and s2["lines"] == s1["lines"], "box: a drag moves it, as one undo step, and it keeps its lines", s2["land"])
+    C(abs(s2["land"][0] - 0.04) < 1e-6 and abs(s2["land"][2] - s2["land"][0] - (s1["land"][2] - s1["land"][0])) < 1e-3, "box: it catches on a guide line and keeps its size while moved", s2["land"])
+    C(s2["wx"][0] >= s2["land"][0] - 0.002 and s2["wx"][1] <= s2["land"][2] + 0.002 and s2["top"] >= s2["land"][1] - 0.002 and s2["bot"] <= s2["land"][3] + 0.002, "box: every phrase lands inside the box", [s2["wx"], s2["top"], s2["bot"]])
+    x, y, w, hh = s2["px"]
+    await pg.mouse.move(x + w, y + hh / 2); await pg.mouse.down(); await pg.mouse.move(x + w - 130, y + hh / 2 + 40, steps=6); await pg.wait_for_timeout(150); await pg.mouse.up(); await pg.wait_for_timeout(400)
+    s3 = await pg.evaluate(ST)
+    C(s3["land"][2] < s2["land"][2] - 0.05 and near(s3["land"][:2] + [s3["land"][3]], s2["land"][:2] + [s2["land"][3]]), "box: a side edge changes the width alone", s3["land"])
+    x, y, w, hh = s3["px"]
+    await pg.keyboard.down("Shift"); await pg.mouse.move(x + w, y + hh); await pg.mouse.down(); await pg.mouse.move(x + w + 50, y + hh + 6, steps=6); await pg.wait_for_timeout(150); await pg.mouse.up(); await pg.keyboard.up("Shift"); await pg.wait_for_timeout(400)
+    s4 = await pg.evaluate(ST); r3 = s3["px"][2] / s3["px"][3]; r4 = s4["px"][2] / s4["px"][3]
+    C(abs(r3 - r4) < 0.03 and s4["px"][2] > s3["px"][2] + 20 and near(s4["land"][:2], s3["land"][:2]), "box: a corner with Shift keeps the box's proportion, from the corner across", [r3, r4])
+    size = await pg.evaluate("P.size")
+    for side in ("left", "right"):
+        await pg.evaluate(f"document.querySelector('#txctl [data-k=snap][data-v={side}]').click()"); await pg.wait_for_timeout(350)
+        for lay in ("block", "page", "ticker", "editorial"):
+            r = await pg.evaluate("""([lay, side]) => { const sc = VC.buildScene(data, Object.assign({}, P, { placement: lay }), measure), L = sc.land;
+              const rows = (lay === 'page' ? sc.lines : sc.phrases.flatMap((p) => p.lines)).filter((l) => l.words.length);
+              return rows.every((l) => Math.abs(side === 'left' ? l.words[0].x - L.x0 : l.words[0].x + l.width - L.x1) < 1.5); }""", [lay, side])
+            C(r, f"box: snap {side} holds in the {lay} layout")
+    C(await pg.evaluate("P.size") == size, "box: sizing the box never scales the letters")
+    await pg.screenshot(path=f"{H.OUT}/box-desk.png")
+    await pg.dblclick("#tx .xland .bx", position={"x": 30, "y": 30}); await pg.wait_for_timeout(400)
+    s5 = await pg.evaluate(ST)
+    C(not s5["frame"] and s5["set"] is False and near(s5["land"], s1["land"]), "box: a double-click gives the layout's own box back", s5["land"])
+    C(not errs, "box: no page errors", errs[:3]); await b.close()
+    b, pg, errs = await H.page(p, 390, 844, True)
+    await pg.add_init_script("try{const o=JSON.parse(localStorage.getItem('vc-tx')||'{}');if(!o._t){o._t=1;o.grid=true;localStorage.setItem('vc-tx',JSON.stringify(o));}}catch(e){}")
+    await pg.goto(f"{base}/studio.html?id={H.AID}")
+    await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000)
+    await pg.wait_for_timeout(700); await pg.evaluate("document.getElementById('txswap').click()"); await pg.wait_for_timeout(600)
+    s = await pg.evaluate(ST)
+    C("edit" in s["cls"] and near(s["dom"], s["land"]), "box: on a phone the box sits where the text lands", [s["dom"], s["land"]])
+    await pg.screenshot(path=f"{H.OUT}/box-phone.png")
+    C(not errs, "box: no page errors on a phone", errs[:3]); await b.close()
+
+
+GROUPS = {"box": t_box, "keep": t_keep, "ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

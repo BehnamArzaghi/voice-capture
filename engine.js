@@ -71,6 +71,8 @@
     sunAmbTone: 1,  // the evening's sound from dark (0, closed above 1.5 kHz) to open (1)
     sunLetters: "drawn",  // how the letters are made in the field: drawn (the browser's text), stamped, sown, cel, ember
     sunCouple: 0,  // the words in the field: they stir the grass and mist as the cursor does, and the gusts and the cursor move them (0 = apart)
+    snap: "",  // the side the lines keep to in the box, in every layout: "left", "center", "right"; "" = the layout's own
+    frame: null,  // the box the text lands in, set by hand on the picture: {"16:9": [x0, y0, x1, y1], ...} as shares of the picture, one per shape; none = the layout's own box
     anchor: "center",  // where a phrase sits in its box: "center" or "bottom" (the last line on the bottom row)
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
@@ -591,7 +593,7 @@
   /* styled words (P.styles: [{id, a, b, set}]): words a..b keep their place in the captions but are drawn with the keys in set
      (type, colour, size, voice, motion); the caption's own keys (where it sits, how much shows, the ground) stay the look's.
      Ranges never overlap; the first one wins. */
-  const CAPTION_KEYS = ["placement", "align", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
+  const CAPTION_KEYS = ["placement", "align", "snap", "frame", "width", "lineHeight", "position", "maxLines", "pauseBreak", "hold", "phrasing", "trace", "cards", "fillers"];
   const WHOLE_KEYS = ["preset", "aspect", "stage", "vvTheme", "vvIdiom", "vvVoice", "voiceFx", "voiceAmt", "voiceHp", "voiceBody", "voicePres", "voiceAir", "voiceLp", "voiceGrit", "voiceLevel", "voiceSpace", "voiceSize", "voiceGain", "spOn", "spAz", "spEl", "spDist", "spRise", "spDrift", "spRoom", "upcoming", "history", "grain", "decayFloor", "hairlines", "deckOn", "denoise", "anchor", "region", "palObj"];
   const wordKey = (k) => !CAPTION_KEYS.includes(k) && !WHOLE_KEYS.includes(k) && !k.startsWith("sun") && !PER_RECORDING.includes(k) && k[0] !== "_";
   function normStyles(list, n) {
@@ -643,10 +645,13 @@
     const box = vertical ? { x0: 60, x1: 888, y0: 288, y1: 1248 } : { x0: W * (1 - P.width) / 2, x1: W * (1 + P.width) / 2, y0: H * 0.08, y1: H * 0.9 };
     if (vertical) { const cx = (box.x0 + box.x1) / 2, hw = ((box.x1 - box.x0) / 2) * clamp(P.width / 0.76, 0.6, 1); box.x0 = cx - hw; box.x1 = cx + hw; }
     if (P.region) Object.assign(box, P.region);  // a stage hands the captions its own box (a caption plate)
+    // a box set by hand on the picture: the lines keep inside it, and its height says how many lines it holds
+    const fr = !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
+    if (fr) { box.x0 = fr[0] * W; box.y0 = fr[1] * H; box.x1 = fr[2] * W; box.y1 = fr[3] * H; }
     const maxW = box.x1 - box.x0;
     const placement = P.placement;
-    const align = placement === "editorial" || placement === "ticker" ? "left" : placement === "page" ? P.align : P.align;
-    const maxLines = placement === "ticker" ? 1 : P.maxLines;
+    const align = P.snap === "left" || P.snap === "right" || P.snap === "center" ? P.snap : placement === "editorial" || placement === "ticker" ? "left" : P.align;
+    const maxLines = placement === "ticker" ? 1 : fr ? clamp(Math.floor((box.y1 - box.y0) / (P.lineHeight * S) + 0.02), 1, 12) : P.maxLines;
     const wOf = (a, w, Q = P) => {
       const [w0, w1] = Q === P ? [wmin, wmax] : Q._F.w;
       let x = Q.weight + Q.weightAmt * (a - 0.55) * (w1 - w0) * 1.1;
@@ -800,7 +805,7 @@
     }
     const pitchPx = P.lift * S * 0.07;
     const placeLine = (L, base, ref) => {
-      let x = align === "left" ? box.x0 : (box.x0 + box.x1 - L.width) / 2;
+      let x = align === "left" ? box.x0 : align === "right" ? box.x1 - L.width : (box.x0 + box.x1 - L.width) / 2;
       L.words.forEach((w, k) => {
         if (k) x += gapOf(w);
         w.x = x; w.base = base; x += w.width;
@@ -831,7 +836,8 @@
         ph.ref = median(ph.words.flatMap((w) => w.chars.map((c) => c.pit)));
         const n = ph.lines.length, pitchLH = pitchLH0 * Math.max(1, ...ph.words.map((w) => w.k || 1));   // larger styled words take more room
         let top;
-        if (placement === "ticker") top = vertical ? box.y1 - pitchLH : H * 0.74;
+        if (fr) top = placement === "ticker" ? box.y1 - pitchLH : placement === "editorial" ? box.y0 : (box.y0 + box.y1) / 2 - (n * pitchLH) / 2;
+        else if (placement === "ticker") top = vertical ? box.y1 - pitchLH : H * 0.74;
         else if (placement === "editorial") top = vertical ? box.y0 + (box.y1 - box.y0) * 0.18 : H * clamp(P.position - 0.14, 0.1, 0.6);
         else if (P.region) top = P.anchor === "bottom" ? box.y1 - n * pitchLH : (box.y0 + box.y1) / 2 - (n * pitchLH) / 2;
         else top = (vertical ? box.y0 + (box.y1 - box.y0) * P.position : H * P.position) - (n * pitchLH) / 2;
@@ -868,7 +874,15 @@
         c.s = s; c.e = s + clamp(1.8 + c.def.split(/\s+/).length * 0.33, 4, 8); free = c.e; cards.push(c);
       }
     }
-    const scene = { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards, cuts };
+    // where the text lands (scene.land, in picture pixels): the box set by hand, or the layout's own box at its full count of lines
+    const land = (() => { if (fr) return { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1, set: true };
+      const hh = maxLines * pitchLH; let top;
+      if (placement === "page") top = (H - hh) / 2;
+      else if (placement === "ticker") top = vertical ? box.y1 - pitchLH : H * 0.74;
+      else if (placement === "editorial") top = vertical ? box.y0 + (box.y1 - box.y0) * 0.18 : H * clamp(P.position - 0.14, 0.1, 0.6);
+      else top = (vertical ? box.y0 + (box.y1 - box.y0) * P.position : H * P.position) - hh / 2;
+      return { x0: box.x0, y0: top, x1: box.x1, y1: top + hh, set: false }; })();
+    const scene = { W, H, S, P, pal, tcol, neutral, themes, words, phrases, lines, env, box, land, maxLines, pitchLH, placement, duration: data.duration, onsets, cur: 0, cards, cuts };
     // Via Voce: the stage builds its own caption scenes (one per caption plate) around this one
     if (+P.stage && root.VV && !P.region) scene.vv = root.VV.build(scene, data, P, measure);
     // the stretches' own scenes, and the order the runs play in (each run: its first word's time and its look, -1 = base)
@@ -1141,12 +1155,12 @@
     ctx.save(); ctx.globalAlpha = 1; if (!CLEAR) { ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H); }
     if (scene.placement === "page") {
       const L = scene.lines, k = findLast(L, t, "start");
-      const lh = scene.pitchLH, n = P.maxLines;
+      const lh = scene.pitchLH, n = scene.maxLines || P.maxLines;
       // scroll so the current line sits on the last row; ease between rows
       const target = (i) => Math.max(0, i - n + 1);
       let scroll = target(Math.max(k, 0));
       if (k >= 0) { const prev = target(k - 1), p = ease((t - L[k].start) / 0.45); scroll = prev + (scroll - prev) * p; }
-      const top = (H - n * lh) / 2 + 0.75 * lh;
+      const top = (scene.land && scene.land.set ? scene.land.y0 : (H - n * lh) / 2) + 0.75 * lh;
       for (let i = Math.max(0, Math.floor(scroll) - 1); i <= Math.min(L.length - 1, Math.ceil(scroll) + n); i++) {
         const row = i - scroll, y0 = top + row * lh - L[i].words[0].base;
         if (row < -1 || row > n) continue;
