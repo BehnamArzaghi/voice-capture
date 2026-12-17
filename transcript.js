@@ -2328,11 +2328,20 @@
         onlyIf(fxGrid(ctlRange(["grain", "Fresco grain", "", 0, 0.16, 0.01])), on),
         h("p", { class: "xhint", id: "txslides" }))); }
     if (window.SUN) { const on = () => +P.sun > 0;
-      const card = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
-        set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
+      /* a dial with a line in the day row (P.sunAuto, the Infinite Desert): its card shows the value at the playhead, and
+         moving the card moves the whole line by as much (the speed's by as many times) */
+      const lineOf = (key) => { const A = +P.sun === 2 && P.sunAuto && P.sunAuto[key]; return Array.isArray(A) && A.length && typeof scene !== "undefined" && scene && SUN.dialAt ? A : null; };
+      const dialSet = (key, label, x, txt, g) => { const A = lineOf(key);
+        if (!A) return look({ [key]: x }, `${label} · ${txt}`, `fx:${key}:${g}`);
+        const d = SUN.LINE_KEYS.find((q) => q[0] === key), now = SUN.dialAt(scene, key, au.currentTime || 0);
+        const K = A.map(([t, v]) => [t, d[4] ? +clamp(v * x / Math.max(now, 1e-6), d[2], d[3]).toPrecision(3) : Math.round(clamp(+v + x - now, d[2], d[3]) * 1000) / 1000]);
+        look({ sunAuto: Object.assign({}, P.sunAuto, { [key]: K }) }, `${label} line · ${txt} here`, `fx:${key}:${g}`); };
+      const lined = (c, key) => { c._eff = () => { const A = lineOf(key); c.classList.toggle("lined", !!A); return A ? SUN.dialAt(scene, key, au.currentTime || 0) : P[key]; }; return c; };
+      const card = (key, label, tip, min, max, step) => lined(fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
+        set: (x, g) => dialSet(key, label, x, fmtV(x, step), g) }), key);
       const desertGrid = fxGrid(...SUN.desertDials.map(([key, label, tip, min, max, log]) => log
-        ? fxCard(key, { label, tip, min, max, step: .01, log: true, value: P[key] == null ? VC.DEFAULTS[key] : +P[key], format: (x) => `${+x.toPrecision(2)}×`,
-          set: (x, g) => look({ [key]: x }, `${label} · ${+x.toPrecision(2)}×`, `fx:${key}:${g}`) })
+        ? lined(fxCard(key, { label, tip, min, max, step: .01, log: true, value: P[key] == null ? VC.DEFAULTS[key] : +P[key], format: (x) => `${+x.toPrecision(2)}×`,
+          set: (x, g) => dialSet(key, label, x, `${+x.toPrecision(2)}×`, g) }), key)
         : card(key, label, tip, min, max, .05)));
       desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
       host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",

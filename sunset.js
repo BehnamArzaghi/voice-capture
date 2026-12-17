@@ -53,9 +53,14 @@
     ['sunSpeed', 'speed', 'The pace of the whole desert: the forward flight, the sun\'s day and the drifting weather. At 1× a day lasts three minutes (or the recording, if shorter); at the slow end, a hundred times longer.', .01, 3, true]
   ];
   for (const [key] of desertDials) KEYS[key] = root.VC.DEFAULTS[key];
-  function styleFrom(P) {
+  /* A: the dials' values at this moment where a line sets them (autoAt). A change that comes only from the lines leaves the
+     scene's own cadence alone: the next drawing picks the new values up. */
+  let SBASE = '';
+  function styleFrom(P, A) {
     const v = {}; for (const [k, d] of Object.entries(KEYS)) v[k] = P[k] === undefined ? d : P[k];
-    const key = P.sun + JSON.stringify(v); if (key === SKEY) return S; SKEY = key;
+    const base = P.sun + JSON.stringify(v), soft = !!A && base === SBASE;
+    if (A) Object.assign(v, A);
+    const key = A ? base + JSON.stringify(A) : base; if (key === SKEY) return S; SKEY = key; SBASE = base;
     const s = Object.assign({}, DEF, macro(MACROS.sunTex, num(v.sunTex, .55)), macro(MACROS.sunNight, num(v.sunNight, .7)), macro(MACROS.sunFlow, num(v.sunFlow, .6)));
     if (+P.sun === 2 && !v.sunPal) s.palette = 'umber';
     if (v.sunPal && PAL[v.sunPal]) s.palette = v.sunPal;
@@ -64,7 +69,7 @@
     s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
     if (s.pix !== S.pix) want.resize = true;
     for (const [key,,, min, max] of desertDials) s[key] = clamp(num(v[key], KEYS[key]), min, max);   // speed 0 (the old resting camera) reads as the slowest pace
-    s.desert = +P.sun === 2; want.scene = true; S = s; LAYKEY = ''; return S;
+    s.desert = +P.sun === 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
   function hash(i, j) {
@@ -717,11 +722,46 @@ void main(){
   const desertPhases = ['dawn', 'noon', 'sunset', 'midnight', 'first light'];
   /* recording time -> the video's time, with the cuts and smoothed pauses (scene.cuts) left out */
   const videoTime = (scene, t) => (scene.cuts && scene.cuts.length && root.VC.outTime ? root.VC.outTime(t, scene.cuts) : t);
+  /* ---------- the dials' lines (P.sunAuto, per recording, the Infinite Desert): {key: [[seconds of the recording, value], ...]}.
+     A dial with points follows straight lines between them, measured in the video's time so a cut never makes a step, and
+     holds the first value before the first point and the last after the last. LINE_KEYS lists the dials that can have one. */
+  const LINE_KEYS = [['sunTex', 'texture', 0, 1], ['sunNight', 'night', 0, 1], ['sunFlow', 'flow', 0, 1]].concat(desertDials.map(([k, l,, a, b, log]) => [k, l, a, b, !!log]));
+  function linesOf(scene) {
+    if (scene._sunA !== undefined) return scene._sunA;
+    const A = scene.P && scene.P.sunAuto, out = {}; let n = 0;
+    if (A && typeof A === 'object' && +scene.P.sun === 2) for (const [key,, min, max] of LINE_KEYS) {
+      const pts = (Array.isArray(A[key]) ? A[key] : []).filter((p) => Array.isArray(p) && isFinite(+p[0]) && isFinite(+p[1]))
+        .map((p) => [videoTime(scene, +p[0]), clamp(+p[1], min, max)]).sort((x, y) => x[0] - y[0]);
+      if (pts.length) { out[key] = pts; n++; }
+    }
+    return (scene._sunA = n ? out : null);
+  }
+  function lineAt(pts, tv) {
+    if (tv <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) if (tv <= pts[i][0]) { const [t0, v0] = pts[i - 1], [t1, v1] = pts[i]; return t1 > t0 ? lerp(v0, v1, (tv - t0) / (t1 - t0)) : v1; }
+    return pts[pts.length - 1][1];
+  }
+  /* every lined dial's value at recording time t, or null when no dial has a line */
+  function autoAt(scene, t) {
+    const L = linesOf(scene); if (!L) return null;
+    const tv = videoTime(scene, t), out = {}; for (const k in L) out[k] = +lineAt(L[k], tv).toFixed(4); return out;
+  }
+  /* one dial's value at recording time t: its line's, or the look's */
+  function dialAt(scene, key, t) { const L = linesOf(scene); return L && L[key] ? lineAt(L[key], videoTime(scene, t)) : num(scene.P[key], KEYS[key]); }
+  /* how far the desert has come by video time tv: the speed added up from the start, so a speed that changes along its line
+     never moves the flight or the sun by a step. With no speed line this is speed x time. */
+  function paceSum(scene, tv) {
+    const L = linesOf(scene), pts = L && L.sunSpeed;
+    if (!pts) return clamp(num(scene.P.sunSpeed, 1), .01, 3) * tv;
+    let sum = pts[0][1] * Math.min(tv, pts[0][0]);
+    for (let i = 1; i < pts.length && tv > pts[i - 1][0]; i++) { const [t0, v0] = pts[i - 1], [t1, v1] = pts[i], b = Math.min(tv, t1); if (t1 > t0) sum += (b - t0) * (v0 + lerp(v0, v1, (b - t0) / (t1 - t0))) / 2; }
+    const last = pts[pts.length - 1]; if (tv > last[0]) sum += (tv - last[0]) * last[1];
+    return sum;
+  }
   function pictureHour(scene, t) {
     if (+scene.P.sun !== 2 || scene.P.sunKeys?.length) return hourAt(scene, t);
     const start = videoTime(scene, scene.onsets?.[0] || 0), end = videoTime(scene, scene.duration || 180);
-    const pace = clamp(num(scene.P.sunSpeed, 1), .01, 3);
-    return pace * Math.max(0, videoTime(scene, t) - start) / Math.min(180, Math.max(1, end - start)) % 1;
+    return Math.max(0, paceSum(scene, videoTime(scene, t)) - paceSum(scene, start)) / Math.min(180, Math.max(1, end - start)) % 1;
   }
   // Zenith, horizon, slip face, sunlit sand, crest, light.
   const dawn = ['#392882','#ffbd65','#552350','#ea6952','#ffdf88','#fff3bf'];
@@ -730,13 +770,13 @@ void main(){
     ['#23185c','#ff8c29','#401536','#e94b26','#ffb342','#ffeaab'],
     ['#070d24','#38406a','#090a1b','#252c50','#68729a','#c2dcff'], dawn
   ].map(row => row.map(hex3));
-  function desert(g, u, seconds, air, foreground) {
+  function desert(g, u, travel, air, foreground) {
     const [i, f] = phaseAt(u), blend = x => x*x*(3-2*x);
     const [blue, sky, dark, sand, rim, light] = desertColors[i].map((c,j) => mix(c, desertColors[i+1][j], blend(f)));
     // Mix the high bits of the world index too. Only the visible ridges exist.
     const rand = (n,j) => .5 + .5*hash(n, j + Math.imul(Math.floor(n/4294967296), 7919));
     const noise = (x,j) => { const n = Math.floor(x); return lerp(rand(n,j), rand(n+1,j), blend(x-n)); };
-    const travel = seconds*S.sunSpeed, z = travel*16;
+    const z = travel*16;
     const eye = 60*Math.sin(travel*.051) + 24*Math.sin(travel*.109);
     const h = 406 + 8*Math.sin(travel*.083), focal = 680;
     const cloud = clamp(S.sunClouds + .85*(noise(air/23,90)-.5)*Math.sin(Math.PI*S.sunClouds));
@@ -761,7 +801,7 @@ void main(){
     };
     if (night) for (let j=0; j<W*S.life; j++) {
       const x = W*rand(j,11), y = h*rand(j,12), size = .9+2.4*rand(j,13)**6;
-      g.fillStyle = rgba(light,night*(1-y/h)*(.74+.23*Math.sin(seconds+j)));
+      g.fillStyle = rgba(light,night*(1-y/h)*(.74+.23*Math.sin(clock+j)));
       g.fillRect(x,y,size,size);
     }
     const sx = lerp(sunX,W*(.2+.5*(u-.5)),night), sy = lerp(sunY,h-232*night,night);
@@ -911,7 +951,7 @@ void main(){
     windFeel(); BOIL = mv('boil') * 1.5;
     if (S.desert) {
       gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
-      R = desert(gA, u, flight, flight*S.wind*S.sunSpeed, gF);
+      R = desert(gA, u, flight, flight*S.wind, gF);
     } else R = meadow(u);
     up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
     const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
@@ -1011,7 +1051,7 @@ void main(){
   function plain(ctx, scene, t, raw) {
     if (S.desert) {
       ctx.save(); ctx.scale(scene.W/W,scene.H/H);
-      { const tv = videoTime(scene, t); desert(ctx, pictureHour(scene,t), tv, tv*S.wind*S.sunSpeed); } ctx.restore();
+      { const tr = paceSum(scene, videoTime(scene, t)); desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
       return raw(ctx,scene,t);
     }
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
@@ -1026,7 +1066,7 @@ void main(){
      both follow the recording's time, so a render repeats exactly. */
   let flight = 0;
   function draw(ctx, scene, t, raw) {
-    styleFrom(scene.P || {});
+    styleFrom(scene.P || {}, autoAt(scene, t));
     const cv = ctx.canvas, nW = Math.round(H * scene.W / scene.H);
     if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
     const main = cv.id === 'cv' || (typeof OffscreenCanvas !== 'undefined' && cv instanceof OffscreenCanvas);   // the studio's picture, or a render's frame
@@ -1043,7 +1083,9 @@ void main(){
     let u = pictureHour(scene, t), k = 0;
     if (turn) { turn.t += dt / TRANS_DUR; if (turn.t >= 1) turn = null; else { if (turn.t < .5) u = turn.from; k = Math.pow(Math.sin(Math.PI * turn.t), 1.3); } }
     const step = Math.max(1, S.hold) / 24, clk = render ? tc : now;
-    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, flight); lastScene = clk; want.scene = false; SUN.u = u; }
+    // flight is the video's time plus whatever the picture has drifted on while paused; the desert has come the speed's sum that far
+    const far = S.desert ? paceSum(scene, tc) + (flight - tc) * S.sunSpeed : flight;
+    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, far); lastScene = clk; want.scene = false; SUN.u = u; }
     // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
     const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
     if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
@@ -1061,7 +1103,7 @@ void main(){
      canvas of 600 px or more; smaller ones (the look chips) get the flat sky. The moving picture's own state is put back, and
      its next frame draws the scene again. raw(ctx) draws the words with no ground and returns their boxes. */
   function still(ctx, scene, t, raw) {
-    styleFrom(scene.P || {});
+    styleFrom(scene.P || {}, autoAt(scene, t));
     const cv = ctx.canvas;
     if (cv.width < 600 || (!gl && !glInit())) return plain(ctx, scene, t, raw);
     const keep = { lastT, lastNow, clock, wc, flight, turn, W, boxes: WORDS.boxes, rings: WORDS.rings, seen: WORDS.seen };
@@ -1070,7 +1112,7 @@ void main(){
       if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
       if (!Object.keys(CELS).length) bootCels();
       turn = null; clock = t; wc = t * S.wind; flight = t; WORDS.rings = [];
-      sceneFrame(pictureHour(scene, t), 0, flight);
+      sceneFrame(pictureHour(scene, t), 0, S.desert ? paceSum(scene, videoTime(scene, t)) : flight);
       const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
       if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
       gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
@@ -1094,7 +1136,7 @@ void main(){
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
-    hourAt, pictureHour, desertPhases, desertDials, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
+    hourAt, pictureHour, desertPhases, desertDials, LINE_KEYS, dialAt, autoAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),

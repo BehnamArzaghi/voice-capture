@@ -876,6 +876,20 @@ html[data-idiom="game"] #txscope { border-radius: 0; }
 #tx .skcard button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,var(--accent) 14%,transparent)}
 #tx .skcard .rm{opacity:.8;color:var(--accent-text)}
 [data-idiom="game"] #tx .skey,[data-idiom="game"] #tx .evband,[data-idiom="game"] #tx .skcard{border-radius:0}
+/* a dial's line in the day row (the Infinite Desert): the row grows a lane under the band, as the added sound's volume line */
+#tx .tlv:has(#tlev.lined:not([hidden])) .tlin{--tlh:246px}
+#tx .tlrow.evening.lined{height:86px;display:block}
+#tx .tlrow.evening.lined .tlname{display:inline-block;margin-top:10px}
+#tx .evcv{position:sticky;left:0;top:0;display:block;margin-bottom:-84px;pointer-events:none}
+#tx .evlane{position:absolute;left:0;top:38px;height:46px;cursor:crosshair;touch-action:pan-x}
+#tx .evp{position:absolute;z-index:4;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;padding:0;border:0;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--ground);cursor:grab;touch-action:none;appearance:none}
+#tx .evp::after{content:"";position:absolute;inset:-5px}
+#tx .evp:active{cursor:grabbing}
+#tx .tlrow.evening.lined .skcard{bottom:84px}
+#tx .skcard.lines button i{background:var(--accent)}
+[data-idiom="game"] #tx .evp{border-radius:0}
+/* a dial card whose dial follows a line in the day row: a small line mark in its corner */
+#tx .fxc.lined::after{content:"";position:absolute;right:4px;top:4px;width:12px;height:6px;border-top:1.5px solid var(--accent);border-right:1.5px solid var(--accent);transform:skewX(-35deg);opacity:.9;pointer-events:none}
 
 /* the whole picture (video view): the timeline and the transcript fold away; the play bar stays */
 #tx #stage .xfull{position:absolute;right:8px;top:8px;z-index:5;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius);background:color-mix(in srgb,#000 30%,transparent);color:#fbf3e4;opacity:0;cursor:pointer;transition:opacity var(--duration-settle) var(--i-ease),background var(--duration-tap) var(--i-ease)}

@@ -77,6 +77,7 @@
     spans: [],
     snd: null,  // the added sound under the voice: {src, name, len, at, in, end, loop, vol, pts} (sndNorm; per recording)
     sunKeys: [],  // the evening set by hand: [[seconds of the recording, hour 0 gold .. 1 night], ...]; between them the hour runs straight (per recording)
+    sunAuto: {},  // the Infinite Desert's dials along the video: {dial key: [[seconds of the recording, value], ...]}, straight lines between points (per recording)
     sunHolds: [],  // paragraphs where playback waits for a tap before going on: "all", or the word indices that start them (per recording)
     styles: [],  // styled words: [{id, a, b, set}], words a..b drawn in line with the look keys in set (per recording)
     // word timing moved in the studio: {word index: [start, end]} in seconds. Per recording.
@@ -540,7 +541,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -1133,7 +1134,7 @@ up out off down quite rather sometimes always never often because while though a
     else if (!T.follow && !("sun" in (T.look || {})) && +V.sun) for (const k of Object.keys(V)) if (k === "sun" || (/^sun[A-Z]/.test(k) && !PER_RECORDING.includes(k))) src[k] = V[k];
     if (T.ground === "back") src.sunDepth = "front";   // the whole landscape behind the title: no seed heads across it
     const P = params(src);
-    P.sunKeys = Array.isArray(V.sunKeys) ? V.sunKeys : []; P.sunHolds = [];
+    P.sunKeys = Array.isArray(V.sunKeys) ? V.sunKeys : []; P.sunAuto = V.sunAuto || {}; P.sunHolds = [];
     P.thOff = ((videoP && videoP.thOff) || []).slice(); P.edits = Object.assign({}, T.edits || {}); P.thEdits = Object.assign({}, T.thEdits || {});
     return { P, T };
   }
