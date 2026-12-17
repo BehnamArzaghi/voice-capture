@@ -204,13 +204,23 @@ def cmd_join(a):
     sh(sys.executable, os.path.join(HERE, "join_parts.py"), a.out, *a.parts, *(["--sha256", a.sha256] if a.sha256 else []))
 
 
+def read_edits(path, cap):
+    """The studio's edits file as places in these captions: edits saved by the word's identity (v 2) are converted (vc.edits_places)."""
+    E = json.load(open(path))
+    if isinstance(E, dict) and E.get("v") == 2 and E.get("ids"):
+        sys.path.insert(0, HERE)
+        import vc
+        return vc.edits_places(E, cap)
+    return E
+
+
 def cmd_apply(a):
     """Word corrections from the studio: index -> new text ("" removes), and words added in the studio (params.adds, put in
     their places first, as the studio shows them, so the indices are the studio's). Re-time with forced alignment, bump rev,
     remap indices."""
     d = a.dir
-    E = json.load(open(a.edits))
     cap = json.load(open(f"{d}/captions.json"))
+    E = read_edits(a.edits, cap)
     if (E.get("base") or 1) != cap.get("rev", 1):
         sys.exit(f"edits were made on rev {E.get('base')} but captions are rev {cap.get('rev')}; open the studio once to refresh")
     fixes = {int(k): v for k, v in (E.get("fixes") or {}).items()}
@@ -237,6 +247,15 @@ def cmd_apply(a):
     sh(sys.executable, VC, "fix", d, "--text", _tmp(" ".join(toks)))
     data = json.load(open(f"{d}/data.json"))
     remap = {str(o): n for n, o in enumerate(src) if o >= 0}
+    # every word keeps its permanent identity (vc.word_ids): Claude's words their own, a word added in the studio "a<its id>",
+    # a word that came out of a correction written as several a new one; and what was applied is recorded, so edits saved by
+    # identity know which corrections are done (vc.edits_places)
+    W0 = vc.word_ids(cap); ids0 = [W0[int(x[1:])] if x[0] == "b" else x for x in vc.add_order(len(W0), adds)]
+    newrev = cap.get("rev", 1) + 1
+    if len(data["words"]) == len(src):
+        for n, w in enumerate(data["words"]):
+            w["id"] = ids0[src[n]] if src[n] >= 0 else f"{newrev}.n{n}"
+    applied = {"at": E.get("updatedAt"), "fixes": {ids0[i]: v for i, v in fixes.items() if 0 <= i < len(ids0)}}
     if not adds:   # Claude's punctuation and paragraphs (tidy) go through the same remap
         T, PR = cap["data"].get("tidy"), cap["data"].get("paras")
         if T and T.get("punct"):
@@ -255,7 +274,7 @@ def cmd_apply(a):
             with open(a.vocab, "a") as f:
                 f.write("\n" + "\n".join(add))
     meta = {k: v for k, v in cap.items() if k not in ("data", "v")}
-    meta.update(rev=cap.get("rev", 1) + 1, remap={"from": cap.get("rev", 1), "map": remap}, appliedAt=E.get("updatedAt"))
+    meta.update(rev=newrev, remap={"from": cap.get("rev", 1), "map": remap}, appliedAt=E.get("updatedAt"), applied=applied)
     meta["timing"] = timing_summary(d, cap.get("timing"))
     write_captions(d, meta, data)
     verb, clean = texts(data["words"])
@@ -448,9 +467,10 @@ def deck_in_force(params, data):
 def cmd_media(a):
     """List the Drive media a Via Voce render needs (into WORK/ID/media), and join any byte parts downloaded for large clips."""
     d = a.dir
-    E = json.load(open(a.edits))
+    cap_m = json.load(open(f"{d}/captions.json"))
+    E = read_edits(a.edits, cap_m)
     params = (E.get("render") or {}).get("params") or E.get("params") or {}
-    data = json.load(open(f"{d}/captions.json"))["data"]
+    data = cap_m["data"]
     mdir = f"{d}/media"; os.makedirs(mdir, exist_ok=True)
     have = os.listdir(mdir)
     need, seen = [], set()
@@ -477,11 +497,11 @@ def cmd_media(a):
 
 def cmd_render(a):
     d = a.dir
-    E = json.load(open(a.edits))
+    cap0 = json.load(open(f"{d}/captions.json"))
+    E = read_edits(a.edits, cap0)
     req = E.get("render") or {}
     # corrections made in the studio go into the video as the studio shows them, whether or not `apply` has re-timed them yet;
     # after `apply`, the look follows its words to their new places
-    cap0 = json.load(open(f"{d}/captions.json"))
     params, fixes = render_look(E, cap0)
     if (E.get("base") or 1) < cap0.get("rev", 1):
         print(f"look carried from rev {E.get('base') or 1} to rev {cap0.get('rev', 1)} by the captions' remap", file=sys.stderr)
@@ -505,8 +525,8 @@ def cmd_render(a):
 def cmd_thumb(a):
     """Render the thumbnail set up in the studio's Thumbnail tab (edits.json "thumb"), with the captions' themes and the glossary's colors."""
     d = a.dir
-    E = json.load(open(a.edits))
     cap = json.load(open(f"{d}/captions.json"))
+    E = read_edits(a.edits, cap)
     data = cap["data"]
     if a.glossary and os.path.exists(a.glossary):  # the studio adds the glossary's themes (with their Notion colors) to the recording's
         G = json.load(open(a.glossary))
@@ -833,7 +853,7 @@ _core = lambda t: re.sub(r"[^\w']+", "", t.replace("’", "'")).lower()
 def _tidy_load(a):
     cap = json.load(open(a.captions)); W = cap["data"]["words"]; held = set()
     if a.edits:   # his corrected words and his own marks are left as they are
-        E = json.load(open(a.edits)); P = E.get("params") or {}
+        E = read_edits(a.edits, cap); P = E.get("params") or {}
         keys = list((E.get("fixes") or {}).keys()) + list((P.get("punctAdd") or {}).keys())
         rm = cap.get("remap") or {}
         if (E.get("base") or 1) != cap.get("rev", 1):

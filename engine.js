@@ -243,6 +243,67 @@
     }
     return out;
   }
+  /* ---------- edits kept by the word they belong to (17 Dec 2026). In memory the studio and the engine count places; in the saved
+     edits (v 2, `ids: 1`) everything kept by a word's place is keyed by the word's permanent identity, so nothing can land on
+     another word when words are added, the file is read again, or Claude re-times the captions.
+     A word of Claude's is `w.id`, or "<rev>.<index>" until the pipeline has written ids (notes.py apply writes them and carries
+     them on); a word added in the studio is "a<its id>", and keeps that identity when Claude puts it into the captions.
+     tools/vc.py word_ids / edits_places must agree (tested through Node). */
+  const ID_MAPS = ["edits", "thEdits", "marks", "times", "breaks", "punctAdd"], ID_RANGES = ["spans", "styles"];
+  function wordIds(cap) { const r = (cap && cap.rev) || 1; return (((cap && cap.data && cap.data.words) || [])).map((w, k) => (w && w.id != null ? String(w.id) : r + "." + k)); }
+  /* a look with its recording's edits (places) -> the same by identity; F: every word's identity in its order */
+  function paramsIds(P, W) {
+    const adds = (P && P.adds) || {}, F = order(W.length, adds).map((x) => (x[0] === "b" ? W[+x.slice(1)] : x)), base = new Set(W);
+    const by = (o) => { const out = {}; for (const [k, v] of Object.entries(o || {})) { const x = F[+k]; if (Number.isInteger(+k) && x != null) out[x] = v; } return out; };
+    const byId = {}; for (const [q, a] of Object.entries(adds)) byId["a" + (a && a.id != null ? a.id : q)] = a;
+    const list = []; F.forEach((x, k) => { const a = byId[x]; if (x[0] !== "a" || base.has(x) || !a) return; list.push({ id: x.slice(1), w: a.w, s: a.s, e: a.e, after: k ? F[k - 1] : "" }); });
+    const p2 = Object.assign({}, P, { adds: list });
+    ID_MAPS.forEach((k) => { if (P[k] && typeof P[k] === "object") p2[k] = by(P[k]); });
+    ID_RANGES.forEach((k) => { if (Array.isArray(P[k])) p2[k] = P[k].map((r) => (F[r.a] != null && F[r.b] != null ? Object.assign({}, r, { a: F[r.a], b: F[r.b] }) : null)).filter(Boolean); });
+    if (Array.isArray(P.sunHolds)) p2.sunHolds = P.sunHolds.map((i) => F[i]).filter((x) => x != null);
+    return { P: p2, by };
+  }
+  /* the edits as the studio holds them (places, at the captions' rev) -> as they are saved (identities) */
+  function idsDoc(doc, cap) {
+    const W = wordIds(cap), r = paramsIds(doc.params || {}, W), out = Object.assign({}, doc, { v: 2, ids: 1, params: r.P, fixes: r.by(doc.fixes), fixLog: r.by(doc.fixLog) });
+    if (doc.render && doc.render.params) out.render = Object.assign({}, doc.render, { params: paramsIds(doc.render.params, W).P });
+    return out;
+  }
+  /* the same by identity -> places in these captions. An added word Claude has since put into the captions is one of its words
+     now; whatever belongs to a word that is gone goes with it; an added word whose neighbour is gone is placed by its time. */
+  function paramsPlaces(P, cap, W, words) {
+    const have = new Set(W), seq = W.map((x, k) => ({ x, s: +words[k].s || 0 })), adds = {};
+    (Array.isArray(P.adds) ? P.adds : []).forEach((a) => {
+      if (!a || a.id == null || !String(a.w || "").trim()) return; const x = "a" + a.id; if (have.has(x) || seq.some((q) => q.x === x)) return;
+      let at = a.after === "" ? -1 : seq.findIndex((q) => q.x === a.after);
+      if (a.after !== "" && at < 0) { at = -1; for (let k = 0; k < seq.length; k++) if (seq[k].s <= (+a.s || 0)) at = k; }
+      seq.splice(at + 1, 0, { x, s: +a.s || 0, a });
+    });
+    const at = new Map(seq.map((q, k) => [q.x, k]));
+    seq.forEach((q, k) => { if (q.a) adds[k] = { id: String(q.a.id), w: q.a.w, s: q.a.s, e: q.a.e }; });
+    const by = (o) => { const out = {}; for (const [x, v] of Object.entries(o || {})) if (at.has(x)) out[at.get(x)] = v; return out; };
+    const p1 = Object.assign({}, P, { adds });
+    ID_MAPS.forEach((k) => { if (P[k] && typeof P[k] === "object") p1[k] = by(P[k]); });
+    ID_RANGES.forEach((k) => { if (Array.isArray(P[k])) p1[k] = P[k].map((r) => (at.has(r.a) && at.has(r.b) && at.get(r.a) <= at.get(r.b) ? Object.assign({}, r, { a: at.get(r.a), b: at.get(r.b) }) : null)).filter(Boolean); });
+    if (Array.isArray(P.sunHolds)) p1.sunHolds = P.sunHolds.map((x) => at.get(x)).filter((i) => i != null);
+    return { P: p1, at, seq, by };
+  }
+  /* the saved edits (identities) -> places in these captions. A correction Claude has applied (cap.applied.fixes, or the word now
+     reads as corrected) is done. Edits saved by place (v 1) come back as they are. */
+  function placesDoc(doc, cap) {
+    if (!doc || doc.v !== 2 || !doc.ids) return doc;
+    const words = (cap && cap.data && cap.data.words) || [], W = wordIds(cap), done = (cap && cap.applied && cap.applied.fixes) || {};
+    const r = paramsPlaces(doc.params || {}, cap, W, words), fixes = {};
+    for (const [x, v] of Object.entries(doc.fixes || {})) {
+      if (!r.at.has(x) || typeof v !== "string") continue; const k = r.at.get(x);
+      if (x in done && done[x] === v) continue;                                                   // Claude has applied it
+      if (!r.seq[k].a && v !== "" && v === String(words[W.indexOf(x)].w || "").trim()) continue;   // the word reads so already
+      fixes[k] = v;
+    }
+    const out = Object.assign({}, doc, { v: 1, base: (cap && cap.rev) || 1, params: r.P, fixes, fixLog: r.by(doc.fixLog) }); delete out.ids;
+    if (doc.render && doc.render.params) out.render = Object.assign({}, doc.render, { params: paramsPlaces(doc.render.params, cap, W, words).P });
+    return out;
+  }
   /* Claude's words with the added ones in their places: an added word is a word like any other (no letter timing, so its letters
      share its time by the sound), each pause around it measured again, and the glossary terms' places moved along */
   function expand(data, adds) {
@@ -1369,7 +1430,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

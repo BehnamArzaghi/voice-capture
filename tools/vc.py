@@ -1951,6 +1951,72 @@ def add_order(n0, adds):
     return out
 
 
+ID_MAPS, ID_RANGES = ("edits", "thEdits", "marks", "times", "breaks", "punctAdd"), ("spans", "styles")
+
+
+def word_ids(cap):
+    """Each of Claude's words' permanent identity (engine.js VC.wordIds): its `id`, or "<rev>.<index>" until ids are written."""
+    r = cap.get("rev") or 1
+    return [str(w["id"]) if w.get("id") is not None else f"{r}.{k}" for k, w in enumerate((cap.get("data") or {}).get("words") or [])]
+
+
+def _params_places(P, W, words):
+    have = set(W)
+    seq = [{"x": x, "s": float(words[k].get("s") or 0)} for k, x in enumerate(W)]
+    for a in (P.get("adds") if isinstance(P.get("adds"), list) else []):
+        if not a or a.get("id") is None or not str(a.get("w") or "").strip():
+            continue
+        x = "a" + str(a["id"])
+        if x in have or any(q["x"] == x for q in seq):
+            continue
+        after = a.get("after")
+        at = -1 if after == "" else next((k for k, q in enumerate(seq) if q["x"] == after), -1)
+        if after != "" and at < 0:
+            for k, q in enumerate(seq):
+                if q["s"] <= float(a.get("s") or 0):
+                    at = k
+        seq.insert(at + 1, {"x": x, "s": float(a.get("s") or 0), "a": a})
+    at = {q["x"]: k for k, q in enumerate(seq)}
+    adds = {str(k): {"id": str(q["a"]["id"]), "w": q["a"].get("w"), "s": q["a"].get("s"), "e": q["a"].get("e")} for k, q in enumerate(seq) if q.get("a")}
+    by = lambda o: {str(at[x]): v for x, v in (o or {}).items() if x in at}
+    p1 = dict(P, adds=adds)
+    for k in ID_MAPS:
+        if isinstance(P.get(k), dict):
+            p1[k] = by(P[k])
+    for k in ID_RANGES:
+        if isinstance(P.get(k), list):
+            p1[k] = [dict(r, a=at[r["a"]], b=at[r["b"]]) for r in P[k] if r.get("a") in at and r.get("b") in at and at[r["a"]] <= at[r["b"]]]
+    if isinstance(P.get("sunHolds"), list):
+        p1["sunHolds"] = [at[x] for x in P["sunHolds"] if x in at]
+    return p1, at, seq, by
+
+
+def edits_places(doc, cap):
+    """The studio's saved edits (v 2: everything kept by the word's identity) as places in these captions, the form the rest of
+    the pipeline reads (engine.js VC.placesDoc, which this must agree with). Edits saved by place (v 1) come back as they are."""
+    if not isinstance(doc, dict) or doc.get("v") != 2 or not doc.get("ids"):
+        return doc
+    words = (cap.get("data") or {}).get("words") or []
+    W = word_ids(cap)
+    done = ((cap.get("applied") or {}).get("fixes")) or {}
+    p1, at, seq, by = _params_places(doc.get("params") or {}, W, words)
+    fixes = {}
+    for x, v in (doc.get("fixes") or {}).items():
+        if x not in at or not isinstance(v, str):
+            continue
+        k = at[x]
+        if x in done and done[x] == v:
+            continue
+        if not seq[k].get("a") and v != "" and v == str(words[W.index(x)].get("w") or "").strip():
+            continue
+        fixes[str(k)] = v
+    out = dict(doc, v=1, base=cap.get("rev") or 1, params=p1, fixes=fixes, fixLog=by(doc.get("fixLog")))
+    out.pop("ids", None)
+    if isinstance(doc.get("render"), dict) and doc["render"].get("params"):
+        out["render"] = dict(doc["render"], params=_params_places(doc["render"]["params"], W, words)[0])
+    return out
+
+
 def expand(data, adds):
     """Claude's words with the studio's added words (P.adds, {place: {id, w, s, e}}) in their places, as engine.js VC.expand does:
     an added word has no letter timing, the pause before it and the one after it are measured again, and the glossary terms'

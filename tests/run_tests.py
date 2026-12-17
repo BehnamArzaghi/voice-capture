@@ -16,6 +16,13 @@ C = H.Check()
 STUDIO = "window.__studio && window.__studio.scene && document.querySelectorAll('#words span').length > 50"
 
 
+def saved_doc():
+    """The edits the studio saved last, as places in the fixture's captions (it saves them by each word's identity)."""
+    body = next((s for s in reversed(H.SAVES) if '"audioId"' in s), "")
+    if not body: return {}
+    return H.vc.edits_places(json.loads(body[body.index('{"v":'):body.rindex("}") + 1]), json.load(open(H.CAPS)))
+
+
 async def open_studio(p, base, w=1440, h=900, mobile=False):
     b, pg, errs = await H.page(p, w, h, mobile)
     await pg.goto(f"{base}/studio.html?id={H.AID}&classic=1")
@@ -231,8 +238,7 @@ async def t_themes(p, base):
         await pg.click("#themes [data-eye]"); await pg.wait_for_timeout(400)
         C(await pg.evaluate("window.__studio.P.thOff[0]") == "Re-enchantment", f"themes {name}: Hide turns a theme's color off")
         await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
-        body = next((s for s in reversed(H.SAVES) if '"audioId"' in s), "")
-        doc = json.loads(body[body.index('{"v":1,"audioId"'):body.rindex("}") + 1]) if body else {}
+        doc = saved_doc()
         C({g["op"] for g in doc.get("glossary", [])} == {"accept", "add", "newTheme"}, f"themes {name}: glossary requests saved in edits.json", doc.get("glossary"))
         C(not errs, f"themes {name}: no page errors", errs); await b.close()
 
@@ -331,8 +337,7 @@ async def t_phrasing(p, base):
         C(await pg.evaluate("__studio.P.phrasing") == "pause", f"phrasing {name}: Undo goes back to Pauses")
     await pg.click("#phrasing [data-v=syntax]"); await pg.wait_for_timeout(300)
     await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
-    body = next((s for s in reversed(H.SAVES) if '"audioId"' in s), "")
-    doc = json.loads(body[body.index('{"v":1,"audioId"'):body.rindex("}") + 1]) if body else {}
+    doc = saved_doc()
     C((doc.get("params") or {}).get("phrasing") == "syntax", "phrasing: the choice is saved with the look in edits.json", doc.get("params"))
     C(not errs, "phrasing: no page errors", errs); await b.close()
 
@@ -409,8 +414,7 @@ async def t_thumb(p, base):
         await pg.click("#thumbDrive"); await pg.wait_for_timeout(800)
         C(any(H.AID + ".thumbnail.png" in s and "PNG" in s for s in H.SAVES), f"thumb {name}: Save to Drive uploads the image to Studio")
         await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
-        body = next((s for s in reversed(H.SAVES) if '"audioId"' in s), "")
-        doc = json.loads(body[body.index('{"v":1,"audioId"'):body.rindex("}") + 1]) if body else {}
+        doc = saved_doc()
         C((doc.get("thumb") or {}).get("title") == "Creativity and the rhizome", f"thumb {name}: text, look and edits saved in edits.json", doc.get("thumb"))
         await pg.click("#tabs [data-t=look]"); await pg.wait_for_timeout(300)
         C(not await pg.evaluate("document.body.classList.contains('thumb')") and await pg.is_visible("#renderBtn"), f"thumb {name}: leaving the tab brings the video back")
@@ -453,8 +457,7 @@ async def t_sound(p, base):
         await pg.click("#tabs [data-t=look]"); await pg.click("#presets .preset[data-p=Poster]"); await pg.wait_for_timeout(300)
         C(await pg.evaluate("__studio.P.denoise") == "light", f"sound {name}: changing the look keeps the sound choice")
         await pg.evaluate("window.__studio.flush()"); await pg.wait_for_timeout(400)
-        body = next((s for s in reversed(H.SAVES) if '"audioId"' in s), "")
-        doc = json.loads(body[body.index('{"v":1,"audioId"'):body.rindex("}") + 1]) if body else {}
+        doc = saved_doc()
         C((doc.get("params") or {}).get("denoise") == "light", f"sound {name}: the choice is saved with the recording", doc.get("params"))
         C(not errs, f"sound {name}: no page errors", errs); await b.close()
     lib = os.path.join(tempfile.mkdtemp(), "library.json")
@@ -1063,7 +1066,7 @@ async def t_timeline(p, base):
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
         C(await pg.evaluate("document.getElementById('txtime').hidden"), f"timing: esc closes it ({name})")
         H.SAVES.clear(); await pg.evaluate(f"{S}.flush()"); await pg.wait_for_timeout(400)
-        C(any('"times":{"' + str(i) + '"' in x for x in H.SAVES), f"timing: moved words are saved with the recording's edits ({name})")
+        C(any('"times":{"1.' + str(i) + '"' in x for x in H.SAVES), f"timing: moved words are saved with the recording's edits ({name})")
         C(not errs, f"timeline: no page errors ({name})", errs); await b.close()
 
 async def t_edit(p, base):
@@ -2215,6 +2218,16 @@ async def t_keep(p, base):
         C(len(hs) == 1 and hs[0][0].startswith(H.AID + ".2") and hs[0][0].endswith("Z.edits.json") and hs[0][1]["fixes"] == 1 and hs[0][1]["why"] == "editing", f"keep {name}: the first save writes a dated copy of the edits", hs)
         await pg.evaluate(f"{X}.act('two', () => {{ {S}.fixes[13] = 'Second'; return {{}}; }})"); await pg.wait_for_timeout(2200)
         C(len(H.HISTFILES) == 1, f"keep {name}: no second copy within ten minutes", len(H.HISTFILES))
+        # saved by identity: the file names each word, not its place; read again (another open), the edits are on the same words
+        sv = [x for x in H.SAVES if '"audioId"' in x and '"ids":1' in x]
+        body = json.loads(sv[-1].split("\r\n\r\n")[2].rsplit("\r\n--", 1)[0]) if sv else {}
+        C(body.get("v") == 2 and body.get("fixes") == {"1.12": "First", "1.13": "Second"}, f"keep {name}: the edits are saved by each word's identity", body.get("fixes"))
+        if not mob and body:
+            tf = os.path.join(tempfile.mkdtemp(), "e.json"); json.dump(body, open(tf, "w")); old_e = H.EDITS; H.EDITS = tf
+            b2, pg2, errs2 = await H.page(p, w, h, mob)
+            await pg2.goto(f"{base}/studio.html?id={H.AID}"); await pg2.wait_for_function(OPEN, timeout=30000); await pg2.wait_for_timeout(400)
+            C(await pg2.evaluate(f"JSON.stringify({S}.fixes)") == '{"12":"First","13":"Second"}' and not errs2, f"keep {name}: opened again, they are on the same words", errs2[:2])
+            await b2.close(); H.EDITS = old_e
         # the versions list on the save dot; going back is one step, and what was there is kept first
         if mob: await pg.tap("#txkept")
         else: await pg.click("#txkept")

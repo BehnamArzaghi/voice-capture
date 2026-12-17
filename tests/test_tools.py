@@ -520,6 +520,39 @@ C("‖" in _sh and _r.returncode == 0 and _c["tidy"]["punct"]["3"] == "" and _c[
 open(os.path.join(_td, "bad.txt"), "w").write("So I was thinking it.")
 C(subprocess.run([sys.executable, _NP, "tidy", os.path.join(_td, "captions.json"), os.path.join(_td, "bad.txt")], capture_output=True).returncode != 0, "tidy: a word missing from the prose is named, nothing written")
 
+# edits saved by the word's identity (17 Dec 2026): the studio's file (v 2) and the pipeline's reading of it agree; nothing lands on
+# another word when Claude re-times the captions; what Claude applied is done, what came after it is kept
+_W = [{"w": " " + t, "s": i * 1.0, "e": i * 1.0 + 0.5} for i, t in enumerate("one two three four five six seven eight".split())]
+_CAP1 = {"rev": 1, "data": {"words": _W}}
+_DOC1 = {"v": 1, "base": 1, "updatedAt": 50, "fixes": {"1": "TWO", "4": "", "6": "six and a half"}, "fixLog": {"1": [["TWO", 5]]},
+         "params": {"preset": "Typewriter", "adds": {"3": {"id": "x1", "w": "added", "s": 2.6, "e": 2.9}}, "punctAdd": {"2": ",", "7": "."}, "breaks": {"5": 1},
+                    "times": {"8": [7.1, 7.4]}, "styles": [{"id": "y", "a": 5, "b": 7}], "spans": [], "sunHolds": [3, 5]},
+         "render": {"at": 9, "params": {"preset": "Typewriter", "adds": {}, "punctAdd": {"2": ","}}}}
+def _node(expr, *args):
+    try:
+        r = subprocess.run(["node", "-e", "const VC = require(process.argv[1]); const A = process.argv.slice(2).map((x) => JSON.parse(x)); console.log(JSON.stringify(" + expr + "))",
+                            os.path.join(HERE, "..", "engine.js"), *[json.dumps(x) for x in args]], capture_output=True, text=True)
+        return json.loads(r.stdout) if r.returncode == 0 else {"error": r.stderr[-300:]}
+    except FileNotFoundError:
+        return "no node"
+_v2 = _node("VC.idsDoc(A[0], A[1])", _DOC1, _CAP1)
+if _v2 != "no node":
+    C(_v2.get("v") == 2 and _v2["fixes"] == {"1.1": "TWO", "1.3": "", "1.5": "six and a half"} and _v2["params"]["adds"] == [{"id": "x1", "w": "added", "s": 2.6, "e": 2.9, "after": "1.2"}]
+      and _v2["params"]["punctAdd"] == {"1.2": ",", "1.6": "."} and _v2["params"]["styles"][0]["a"] == "1.4" and _v2["params"]["sunHolds"] == ["ax1", "1.4"] and _v2["render"]["params"]["punctAdd"] == {"1.2": ","},
+      "identities: the saved edits name each word by its identity, an added word by the word it follows", _v2)
+    _back = _node("VC.placesDoc(A[0], A[1])", _v2, _CAP1); _pk = lambda d: json.loads(json.dumps([d["fixes"], d["fixLog"], d["params"], d.get("render"), d["base"]]))
+    C(_pk(_back) == _pk(_DOC1) and _pk(vc.edits_places(_v2, _CAP1)) == _pk(_DOC1), "identities: back to places it is the same edits, in the studio and in the pipeline alike", [_back, vc.edits_places(_v2, _CAP1)])
+    # Claude applied the edits as they stood (TWO, the struck word, the added word); the studio, still open, then corrected "seven"
+    _W2 = [dict(_W[0], id="1.0"), dict(_W[1], w=" TWO", id="1.1"), dict(_W[2], id="1.2"), {"w": " added", "s": 2.6, "e": 2.9, "id": "ax1"}, dict(_W[4], id="1.4"),
+           dict(_W[5], w=" six", id="1.5"), {"w": " and", "s": 5.2, "e": 5.3, "id": "2.n6"}, {"w": " a", "s": 5.3, "e": 5.35, "id": "2.n7"}, {"w": " half", "s": 5.35, "e": 5.5, "id": "2.n8"}, dict(_W[6], id="1.6"), dict(_W[7], id="1.7")]
+    _CAP2 = {"rev": 2, "applied": {"at": 50, "fixes": {"1.1": "TWO", "1.3": "", "1.5": "six and a half"}}, "data": {"words": _W2}}
+    _late = dict(_v2, fixes=dict(_v2["fixes"], **{"1.6": "SEVEN"}), updatedAt=60)
+    _n2, _p2 = _node("VC.placesDoc(A[0], A[1])", _late, _CAP2), vc.edits_places(_late, _CAP2)
+    C(_pk(_n2) == _pk(_p2) and _p2["fixes"] == {"9": "SEVEN"} and _p2["params"]["adds"] == {} and _p2["params"]["punctAdd"] == {"2": ",", "9": "."} and _p2["params"]["breaks"] == {"4": 1}
+      and _p2["params"]["styles"][0]["a"] == 4 and _p2["params"]["styles"][0]["b"] == 9 and _p2["params"]["sunHolds"] == [3, 4] and _p2["base"] == 2,
+      "identities: after Claude re-times the words, applied corrections and added words are done, a later correction is kept, and every mark is on its own word", [_n2, _p2])
+C(vc.edits_places(_DOC1, _CAP1) is _DOC1, "identities: edits saved by place are read as they are")
+
 print(f"\n{C.n - len(C.fails)} of {C.n} checks passed")
 sys.exit(1 if C.fails else 0)
 

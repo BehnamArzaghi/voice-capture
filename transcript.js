@@ -1853,6 +1853,7 @@
   }
   async function versionBack(v) {
     let doc = null; try { doc = await VCDrive.getJson(v.id); } catch (e) { toast("That version could not be read from Drive: " + (e.message || e), 5200); return; }
+    doc = doc && VC.placesDoc(doc, CAP);   // one saved by identity fits these captions whatever their rev
     if (!doc || (doc.base || 1) !== rev) { toast("That version counts the words as they were before Claude re-timed them, so it cannot go back in as it is. Ask Claude to bring it across.", 8000); return; }
     if (window.__vcHist) window.__vcHist.keep("before a version");
     tsEnd(); const before = snap();
