@@ -60,10 +60,9 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
 .pfonts { display: flex; gap: 6px; }
 .pfont { width: 44px; height: 36px; border: 1px solid rgba(246,239,228,.3); background: rgba(11,10,9,.28); color: #f6efe4; font-size: 19px; line-height: 1; cursor: pointer; opacity: .6; padding: 0; text-shadow: none; }
 .pfont[aria-pressed="true"] { opacity: 1; background: rgba(246,239,228,.2); border-color: #f6efe4; }
-.pwheels { display: flex; gap: 10px; }
+.pwheels { display: flex; gap: 14px; }
 .pwheel { position: relative; cursor: grab; touch-action: none; outline: none; border-radius: 50%; filter: drop-shadow(0 0 5px rgba(0,0,0,.6)); }
 .pwheel canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.pwheel-name { text-align: center; font-size: 10.5px; letter-spacing: .06em; color: #f6efe4; min-height: 1.4em; margin-top: 3px; }
 /* an upright phone: the controls lie over the foot of the picture, so the words above stay in sight */
 @media (max-aspect-ratio: 3/4) { #style { top: auto; bottom: 2.5%; max-height: 62%; } }
 #style .row { display: flex; gap: 6px; align-items: center; }
@@ -92,6 +91,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   </div>
 </div>
 <audio id="au" preload="metadata" playsinline></audio>
+<audio id="mu" preload="metadata" playsinline></audio>
 <script src="engine.js"></script>
 <script src="viavoce.tokens.js"></script>
 <script src="viavoce.js"></script>
@@ -117,6 +117,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   $("open").style.backgroundImage = `url("${PIECE.cover}")`;
   document.documentElement.style.setProperty("--pf", `"${VC.params(PIECE.look).font || "Georgia"}", Georgia, serif`);
   au.src = PIECE.audio;
+  const mu = $("mu"); let music = !!PIECE.music; if (PIECE.music) mu.src = PIECE.music;   // the added sound: a second file kept in step with the voice
 
   /* ---------- the look: as made (P0), and as the dials, the wheels and the face now have it */
   const P0 = PIECE.look, BASE = VC.params(P0), PS = window.PieceStyle, SUNNY = +BASE.sun > 0;
@@ -165,10 +166,12 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   const hasSun = () => !!(scene && +scene.P.sun && window.SUN);
   const fxOn = () => FX.trails > 0.01 || FX.print > 0.01 || FX.ribbon > 0.01 || FX.stars > 0.01;
   function frame() {
-    if (scene && (!au.paused || dirty || (hasSun() && SUN.due()))) {
+    if (scene && (!au.paused || dirty || (hasSun() && SUN.due()) || (!hasSun() && !stage.classList.contains("closed")))) {
       const k = cv.width / scene.W, t = recT(); ctx.setTransform(k, 0, 0, k, 0, 0); let boxes = null;
       if (scene.vv && window.VV) VV.media.tick(scene, t, !au.paused);
-      try { if (!captions && hasSun()) SUN.draw(ctx, scene, t, () => []); else boxes = VC.draw(ctx, scene, t);
+      const waiting = au.paused && !stage.classList.contains("closed"), now = performance.now() / 1000;   // paused: the play mark stands where the words would
+      try { if (waiting && hasSun()) SUN.draw(ctx, scene, t, (g) => { PS.mark(g, scene, now); return []; });
+        else if (!captions && hasSun()) SUN.draw(ctx, scene, t, () => []); else { boxes = VC.draw(ctx, scene, t); if (waiting) PS.mark(ctx, scene, now); }
         if (fxOn()) PS.overlay(ctx, scene, t, FX, boxes, !au.paused); } catch (e) { if (!frame.err) { frame.err = String(e); console.error(e); } }
       dirty = false;
     }
@@ -176,7 +179,10 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   }
 
   /* ---------- playing: a press anywhere on the picture plays or pauses; no bar */
-  const play = () => au.play().catch(() => {}), toggle = () => (au.paused ? play() : au.pause());
+  const muSync = (hard) => { if (!PIECE.music) return; if (hard || Math.abs(mu.currentTime - au.currentTime) > 0.15) mu.currentTime = au.currentTime; };
+  const play = () => { au.play().catch(() => {}); if (PIECE.music) { muSync(true); mu.play().catch(() => {}); } }, toggle = () => (au.paused ? play() : au.pause());
+  if (PIECE.music) { au.addEventListener("pause", () => mu.pause()); au.addEventListener("seeked", () => muSync(true)); au.addEventListener("play", () => { if (mu.paused) { muSync(true); mu.play().catch(() => {}); } });
+    setInterval(() => { if (!au.paused) muSync(false); }, 2000); }
   au.addEventListener("play", () => { stage.classList.remove("paused", "closed"); $("open").classList.add("out"); });
   au.addEventListener("pause", () => { stage.classList.add("paused"); });
   au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); styleSet(false); });
@@ -215,17 +221,17 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   fontSync();
   const wr = document.createElement("div"); wr.className = "pwheels"; sty.appendChild(wr);
   const modeOf = (a) => (a.set ? a.set.sunLetters : BASE.sunLetters) || "drawn";
+  const fit = (name, r) => PS.fitPx(name, ST.font, specW(), r * 1.62, r * 0.78);
   if (SUNNY) { const W = PS.WHEELS.letters;
     wheels.letters = PS.wheel(wr, { wheel: W, onInput: (p) => { ST.wheels.letters = p; apply(); },
-      wedge: (g, i, x, y, r) => PS.letters(g, modeOf(W.at[i]), "Aa", x, y, r * 1.45, ST.font, specW()),
-      centre: (g, pos, time, x, y, r) => { const s = PS.wheelAt(W, pos), px = r * 0.98;
-        if (s.u < 0.99) PS.letters(g, modeOf(W.at[s.a]), "Aa", x, y, px, ST.font, specW(), 1 - s.u);
-        if (s.u > 0.01) PS.letters(g, modeOf(W.at[s.b]), "Aa", x, y, px, ST.font, specW(), s.u); } }); }
+      centre: (g, pos, time, x, y, r) => { const s = PS.wheelAt(W, pos), A = W.at[s.a], B = W.at[s.b];
+        if (s.u < 0.995) PS.letters(g, modeOf(A), A.name, x, y, fit(A.name, r), ST.font, specW(), 1 - s.u);
+        if (s.u > 0.005) PS.letters(g, modeOf(B), B.name, x, y, fit(B.name, r), ST.font, specW(), s.u); } }); }
   { const W = PS.WHEELS.motion, mo = (a) => PS.motionAt(a.set, BASE);
     wheels.motion = PS.wheel(wr, { wheel: W, live: true, onInput: (p) => { ST.wheels.motion = p; apply(); },
-      wedge: (g, i, x, y, r) => { const M = mo(W.at[i]), ks = ["linger", "ripple", "sway", "shimmer", "glow"], bw = r * 0.26; g.fillStyle = "#f6e9cf";
-        ks.forEach((k, j) => { const h = 2 + (M.after === "live" ? M[k] : 0) * r * 1.3; g.fillRect(x + (j - 2.5) * bw * 1.3 + bw * 0.15, y + r * 0.7 - h, bw, h); }); },
-      centre: (g, pos, time, x, y, r) => { const s = PS.wheelAt(W, pos); PS.playWord(g, PS.mixMotion(mo(W.at[s.a]), mo(W.at[s.b]), s.u), time, x, y, r * 0.62, ST.font, specW()); } }); }
+      centre: (g, pos, time, x, y, r) => { const s = PS.wheelAt(W, pos), A = W.at[s.a], B = W.at[s.b], M = PS.mixMotion(mo(A), mo(B), s.u);
+        if (s.u < 0.995) PS.playWord(g, M, time, x, y, fit(A.name, r), ST.font, specW(), A.name, 1 - s.u);
+        if (s.u > 0.005) PS.playWord(g, M, time, x, y, fit(B.name, r), ST.font, specW(), B.name, s.u); } }); }
   const row = document.createElement("div"); row.className = "row";
   const capB = document.createElement("button"); capB.type = "button"; capB.id = "capb"; capB.textContent = "captions"; capB.setAttribute("aria-pressed", "true");
   capB.setAttribute("data-tip", "captions\n\nThe words on the picture. Off leaves the ground and the voice.");
@@ -235,6 +241,9 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   madeB.onclick = () => { ST = made(); for (const d of PS.DIALS) meters[d.key].set(0.5); for (const w of Object.values(wheels)) { w.set(0); w.redraw(); } fontSync(); apply(); };
   function madeSync() { const m = made(); madeB.disabled = JSON.stringify(m) === JSON.stringify(ST); }
   if (SUNNY) row.appendChild(capB);
+  if (PIECE.music) { const mb = document.createElement("button"); mb.type = "button"; mb.id = "musb"; mb.textContent = "music"; mb.setAttribute("aria-pressed", "true");
+    mb.setAttribute("data-tip", "music\n\nThe sound under the voice, on or off.");
+    mb.onclick = () => { music = !music; mu.muted = !music; mb.setAttribute("aria-pressed", String(music)); }; row.appendChild(mb); }
   row.appendChild(madeB); sty.appendChild(row);
   if (Arzaghi.tips) Arzaghi.tips(document);
 
@@ -243,7 +252,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   await fontsReady();
   build(); resize(); for (const w of Object.values(wheels)) w.redraw(); requestAnimationFrame(frame);
   $("gol").textContent = "play"; $("go").disabled = false;
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, wheels, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed"), wheels, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>

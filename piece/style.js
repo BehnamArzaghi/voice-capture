@@ -7,6 +7,7 @@
 
      PieceStyle.compose(P0, state)  -> { P, fx }     state = { dials: {weather, matter, voice}, wheels: {letters, motion}, font }
      PieceStyle.wheel(host, opts)   -> { node, set(pos), redraw() }
+     PieceStyle.mark(g, scene, time)                 the play mark, for the words' pass
      PieceStyle.overlay(ctx, scene, t, fx, boxes, playing) */
 (function (root) {
   "use strict";
@@ -50,8 +51,8 @@
       { name: "chorus", set: Object.assign({ unit: "syllable", entrance: "fade", after: "live", enterMs: 260, ghost: 0.1 }, en("chorus")) },
       { name: "breathe", set: Object.assign({ unit: "word", entrance: "blur", after: "breathe", enterMs: 520, ghost: 0.25 }, en("still")) }] } };
 
-  /* where a wheel stands: the wedge it is on, the next one, and how far between (each wedge holds for the middle 40 % of its arc) */
-  function wheelAt(w, pos) { const n = w.at.length, p = ((pos % n) + n) % n, i = Math.floor(p), f = p - i; return { a: i, b: (i + 1) % n, u: clamp((f - 0.2) / 0.6) }; }
+  /* where a wheel stands: the setting it is on, the next one, and how far between (neighbours blend all the way, with no hold) */
+  function wheelAt(w, pos) { const n = w.at.length, p = ((pos % n) + n) % n, i = Math.floor(p), f = p - i; return { a: i, b: (i + 1) % n, u: f }; }
   function wheelName(w, pos) { const s = wheelAt(w, pos), A = w.at[s.a].name, B = w.at[s.b].name; return s.u < 0.02 ? A : s.u > 0.98 ? B : s.u < 0.5 ? A + " → " + B : B + " ← " + A; }
 
   function compose(P0, st) {
@@ -114,8 +115,9 @@
   /* the motion wheel's centre: a word arriving and living, on a loop, as the setting has it */
   function motionAt(set, base) { const o = {}; for (const k of ["unit", "entrance", "after", "enterMs", "ghost"].concat(LIVE)) o[k] = set && set[k] != null ? set[k] : base[k]; return o; }
   function mixMotion(A, B, u) { const o = {}; for (const k of Object.keys(A)) o[k] = typeof A[k] === "number" ? lerp(A[k], B[k], u) : (u < 0.5 ? A : B)[k]; return o; }
-  function playWord(g, M, time, cx, cy, px, fam, weight) {
-    const word = "voice", groups = M.unit === "word" ? [5] : M.unit === "syllable" ? [2, 3] : [1, 1, 1, 1, 1], T = 3.2, t = time % T, live = M.after === "live";
+  function playWord(g, M, time, cx, cy, px, fam, weight, word, alpha) {
+    word = word || "voice"; alpha = alpha == null ? 1 : alpha; const L = [...word].length, half = Math.ceil(L / 2);
+    const groups = M.unit === "word" ? [L] : M.unit === "syllable" ? [half, L - half].filter(Boolean) : Array(L).fill(1), T = 3.2, t = time % T, live = M.after === "live";
     g.save(); g.font = `${weight} ${px}px "${fam}", Georgia, serif`; g.textBaseline = "middle"; g.textAlign = "left";
     const ws = [...word].map((ch) => g.measureText(ch).width), tot = ws.reduce((a, b) => a + b, 0); let x = cx - tot / 2, li = 0;
     const out = clamp((T - 0.35 - t) / 0.3);
@@ -130,61 +132,75 @@
             if (M.glow > 0) { const k = M.glow * (0.5 + 0.5 * Math.sin(time * 2.6 - li * 0.5)); col = `rgb(${Math.round(246 + 9 * k)},${Math.round(233 - 90 * k)},${Math.round(207 - 150 * k)})`; } }
           else if (M.after === "breathe") a *= 0.7 + 0.3 * Math.sin(time * 2.4);
         }
-        g.save(); g.globalAlpha = clamp(a * out); g.translate(x + ws[li] / 2, cy + dy); g.scale(sc, sc); g.fillStyle = col; g.shadowColor = blur ? col : "rgba(20,8,14,.6)"; g.shadowBlur = blur || px * 0.1;
-        g.fillText(word[li], -ws[li] / 2, 0); g.restore(); x += ws[li];
+        g.save(); g.globalAlpha = clamp(a * out) * alpha; g.translate(x + ws[li] / 2, cy + dy); g.scale(sc, sc); g.fillStyle = col; g.shadowColor = blur ? col : "rgba(20,8,14,.6)"; g.shadowBlur = blur || px * 0.1;
+        g.fillText([...word][li], -ws[li] / 2, 0); g.restore(); x += ws[li];
       } });
     g.restore();
   }
 
-  /* ---------- the wheel (Realms' light wheel, with letters where the lit ball was) */
-  const NS = "http://www.w3.org/2000/svg", rad = (d) => d * Math.PI / 180;
+  /* the size at which a word fits a width */
+  function fitPx(text, fam, weight, maxW, maxPx) { const c = fitPx.c || (fitPx.c = document.createElement("canvas").getContext("2d")); c.font = `${weight} 100px "${fam}", Georgia, serif`;
+    return Math.min(maxPx, 100 * maxW / Math.max(1, c.measureText(text).width)); }
+
+  /* ---------- the wheel (after Realms' light wheel): a small disc that writes the setting's name as the setting draws it, inside
+     a ring of marks, one a setting, that turns under a fixed mark at the top. Between two settings both names show, blended. */
+  const rad = (d) => d * Math.PI / 180;
   function wheel(host, o) {
-    const W = o.wheel, N = W.at.length, STEP = 360 / N, SIZE = o.size || 132, RO = SIZE / 2 - 4, RI = RO * 0.5, RC = RI - 4, C = SIZE / 2, dpr = Math.min(2, root.devicePixelRatio || 1);
+    const W = o.wheel, N = W.at.length, STEP = 360 / N, SIZE = o.size || 84, C = SIZE / 2, RO = C - 5, RC = RO - 6, dpr = Math.min(2, root.devicePixelRatio || 1);
     const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const box = document.createElement("div"); box.className = "pwheel-box";
     const el = document.createElement("div"); el.className = "pwheel"; el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", W.label);
     el.setAttribute("aria-valuemin", "0"); el.setAttribute("aria-valuemax", String(N)); el.setAttribute("data-tip", W.tip); el.style.width = el.style.height = SIZE + "px";
     const cv = document.createElement("canvas"); cv.width = cv.height = SIZE * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.__dpr = dpr;
-    const name = document.createElement("div"); name.className = "pwheel-name";
-    el.append(cv); box.append(el, name); host.append(box);
-    const wedge = (r0, r1, a0, a1) => { const p = new Path2D(), q = (r, a) => [C + r * Math.sin(rad(a)), C - r * Math.cos(rad(a))];
-      p.moveTo(...q(r0, a0)); p.lineTo(...q(r1, a0)); p.arc(C, C, r1, rad(a0 - 90), rad(a1 - 90)); p.lineTo(...q(r0, a1)); p.arc(C, C, r0, rad(a1 - 90), rad(a0 - 90), true); p.closePath(); return p; };
+    el.append(cv); host.append(el);
     const REST = 1.9;   // at rest the centre holds the word once it has arrived
-    let tiles = [], pos = 0, view = 0, raf = 0, drag = null, hot = false, anim = 0, wakeUntil = 0;
-    function tilesMake() { tiles = W.at.map((s, i) => { const t = document.createElement("canvas"); t.width = t.height = SIZE * dpr; const tg = t.getContext("2d"); tg.scale(dpr, dpr); tg.__dpr = dpr;
-      tg.save(); tg.clip(wedge(RI, RO, -STEP / 2 + 0.8, STEP / 2 - 0.8)); sky(tg, 0, C - RO, SIZE, RO - RI); o.wedge(tg, i, C, C - (RO + RI) / 2, (RO - RI) * 0.52); tg.restore(); return t; }); }
+    const wrap = (p) => ((p % N) + N) % N;
+    let pos = 0, view = 0, raf = 0, drag = null, hot = false, anim = 0, wakeUntil = 0, goalNow = null;
     function draw(time) {
       g.clearRect(0, 0, SIZE, SIZE);
-      tiles.forEach((t, i) => { let a = (i - view) * STEP; a = ((a + 540) % 360) - 180; g.save(); g.translate(C, C); g.rotate(rad(a)); g.globalAlpha = Math.abs(a) < STEP * 0.6 ? 1 : 0.62; g.drawImage(t, -C, -C, SIZE, SIZE); g.restore(); });
-      g.save(); g.beginPath(); g.arc(C, C, RC, 0, 2 * Math.PI); g.clip(); sky(g, C - RC, C - RC, RC * 2, RC * 2); o.centre(g, ((view % N) + N) % N, time || 0, C, C, RC); g.restore();
-      g.beginPath(); g.arc(C, C, RC, 0, 2 * Math.PI); g.lineWidth = 1; g.strokeStyle = "rgba(246,239,228,.35)"; g.stroke();
-      g.beginPath(); g.moveTo(C - 5, 0); g.lineTo(C + 5, 0); g.lineTo(C, 7); g.closePath(); g.fillStyle = "#ff8a3c"; g.fill();
-      const nm = wheelName(W, view); name.textContent = nm; el.setAttribute("aria-valuenow", (((view % N) + N) % N).toFixed(2)); el.setAttribute("aria-valuetext", nm);
+      g.save(); g.beginPath(); g.arc(C, C, RC, 0, 2 * Math.PI); g.clip(); sky(g, C - RC, C - RC, RC * 2, RC * 2); o.centre(g, wrap(view), time || 0, C, C, RC); g.restore();
+      g.beginPath(); g.arc(C, C, RC, 0, 2 * Math.PI); g.lineWidth = 1; g.strokeStyle = "rgba(246,239,228,.4)"; g.stroke();
+      for (let i = 0; i < N; i++) { let a = (i - view) * STEP; a = ((a + 540) % 360) - 180; const near = clamp(1 - Math.abs(a) / STEP), r = 1.4 + 1.2 * near;
+        g.beginPath(); g.arc(C + (RO - 0.5) * Math.sin(rad(a)), C - (RO - 0.5) * Math.cos(rad(a)), r, 0, 2 * Math.PI); g.fillStyle = `rgba(246,239,228,${(0.45 + 0.55 * near).toFixed(2)})`; g.fill(); }
+      g.beginPath(); g.moveTo(C - 4, 0); g.lineTo(C + 4, 0); g.lineTo(C, 5); g.closePath(); g.fillStyle = "#ff8a3c"; g.fill();
+      const nm = wheelName(W, view); el.setAttribute("aria-valuenow", wrap(view).toFixed(2)); el.setAttribute("aria-valuetext", nm);
     }
     /* the centre moves only while attention is on the wheel, or just after a turn */
     function loop(ts) { anim = 0; const on = o.live && !still && (hot || drag || ts < wakeUntil); draw(on ? ts / 1000 : REST); if (on) anim = requestAnimationFrame(loop); }
     const wake = () => { wakeUntil = performance.now() + 3400; if (!anim) anim = requestAnimationFrame(loop); };
-    const wrap = (p) => ((p % N) + N) % N, near = (from, to) => { let d = wrap(to) - wrap(from); if (d > N / 2) d -= N; if (d < -N / 2) d += N; return from + d; };
-    let goalNow = null;
+    const near = (from, to) => { let d = wrap(to) - wrap(from); if (d > N / 2) d -= N; if (d < -N / 2) d += N; return from + d; };
     function turnTo(p) { cancelAnimationFrame(raf); const goal = near(view, p); goalNow = goal;
       const step = () => { const d = goal - view; if (Math.abs(d) < 0.004) { goalNow = null; view = pos = wrap(goal); wake(); o.onInput(pos); return; } view += d * 0.22; wake(); o.onInput(wrap(view)); raf = requestAnimationFrame(step); };
       raf = requestAnimationFrame(step); }
+    const stepBy = (m, whole) => { const from = goalNow != null ? goalNow : view; turnTo(whole ? Math.round(from) + m : from + m * 0.125); };
     const ang = (e) => { const r = el.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
-    const hitI = (e) => { const r = el.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy) * SIZE / r.width;
-      if (d < RI || d > RO + 4) return null; const a = Math.atan2(dx, -dy) * 180 / Math.PI; return wrap(Math.round(view + a / STEP)); };
-    el.addEventListener("pointerdown", (e) => { if (e.button) return; cancelAnimationFrame(raf); goalNow = null; drag = { a: ang(e), moved: false, i: hitI(e) }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; cancelAnimationFrame(raf); goalNow = null; const r = el.getBoundingClientRect();
+      drag = { a: ang(e), moved: false, side: e.clientX - (r.left + r.width / 2) >= 0 ? 1 : -1 }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
     el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { end(); return; }
       let d = ang(e) - drag.a; d = ((d + 540) % 360) - 180; if (!drag.moved && Math.abs(d) > 2) drag.moved = true;
-      if (drag.moved) { drag.a = ang(e); view -= d / STEP; pos = wrap(view); wake(); o.onInput(pos); } });
-    const end = () => { if (!drag) return; const d = drag; drag = null; if (!d.moved && d.i != null) turnTo(d.i); };
+      if (drag.moved) { drag.a = ang(e); view += d / 150; pos = wrap(view); wake(); o.onInput(pos); } });   // 150 degrees of the hand a setting: slow enough to rest between two
+    const end = () => { if (!drag) return; const d = drag; drag = null; if (!d.moved) stepBy(d.side, true); };   // a press with no turn: the next setting on that side
     for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, end);
     el.addEventListener("click", (e) => e.stopPropagation());
-    el.addEventListener("wheel", (e) => { e.preventDefault(); cancelAnimationFrame(raf); goalNow = null; view += e.deltaY / (e.deltaMode ? 3 : 120) * 0.25; pos = wrap(view); wake(); o.onInput(pos); }, { passive: false });
-    el.addEventListener("keydown", (e) => { const m = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); const from = goalNow != null ? goalNow : view; turnTo(e.shiftKey ? Math.round(from) + m : from + m * 0.125); });
+    el.addEventListener("wheel", (e) => { e.preventDefault(); cancelAnimationFrame(raf); goalNow = null; view += e.deltaY / (e.deltaMode ? 3 : 120) * 0.2; pos = wrap(view); wake(); o.onInput(pos); }, { passive: false });
+    el.addEventListener("keydown", (e) => { const m = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); stepBy(m, e.shiftKey); });
     el.addEventListener("pointerenter", () => { hot = true; wake(); }); el.addEventListener("pointerleave", () => { hot = false; });
     el.addEventListener("focus", () => { hot = true; wake(); }); el.addEventListener("blur", () => { hot = false; });
-    tilesMake(); draw(REST);
-    return { node: el, get pos() { return pos; }, set(p) { cancelAnimationFrame(raf); goalNow = null; view = pos = wrap(p); draw(REST); }, redraw() { tilesMake(); draw(REST); } };
+    draw(REST);
+    return { node: el, get pos() { return pos; }, set(p) { cancelAnimationFrame(raf); goalNow = null; view = pos = wrap(p); draw(REST); }, redraw() { draw(REST); } };
+  }
+
+  /* ---------- the play mark: a ring and a triangle where the words sit, in the words' ink, drawn into the words' own pass so
+     the field makes it as it makes the letters; it moves by the look's own after-motion */
+  function mark(g, scene, time) {
+    const P = scene.P, S = scene.S || scene.H * 0.08, cx = scene.W / 2, cy = scene.H * (P.position == null ? 0.5 : +P.position), live = P.after === "live" ? 1 : 0;
+    const R = S * 1.15, k = 1 + 0.04 * Math.sin(time * 2.2) + 0.06 * (+P.ripple || 0) * live * Math.max(0, Math.sin(time * 5));
+    const dy = Math.sin(time * 1.6) * S * (0.05 + 0.22 * (+P.sway || 0) * live) + Math.sin(time * 31) * S * 0.03 * (+P.shimmer || 0) * live;
+    const pal = scene.pal || {}, glow = (+P.glow || 0) * live * (0.5 + 0.5 * Math.sin(time * 2.6));
+    g.save(); g.translate(cx, cy + dy); g.scale(k, k); g.globalAlpha = P.after === "breathe" ? 0.75 + 0.25 * Math.sin(time * 2.4) : 1;
+    g.fillStyle = g.strokeStyle = glow > 0.5 && pal.accent ? pal.accent : pal.ink || "#f6efe4"; g.lineWidth = S * 0.11; g.lineJoin = "round";
+    g.beginPath(); g.arc(0, 0, R, 0, 2 * Math.PI); g.stroke();
+    g.beginPath(); g.moveTo(-R * 0.3, -R * 0.48); g.lineTo(R * 0.52, 0); g.lineTo(-R * 0.3, R * 0.48); g.closePath(); g.fill(); g.stroke();
+    g.restore();
   }
 
   /* ---------- overlays: drawn over the finished frame, in the canvas's own pixels */
@@ -238,5 +254,5 @@
     ctx.restore();
   }
 
-  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, wheel, wheelAt, wheelName, letters, playWord, motionAt, mixMotion, overlay, sky };
+  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, fitPx, wheel, wheelAt, wheelName, letters, playWord, motionAt, mixMotion, overlay, sky };
 })(window);

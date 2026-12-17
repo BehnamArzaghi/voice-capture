@@ -28,6 +28,9 @@ VIEWER = os.path.join(REPO, "piece", "viewer.html")
 ENGINE_FILES = ("engine.js", "viavoce.tokens.js", "viavoce.js", "glyphs.js", "sunset.js", "arzaghi.js", "arzaghi.css",
                 "vendor/harfbuzz/hb.js", "vendor/harfbuzz/harfbuzz.wasm", "vendor/harfbuzz/LICENSE")
 # what a visitor can turn is in piece/style.js (three composite dials, two wheels, four overlays); the build offers the faces
+# what belongs to the recording and not to a look (engine.js PER_RECORDING)
+PER_RECORDING = ("edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunHolds", "times", "cuts",
+                 "squeeze", "breaks", "punctAdd", "adds", "snd", "denoise")
 ALT_FONTS = ("Newsreader", "Pixelify Sans", "Jacquard 24", "Doto", "Grenze Gotisch")   # the other faces offered, in order; the look's own is always first
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 
@@ -101,13 +104,18 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="render"):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
     E = notes.read_edits(edits, cap) if edits else {}
-    # the look as the studio holds it now, not the one saved with an earlier render request
+    # the words, cuts and timings as the studio holds them now. The look is the one the video was rendered with when there is
+    # a render request (Behnam, 17 Dec 2026: "make sure the default matches ... the one I used for the youtube video"), else
+    # the studio's current one; --look studio asks for the current one by name
     params, fixes = notes.render_look(dict(E, render=None), cap)
+    rp = (E.get("render") or {}).get("params")
+    if look != "studio" and rp:
+        params = dict({k: v for k, v in params.items() if k in PER_RECORDING}, **{k: v for k, v in rp.items() if k not in PER_RECORDING})
     P = dict(params, fixes=fixes) if fixes else dict(params)
     raw = cap["data"]
     data = vc.with_fixes(raw, P)                      # the words as the studio shows them
@@ -124,12 +132,17 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     snd = vc.snd_norm(P.get("snd"))
     if snd and not with_sound:
         notes_out.append(f"the added sound ({snd.get('name') or 'unnamed'}) is left out: pass --with-sound once its rights allow a public page")
-    PS = P if with_sound else dict(P, snd=None)
+    PS = dict(P, snd=None)     # the added sound is a file of its own beside the voice, so a visitor can turn it off
     if audio:
         level = "given"
     else:
         audio, level = notes.render_audio(d, params, cap)
     total, cuts = piece_sound(d, PS, data, audio, os.path.join(dest, "voice.m4a"))
+    music = None
+    if snd and with_sound:
+        wav = vc.snd_track(d, P, cuts, total, os.path.join(dest, "_music.wav"))
+        vc.sh(["ffmpeg", "-v", "error", "-y", "-i", wav, "-t", f"{total:.3f}", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", os.path.join(dest, "music.m4a")])
+        os.remove(wav); music = "music.m4a"
     credits = []
     if float(vc_param(P, "sun") or 0) == 1 and float(vc_param(P, "sunAmb") if vc_param(P, "sunAmb") is not None else 0.45) > 0:
         credits.append({"what": "Evening sound", "who": "klankbeeld", "where": "freesound.org", "href": "https://freesound.org/people/klankbeeld/", "licence": "CC BY 4.0", "changes": "excerpts, levelled and mixed"})
@@ -157,7 +170,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
             shutil.copy(src, os.path.join(dest, f))
     look = {k: v for k, v in P.items() if k not in ("fixes", "snd")}
     piece = {"v": 1, "title": head, "subtitle": sub, "by": by, "recordedAt": cap.get("recordedAt"), "duration": round(total, 3),
-             "audio": "voice.m4a", "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "data": data,
+             "audio": "voice.m4a", "music": music, "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "data": data,
              "built": {"rev": cap.get("rev"), "base": E.get("base"), "denoise": level,
                        "code": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}}
     json.dump(piece, open(os.path.join(dest, "piece.json"), "w"), ensure_ascii=False, separators=(",", ":"))
@@ -184,10 +197,11 @@ def main():
     b.add_argument("--slug", required=True); b.add_argument("--out", required=True); b.add_argument("--title"); b.add_argument("--by", default="Behnam Arzaghi")
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
     b.add_argument("--fonts", help="up to three other faces a visitor can choose, comma-separated (default: the first three of ALT_FONTS)")
-    b.add_argument("--with-sound", action="store_true", help="mix the sound added under the voice in the studio (only when its rights allow a public page)")
+    b.add_argument("--look", choices=("render", "studio"), default="render", help="render: the look the video was rendered with, when there is one (default); studio: the studio's current look")
+    b.add_argument("--with-sound", action="store_true", help="carry the sound added under the voice in the studio, as a file of its own a visitor can turn off (only when its rights allow a public page)")
     a = ap.parse_args()
     if a.cmd == "build":
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look)
 
 
 if __name__ == "__main__":
