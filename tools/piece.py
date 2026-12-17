@@ -120,9 +120,9 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     P = dict(params, fixes=fixes) if fixes else dict(params)
     # the public page's own rules over the look. Sway is held at zero everywhere (Behnam, 17 Dec 2026: with some of the other
     # word energies it is "illegibly glitchy"); --set gives this piece's default a value of its own ("glow set to maximum")
-    P.update(sets or {}); P["sway"] = 0
+    P.update(sets or {}); P["sway"] = 0; P["trace"] = 0   # and no line of the voice's melody ("fully remove the melodic spectrum")
     if P.get("spans"):
-        P["spans"] = [dict(sp, look=dict(sp["look"], sway=0)) if isinstance(sp.get("look"), dict) and sp["look"].get("sway") else sp for sp in P["spans"]]
+        P["spans"] = [dict(sp, look=dict(sp["look"], sway=0, trace=0)) if isinstance(sp.get("look"), dict) else sp for sp in P["spans"]]
     raw = cap["data"]
     data = vc.with_fixes(raw, P)                      # the words as the studio shows them
     deck, media = vc.stage_sources(P, raw)
