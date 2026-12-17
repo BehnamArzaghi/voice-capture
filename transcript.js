@@ -2115,13 +2115,17 @@
     const W = h("span", { class: "fxw", "aria-hidden": "true" }), val = h("b", { class: "fxv", "aria-hidden": "true" });
     c._lines = lines.map((ln) => h("span", { class: "ln" }, ...[...ln].map((ch) => h("i", {}, ch)))); W.append(...c._lines);
     const L = [...W.querySelectorAll("i")]; c._w = W; c._t0 = F.t0 || 0.9; c.append(W, val); if (F.x) { c._x = F.x(); c.append(c._x); }
-    const snap = (x) => Math.min(o.max, Math.max(o.min, +(Math.round((x - o.min) / o.step) * o.step + o.min).toFixed(6)));
+    /* o.log: the dial's position runs on a log scale from min to max (min > 0), so a wide range keeps its fine end; values keep 2 significant figures */
+    const pos = o.log ? (v) => Math.log(v / o.min) / Math.log(o.max / o.min) : (v) => (v - o.min) / span;
+    const valAt = o.log ? (a) => o.min * Math.pow(o.max / o.min, a) : (a) => o.min + a * span;
+    const snap = o.log ? (x) => Math.min(o.max, Math.max(o.min, +(+x).toPrecision(2)))
+      : (x) => Math.min(o.max, Math.max(o.min, +(Math.round((x - o.min) / o.step) * o.step + o.min).toFixed(6)));
     let cur = snap(o.value == null ? o.min : o.value), ghost = null, st = null;
-    c._draw = (t, still) => { const v = ghost != null ? ghost : cur, a = (v - o.min) / span; if (F.w) F.w(W, a, v, t, c, still); if (F.d) F.d(L, a, v, t, c, still); };
-    function paint() { const a = (cur - o.min) / span; c.style.setProperty("--a", a.toFixed(4)); c.classList.toggle("z", !m && cur <= o.min); val.textContent = fmt(cur);
+    c._draw = (t, still) => { const v = ghost != null ? ghost : cur, a = pos(v); if (F.w) F.w(W, a, v, t, c, still); if (F.d) F.d(L, a, v, t, c, still); };
+    function paint() { const a = pos(cur); c.style.setProperty("--a", a.toFixed(4)); c.classList.toggle("z", !m && cur <= o.min); val.textContent = fmt(cur);
       c.setAttribute("aria-valuenow", String(cur)); c.setAttribute("aria-valuetext", fmt(cur)); if (!FXA.has(c)) c._draw(c._t0, true); }
     function set(x, g) { const v = snap(x); if (v === cur) return; cur = v; paint(); o.set(v, g); }
-    const at = (e) => { const r = c.getBoundingClientRect(); return o.min + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span; };
+    const at = (e) => { const r = c.getBoundingClientRect(); return valAt(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); };
     const live = (on) => { c._live = on; if (on) fxWake(c); };
     const idle = () => { if (!st && (touch || !c.matches(":hover")) && !c.matches(":focus-visible") && ghost == null) c._live = false; };
     function tap(e, g) { if (m) { if (e) set(at(e), g); } else set(cur >= o.max ? o.min : o.max, g); fxWake(c, 1800); }
@@ -2145,10 +2149,10 @@
     c.addEventListener("blur", () => idle());
     const ks = Math.max(o.step, snap(o.min + span / 20) - o.min);
     c.addEventListener("keydown", (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
-      if (d) set(cur + d * ks, c._kg); else if (e.key === "Home") set(o.min, c._kg); else if (e.key === "End") set(o.max, c._kg);
+      if (d) set(o.log ? valAt(Math.min(1, Math.max(0, pos(cur) + d / 20))) : cur + d * ks, c._kg); else if (e.key === "Home") set(o.min, c._kg); else if (e.key === "End") set(o.max, c._kg);
       else if (e.key === "Enter" && !m) tap(null, ++fxGid); else return; e.preventDefault(); e.stopPropagation(); fxWake(c, 1200); });
     c._m = { set: (v) => { const x = snap(v); if (x !== cur) { cur = x; paint(); } }, get value() { return cur; } };
-    c._ghost = (v) => { ghost = v == null ? null : snap(v); c.classList.toggle("gh", ghost != null); if (ghost != null) { c.style.setProperty("--g", ((ghost - o.min) / span).toFixed(4)); live(true); } else { idle(); fxWake(c); } };
+    c._ghost = (v) => { ghost = v == null ? null : snap(v); c.classList.toggle("gh", ghost != null); if (ghost != null) { c.style.setProperty("--g", pos(ghost).toFixed(4)); live(true); } else { idle(); fxWake(c); } };
     paint(); return c;
   }
   /* a quantity of the look: its effect card (one-word name, its sentence in the tip) */
@@ -2326,8 +2330,10 @@
     if (window.SUN) { const on = () => +P.sun > 0;
       const card = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
         set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
-      const desertGrid = fxGrid(...SUN.desertDials.map(([key, label, tip, min, max]) =>
-        card(key, label, tip, min, max, .05)));
+      const desertGrid = fxGrid(...SUN.desertDials.map(([key, label, tip, min, max, log]) => log
+        ? fxCard(key, { label, tip, min, max, step: .01, log: true, value: P[key] == null ? VC.DEFAULTS[key] : +P[key], format: (x) => `${+x.toPrecision(2)}×`,
+          set: (x, g) => look({ [key]: x }, `${label} · ${+x.toPrecision(2)}×`, `fx:${key}:${g}`) })
+        : card(key, label, tip, min, max, .05)));
       desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
       host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),

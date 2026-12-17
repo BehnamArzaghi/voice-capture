@@ -50,7 +50,7 @@
     ['sunSpan', 'span', 'The width of each dune, from narrow folds to broad sweeps.', .5, 2],
     ['sunRipples', 'ripples', 'How strongly the wind-carved lines show on the sand.', 0, 2],
     ['sunHeight', 'height', 'How high the camera flies above the terrain.', .5, 2],
-    ['sunSpeed', 'speed', 'Forward speed. At zero the camera rests while daylight and weather continue.', 0, 3]
+    ['sunSpeed', 'speed', 'The pace of the whole desert: the forward flight, the sun\'s day and the drifting weather. At 1× a day lasts three minutes (or the recording, if shorter); at the slow end, a hundred times longer.', .01, 3, true]
   ];
   for (const [key] of desertDials) KEYS[key] = root.VC.DEFAULTS[key];
   function styleFrom(P) {
@@ -63,7 +63,7 @@
     s.wordTex = num(v.sunWordTex, 0); s.couple = clamp(num(v.sunCouple, 0), 0, 1); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
     s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
     if (s.pix !== S.pix) want.resize = true;
-    for (const [key,,, min, max] of desertDials) s[key] = clamp(num(v[key], KEYS[key]), min, max);
+    for (const [key,,, min, max] of desertDials) s[key] = clamp(num(v[key], KEYS[key]), min, max);   // speed 0 (the old resting camera) reads as the slowest pace
     s.desert = +P.sun === 2; want.scene = true; S = s; LAYKEY = ''; return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
@@ -712,13 +712,14 @@ void main(){
 
   /* ---------- passes ---------- */
   const warmOf = (c) => { const w = mv('warmth'); return [c[0], c[1] * (1 - (w - 1) * .28), c[2] * (1 - (w - 1) * .6)]; };
-  // Infinite Desert. Dawn to dawn, at most three minutes per day. Manual phase
-  // marks take over the whole recording, just as they do in the meadow.
+  // Infinite Desert. Dawn to dawn, at most three minutes per day at speed 1; the speed dial scales the day with the flight
+  // and the weather. Manual phase marks take over the whole recording, just as they do in the meadow.
   const desertPhases = ['dawn', 'noon', 'sunset', 'midnight', 'first light'];
   function pictureHour(scene, t) {
     if (+scene.P.sun !== 2 || scene.P.sunKeys?.length) return hourAt(scene, t);
     const start = scene.onsets?.[0] || 0;
-    return Math.max(0, t - start) / Math.min(180, Math.max(1, (scene.duration || 180) - start)) % 1;
+    const pace = clamp(num(scene.P.sunSpeed, 1), .01, 3);
+    return pace * Math.max(0, t - start) / Math.min(180, Math.max(1, (scene.duration || 180) - start)) % 1;
   }
   // Zenith, horizon, slip face, sunlit sand, crest, light.
   const dawn = ['#392882','#ffbd65','#552350','#ea6952','#ffdf88','#fff3bf'];
@@ -908,7 +909,7 @@ void main(){
     windFeel(); BOIL = mv('boil') * 1.5;
     if (S.desert) {
       gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
-      R = desert(gA, u, flight, flight*S.wind, gF);
+      R = desert(gA, u, flight, flight*S.wind*S.sunSpeed, gF);
     } else R = meadow(u);
     up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
     const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
@@ -1008,7 +1009,7 @@ void main(){
   function plain(ctx, scene, t, raw) {
     if (S.desert) {
       ctx.save(); ctx.scale(scene.W/W,scene.H/H);
-      desert(ctx, pictureHour(scene,t), t, t*S.wind); ctx.restore();
+      desert(ctx, pictureHour(scene,t), t, t*S.wind*S.sunSpeed); ctx.restore();
       return raw(ctx,scene,t);
     }
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
