@@ -22,7 +22,8 @@
   notes.py clean WORK/ID AUDIO                    noise-reduced listening copies (light, full) for a recording already transcribed
   notes.py thumb WORK/ID EDITS.json [--glossary glossary.json]   the studio's thumbnail as a PNG (3840 x 2160 for 16:9)
   notes.py deck WORK/ID DRAFT.json                 Via Voce: store Claude's slide draft (anchored to quotes) in the captions (same rev)
-  notes.py media WORK/ID EDITS.json               Via Voce: which Drive images/clips the render needs; joins downloaded byte parts
+  notes.py media WORK/ID EDITS.json               which Drive files the render needs (Via Voce images/clips, the added sound); joins
+                                                   downloaded byte parts
   notes.py set WORK/ID key=value ...               set captions fields before upload (listen=<Drive id of the listening copy>)
   notes.py tidy CAPTIONS.json --show [A B] [--edits EDITS.json [--remap]]
         the words for prose punctuation: ‖ a pause of 1.5 s or more, [a filler], {a word he edited, left as it is}
@@ -453,12 +454,13 @@ def cmd_media(a):
     mdir = f"{d}/media"; os.makedirs(mdir, exist_ok=True)
     have = os.listdir(mdir)
     need, seen = [], set()
-    for s in deck_in_force(params, data):
+    snd = params.get("snd") if isinstance(params.get("snd"), dict) else None   # the added sound (track.js), a file like the slides' media
+    for s in list(deck_in_force(params, data)) + ([{"media": dict(snd, type="audio")}] if snd else []):
         for m in [s.get("media"), s.get("speaker")] + list(s.get("peripheral") or []):
             if not isinstance(m, dict) or not str(m.get("src", "")).startswith("drive:") or m["src"] in seen:
                 continue
             seen.add(m["src"]); fid = m["src"][6:]; name = m.get("name") or fid
-            ext = os.path.splitext(name)[1] or (".mp4" if str(m.get("type", "")).startswith("video") else ".jpg")
+            ext = os.path.splitext(name)[1] or (".mp4" if str(m.get("type", "")).startswith("video") else ".mp3" if m.get("type") == "audio" else ".jpg")
             if any(f.split(".")[0] == fid for f in have if not re.search(r"\.p\d+of\d+$", f)):
                 continue
             parts = sorted((f for f in have if re.fullmatch(re.escape(name) + r"\.p(\d+)of(\d+)", f)), key=lambda f: int(re.search(r"\.p(\d+)of", f).group(1)))

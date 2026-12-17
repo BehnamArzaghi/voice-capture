@@ -73,6 +73,7 @@
     // stretches drawn in another look: [{id, a, b (word indices, inclusive), name, look: a look recipe ({preset, ...changes}),
     // tin, tout (transition into and out of the stretch), ms}]. Per recording.
     spans: [],
+    snd: null,  // the added sound under the voice: {src, name, len, at, in, end, loop, vol, pts} (sndNorm; per recording)
     sunKeys: [],  // the evening set by hand: [[seconds of the recording, hour 0 gold .. 1 night], ...]; between them the hour runs straight (per recording)
     sunHolds: [],  // paragraphs where playback waits for a tap before going on: "all", or the word indices that start them (per recording)
     styles: [],  // styled words: [{id, a, b, set}], words a..b drawn in line with the look keys in set (per recording)
@@ -179,6 +180,42 @@
   const cutLength = (cuts) => (cuts || []).reduce((a, c) => a + c[1] - c[0], 0);
   /* recording time -> video time (a moment inside a cut lands where the cut is joined) */
   function outTime(t, cuts) { let o = t; for (const c of cuts || []) { if (t >= c[1]) o -= c[1] - c[0]; else { if (t > c[0]) o -= t - c[0]; break; } } return o; }
+  /* The added sound (P.snd): one audio file under the voice. {src, name, len, at, in, end, loop, vol, pts}: `len` the file's
+     length; `at` where it starts and `end` where it stops (null = its own end, or the video's when it loops), in seconds of the
+     recording; `in` how far into the file it starts; `pts` its volume line [[t, level], ...] in seconds of the recording, level
+     0..1 (`vol` when there are no points). It plays unbroken through the cuts: from `at` on it advances with video time, and
+     the line is straight between its points in video time. Gain = level squared. vc.py holds the same rule (snd_norm,
+     snd_video, snd_at), tested through Node. */
+  function sndNorm(S) {
+    if (!S || typeof S !== "object" || !S.src) return null;
+    const n = (v, d) => (v != null && isFinite(+v) ? +v : d), c01 = (v) => Math.max(0, Math.min(1, v));
+    const at = Math.max(0, n(S.at, 0)), pts = (Array.isArray(S.pts) ? S.pts : []).filter((p) => Array.isArray(p) && isFinite(+p[0]) && isFinite(+p[1]))
+      .map((p) => [Math.max(0, +p[0]), c01(+p[1])]).sort((x, y) => x[0] - y[0]);
+    return { src: String(S.src), name: String(S.name || ""), parts: n(S.parts, 0), len: Math.max(0, n(S.len, 0)), at, in: Math.max(0, n(S.in, 0)),
+      end: S.end == null || !isFinite(+S.end) ? null : Math.max(at, +S.end), loop: +S.loop ? 1 : 0, vol: c01(n(S.vol, 0.5)), pts };
+  }
+  /* the same in video time: where it starts and stops, and the line's points */
+  function sndVideo(S, cuts) {
+    return { a: outTime(S.at, cuts), b: S.end == null ? Infinity : outTime(S.end, cuts), pts: S.pts.map((p) => [outTime(p[0], cuts), p[1]]) };
+  }
+  /* at video time v: is it sounding, where in the file, at what level and gain */
+  function sndAtVideo(S, V, v) {
+    const span = S.len - S.in; let on = span > 0.01 && v >= V.a && v < V.b, pos = S.in + (v - V.a);
+    if (on && pos >= S.len) { if (S.loop) pos = S.in + ((pos - S.in) % span); else on = false; }
+    let level = S.vol; const K = V.pts;
+    if (K.length) {
+      if (v <= K[0][0]) level = K[0][1]; else if (v >= K[K.length - 1][0]) level = K[K.length - 1][1];
+      else for (let i = 1; i < K.length; i++) if (v <= K[i][0]) { const w = K[i][0] - K[i - 1][0]; level = w > 1e-9 ? K[i - 1][1] + ((K[i][1] - K[i - 1][1]) * (v - K[i - 1][0])) / w : K[i][1]; break; }
+    }
+    return { on, pos: on ? pos : 0, level, gain: on ? level * level : 0 };
+  }
+  /* at recording time t (S from sndNorm) */
+  const sndAt = (S, t, cuts) => sndAtVideo(S, sndVideo(S, cuts), outTime(t, cuts));
+  /* where it stops on the recording's time line */
+  function sndEnd(S, cuts, dur) {
+    if (S.end != null) return Math.min(dur, S.end);
+    return S.loop ? dur : Math.min(dur, srcTime(outTime(S.at, cuts) + Math.max(0, S.len - S.in), cuts));
+  }
   /* words added in the studio (P.adds): {place: {id, w, s, e}}, keyed by the place each takes among all the words once they are in */
   function normAdds(a) {
     const out = {};
@@ -499,7 +536,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -1310,7 +1347,7 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

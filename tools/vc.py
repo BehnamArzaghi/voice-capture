@@ -1770,7 +1770,128 @@ def spatialize(src, dest, P, data, cuts, sr=48000):
     return dest
 
 
+def snd_norm(S):
+    """The added sound (P.snd), as engine.js sndNorm: None, or {src, name, parts, len, at, in, end, loop, vol, pts}."""
+    if not isinstance(S, dict) or not S.get("src"):
+        return None
+
+    def n(v, d):
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return d
+        return v if math.isfinite(v) else d
+    c01 = lambda v: max(0.0, min(1.0, v))
+    at = max(0.0, n(S.get("at"), 0.0)); pts = []
+    for p in (S.get("pts") if isinstance(S.get("pts"), list) else []):
+        if isinstance(p, (list, tuple)) and len(p) >= 2 and n(p[0], None) is not None and n(p[1], None) is not None:
+            pts.append([max(0.0, n(p[0], 0.0)), c01(n(p[1], 0.0))])
+    pts.sort(key=lambda p: p[0])
+    end = n(S.get("end"), None)
+    return {"src": str(S["src"]), "name": str(S.get("name") or ""), "parts": n(S.get("parts"), 0), "len": max(0.0, n(S.get("len"), 0.0)), "at": at,
+            "in": max(0.0, n(S.get("in"), 0.0)), "end": None if end is None else max(at, end), "loop": 1 if n(S.get("loop"), 0) else 0,
+            "vol": c01(n(S.get("vol"), 0.5)), "pts": pts}
+
+
+def snd_video(S, cuts):
+    """The same in video time (engine.js sndVideo): where it starts and stops, and the volume line's points."""
+    return {"a": out_time(S["at"], cuts), "b": math.inf if S["end"] is None else out_time(S["end"], cuts), "pts": [[out_time(p[0], cuts), p[1]] for p in S["pts"]]}
+
+
+def snd_at(S, t, cuts):
+    """At recording time t: {on, pos, level, gain}, as engine.js sndAt."""
+    V = snd_video(S, cuts); v = out_time(t, cuts); span = S["len"] - S["in"]
+    on = span > 0.01 and V["a"] <= v < V["b"]; pos = S["in"] + (v - V["a"])
+    if on and pos >= S["len"]:
+        if S["loop"]:
+            pos = S["in"] + math.fmod(pos - S["in"], span)
+        else:
+            on = False
+    level, K = S["vol"], V["pts"]
+    if K:
+        if v <= K[0][0]:
+            level = K[0][1]
+        elif v >= K[-1][0]:
+            level = K[-1][1]
+        else:
+            for i in range(1, len(K)):
+                if v <= K[i][0]:
+                    w = K[i][0] - K[i - 1][0]
+                    level = K[i - 1][1] + (K[i][1] - K[i - 1][1]) * (v - K[i - 1][0]) / w if w > 1e-9 else K[i][1]
+                    break
+    return {"on": on, "pos": pos if on else 0, "level": level, "gain": level * level if on else 0}
+
+
+def snd_file(out, S):
+    """The added sound's file in WORK/ID/media (notes.py media lists it for download), or None."""
+    fid = S["src"][6:] if S["src"].startswith("drive:") else S["src"]
+    for f in sorted(os.listdir(f"{out}/media")) if os.path.isdir(f"{out}/media") else []:
+        if f.split(".")[0] == fid and not re.search(r"\.p\d+of\d+$", f):
+            return f"{out}/media/{f}"
+    return None
+
+
+def snd_track(out, P, cuts, total, dest, sr=48000):
+    """The added sound for a render, as the studio plays it (track.js): the file from `in`, started at `at` and
+    advancing with video time through the cuts, looped or stopped at its end, at the gain of its volume line at every sample;
+    5 ms fades where it starts and stops. `total` is the video's length. None when the look has no added sound."""
+    import wave
+    S = snd_norm((P or {}).get("snd"))
+    if not S:
+        return None
+    src = snd_file(out, S)
+    if not src:
+        sys.exit(f"the added sound “{S['name'] or S['src']}” is not in {out}/media: nothing rendered. `notes.py media` lists what to download")
+    # a one-channel file goes to both ears at full level, as a browser plays it (ffmpeg's own mono-to-stereo lowers it by 3 dB)
+    ch = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip()
+    nc = 1 if ch == "1" else 2
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-f", "f32le", "-ac", str(nc), "-ar", str(sr), "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, dtype=np.float32).reshape(-1, nc)
+    if nc == 1:
+        x = np.repeat(x, 2, axis=1)
+    S = dict(S, len=min(S["len"], len(x) / sr) if S["len"] > 0 else len(x) / sr)   # the studio saved the length its browser read
+    V = snd_video(S, cuts); n = int(round(total * sr)); v = np.arange(n, dtype=np.float64) / sr
+    span = S["len"] - S["in"]; pos = S["in"] + (v - V["a"]); on = (v >= V["a"]) & (v < V["b"]) & (span > 0.01)
+    if S["loop"]:
+        pos = S["in"] + np.mod(pos - S["in"], max(span, 1e-9))
+    else:
+        on &= pos < S["len"]
+    K = V["pts"]
+    level = np.interp(v, [k[0] for k in K], [k[1] for k in K]) if K else np.full(n, S["vol"])
+    idx = np.clip(np.round(pos * sr).astype(np.int64), 0, max(0, len(x) - 1))
+    g = (level * level) * on
+    edge = np.diff(np.concatenate([[0], on.astype(np.int8), [0]])); f = int(0.005 * sr); ramp = np.linspace(0, 1, f, endpoint=False)
+    env = np.ones(n)
+    for s0 in np.flatnonzero(edge == 1):
+        m = min(f, n - s0); env[s0:s0 + m] = np.minimum(env[s0:s0 + m], ramp[:m])
+    for e0 in np.flatnonzero(edge == -1):
+        m = min(f, e0); env[e0 - m:e0] = np.minimum(env[e0 - m:e0], ramp[:m][::-1])
+    y = x[idx] * (g * env)[:, None] if len(x) else np.zeros((n, 2), dtype=np.float32)
+    with wave.open(dest, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+    return dest
+
+
 def sound_mix(out, P, data, cuts, total, sound):
+    """The video's sound: the voice through its preset with the evening under it (sound_mix0), and the added sound (P.snd)
+    under both, at its own place and volume line."""
+    base = sound_mix0(out, P, data, cuts, total, sound)
+    S = snd_norm((P or {}).get("snd"))
+    if not S:
+        return base
+    f = snd_file(out, S)
+    key = hashlib.md5((json.dumps(S, sort_keys=True) + json.dumps(cuts) + base + str(os.path.getmtime(base)) + str(total) + (f + str(os.path.getmtime(f)) if f else "")).encode()).hexdigest()[:8]
+    dest = f"{out}/sound_with_{key}.flac"
+    if os.path.exists(dest):
+        return dest
+    tr = snd_track(out, P, cuts, total, f"{out}/snd_{key}.wav")
+    sh(["ffmpeg", "-v", "error", "-y", "-i", base, "-i", tr, "-filter_complex",
+        "[0:a]aresample=48000,aformat=channel_layouts=stereo[v];[v][1:a]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0.97[o]", "-map", "[o]", "-t", f"{total:.4f}", "-ar", "48000", "-c:a", "flac", dest])
+    return dest
+
+
+def sound_mix0(out, P, data, cuts, total, sound):
     """The video's sound: the voice (already without its cuts) through its preset, with the evening's sound under it."""
     graph, irs = voice_graph(P); amb_key = (P or {}).get("sun") and float((P or {}).get("sunAmb") if (P or {}).get("sunAmb") is not None else 0.45) > 0
     sp = bool(float((P or {}).get("spOn") or 0))

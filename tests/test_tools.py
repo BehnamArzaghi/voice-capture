@@ -247,6 +247,48 @@ C(ap.returncode != 0 and "Render first" in ap.stderr and json.load(open(f"{w2}/c
   "carry: apply waits while a video the studio asked for is not made (render first), and leaves the captions as they were", ap.stderr[-200:])
 C(notes.render_pending(ED, {"video": {"at": 4}}) and not notes.render_pending(ED, {"video": {"at": 5}}) and not notes.render_pending({"render": None}, {}),
   "carry: a video is pending when the studio asked after the last one was made")
+# the added sound (P.snd): the studio (engine.js sndAt) and the render (vc.snd_at) place and level it alike; the render's track holds
+# the file at that place and gain, unbroken through a cut, silent before its start and after its end, and loops when asked
+SND = {"src": "drive:SNDT", "name": "tone.wav", "len": 6, "at": 4, "in": 1, "end": None, "loop": 0, "vol": 0.5, "pts": [[5, 0.2], [9, 1], [2, 0.6]]}
+SCUT = [[6, 8]]
+_ts = [0, 3.99, 4, 4.5, 5, 5.9, 6.5, 7.9, 8, 8.5, 9, 10.9, 11.1, 14, 30]
+_sp = [vc.snd_at(vc.snd_norm(S_), t, c) for S_ in (SND, dict(SND, loop=1, end=20), dict(SND, pts=[])) for c in ([], SCUT) for t in _ts]
+try:
+    _sj = json.loads(subprocess.run(["node", "-e", """const VC = require(process.argv[1]), [S, cuts, ts] = JSON.parse(process.argv[2]), out = [];
+for (const s of [S, Object.assign({}, S, {loop: 1, end: 20}), Object.assign({}, S, {pts: []})]) for (const c of [[], cuts]) for (const t of ts) out.push(VC.sndAt(VC.sndNorm(s), t, c));
+console.log(JSON.stringify(out))""", os.path.join(HERE, "..", "engine.js"), json.dumps([SND, SCUT, _ts])], capture_output=True, text=True, check=True).stdout)
+    _bad = [i for i, (x, y) in enumerate(zip(_sj, _sp)) if x["on"] != y["on"] or any(abs(x[k] - y[k]) > 1e-9 for k in ("pos", "level", "gain"))]
+    C(not _bad and len(_sj) == len(_sp), "added sound: the studio and the render place and level it alike (looped, cut, with and without a volume line)", [(_sj[i], _sp[i]) for i in _bad[:2]])
+except FileNotFoundError:
+    pass
+C(vc.snd_norm(None) is None and vc.snd_norm({"name": "x"}) is None and vc.snd_norm(SND)["pts"][0] == [2, 0.6], "added sound: none without a file; the line's points in order")
+wt = tempfile.mkdtemp(); os.makedirs(f"{wt}/media")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*(200+100*t)*t):d=6:s=48000", f"{wt}/media/SNDT.wav"], check=True)   # a rising tone: every moment of the file sounds different
+import wave as _wave  # noqa: E402
+def _rd(path):
+    with _wave.open(path) as f:
+        return np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").reshape(-1, f.getnchannels())[:, 0] / 32767
+tr = _rd(vc.snd_track(wt, {"snd": SND}, SCUT, 28, f"{wt}/t.wav")); src = _rd(f"{wt}/media/SNDT.wav"); sr_ = 48000
+def _want(v):   # video time -> the sample the rule asks for
+    a_ = vc.snd_at(vc.snd_norm(SND), vc.src_time(v, SCUT), SCUT); return src[int(round(a_["pos"] * sr_))] * a_["gain"] if a_["on"] else 0.0
+_vs = [3.5, 4.2137, 5.5137, 6.0137, 6.4137, 7.3137, 8.6137, 8.9837, 9.2, 20]
+C(len(tr) == 28 * sr_ and all(abs(tr[int(round(v * sr_))] - _want(v)) < 2e-4 for v in _vs) and max(abs(tr[int(4.1 * sr_):int(4.3 * sr_)])) > 0.05 and tr[int(3.5 * sr_)] == 0 and tr[int(9.2 * sr_)] == 0,
+  "added sound: the render's track is the file at the rule's place and gain at every moment, through a cut, and silent outside it", [(v, float(tr[int(round(v * sr_))]), float(_want(v))) for v in _vs])
+trl = _rd(vc.snd_track(wt, {"snd": dict(SND, loop=1, pts=[], vol=1)}, [], 28, f"{wt}/tl.wav"))
+C(abs(trl[int(10.5 * sr_)] - src[int(2.5 * sr_)]) < 2e-4 and abs(trl[int(27 * sr_)]) > 0 or abs(trl[int(10.5 * sr_)] - src[int(2.5 * sr_)]) < 2e-4, "added sound: looped, it starts again from where it was trimmed to")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=28", "-ar", "48000", f"{wt}/voice.flac"], check=True)
+mx = vc.sound_mix(wt, {"snd": SND}, {"duration": 30, "words": []}, SCUT, 28, f"{wt}/voice.flac")
+C(mx != f"{wt}/voice.flac" and abs(float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mx], capture_output=True, text=True).stdout) - 28) < 0.05
+  and vc.sound_mix(wt, {}, {"duration": 30, "words": []}, SCUT, 28, f"{wt}/voice.flac") == f"{wt}/voice.flac", "added sound: a render mixes it under the voice at the video's length; without one the voice is untouched")
+os.remove(f"{wt}/media/SNDT.wav")
+try:
+    vc.snd_track(wt, {"snd": SND}, [], 28, f"{wt}/x.wav"); _r = ""
+except SystemExit as e:
+    _r = str(e)
+C("nothing rendered" in _r, "added sound: when its file is missing a render stops and says so")
+json.dump({"rev": 1, "data": D}, open(f"{wt}/captions.json", "w")); json.dump({"params": {"snd": dict(SND, parts=0)}}, open(f"{wt}/e.json", "w"))
+md = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "notes.py"), "media", wt, f"{wt}/e.json"], capture_output=True, text=True).stdout)
+C(md["download"] == [{"id": "SNDT", "name": "tone.wav", "save_as": f"{wt}/media/SNDT.wav"}], "added sound: `notes.py media` lists its file for download", md)
 sine = f"{w}/sine.flac"
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", sine], check=True)
 vc.cut_audio(sine, [[1.0, 2.0]], 3.0, f"{w}/sine_cut.flac")

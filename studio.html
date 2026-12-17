@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=61"></script>
-<link rel="stylesheet" href="arzaghi.css?v=61">
-<link rel="stylesheet" href="app.css?v=61">
-<link rel="stylesheet" href="transcript.css?v=61">
+<script src="arzaghi.js?v=62"></script>
+<link rel="stylesheet" href="arzaghi.css?v=62">
+<link rel="stylesheet" href="app.css?v=62">
+<link rel="stylesheet" href="transcript.css?v=62">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -319,13 +319,13 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=61"></script>
-<script src="shared.js?v=61"></script>
-<script src="engine.js?v=61"></script>
-<script src="viavoce.tokens.js?v=61"></script>
-<script src="viavoce.js?v=61"></script>
-<script src="glyphs.js?v=61"></script>
-<script src="sunset.js?v=61"></script>
+<script src="config.js?v=62"></script>
+<script src="shared.js?v=62"></script>
+<script src="engine.js?v=62"></script>
+<script src="viavoce.tokens.js?v=62"></script>
+<script src="viavoce.js?v=62"></script>
+<script src="glyphs.js?v=62"></script>
+<script src="sunset.js?v=62"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -360,8 +360,8 @@ function setP(patch, record = true) {
   if (record) pushHist();
   P = Object.assign({}, P, patch); syncUI(); rebuild();
 }
-const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds"];  // per-recording settings: kept when the look changes, never saved in a look
-const kept = () => ({ edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, styles: P.styles, sunKeys: P.sunKeys, sunHolds: P.sunHolds, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd, adds: P.adds });
+const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "styles", "sunKeys", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];  // per-recording settings: kept when the look changes, never saved in a look
+const kept = () => ({ snd: P.snd, edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, styles: P.styles, sunKeys: P.sunKeys, sunHolds: P.sunHolds, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd, adds: P.adds });
 function applyPreset(name) { setP(Object.assign(VC.params({ preset: name }), kept())); }
 function diff() {
   const base = VC.params({ preset: P.preset }), out = { preset: P.preset };
@@ -392,6 +392,7 @@ function recipe() {
   if (Object.keys(P.breaks || {}).length) d.breaks = P.breaks;  // phrases and joined words set in the transcript
   if (Object.keys(P.punctAdd || {}).length) d.punctAdd = P.punctAdd;  // punctuation added in the transcript
   if (Object.keys(P.adds || {}).length) d.adds = P.adds;  // words added where Claude heard none (VC.expand puts them in)
+  if (P.snd && P.snd.src) d.snd = P.snd;  // the added sound under the voice (track.js; VC.sndAt places and levels it)
   return d;
 }
 $("undo").onclick = () => { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); };
@@ -1264,7 +1265,7 @@ function state(t) { $("saveState").textContent = t; }
 /* what the Library shows of this recording without downloading its edits: how much was changed here, and the themes it explores */
 function editSummary() {
   const n = (o) => Object.keys(o || {}).length, out = { times: n(P.times), cuts: (P.cuts || []).length, cutSec: +VC.cutLength(P.cuts || []).toFixed(1), spans: (P.spans || []).length, styles: (P.styles || []).length,
-    marks: n(P.marks), emph: n(P.edits), th: n(P.thEdits), deck: Array.isArray(P.deck) ? P.deck.length : 0, joins: n(P.breaks), punct: n(P.punctAdd), squeeze: +P.squeeze ? 1 : 0, adds: n(P.adds) };
+    marks: n(P.marks), emph: n(P.edits), th: n(P.thEdits), deck: Array.isArray(P.deck) ? P.deck.length : 0, joins: n(P.breaks), punct: n(P.punctAdd), squeeze: +P.squeeze ? 1 : 0, adds: n(P.adds), snd: P.snd && P.snd.src ? 1 : 0 };
   try {
     const cnt = {}, tl = thList(), cols = (data && data.themeColors) || [];
     for (let i = 0; i < data.words.length; i++) { if (data.words[i].fl || fixes[i] === "") continue; const k = effTh(i); if (k != null && tl[k]) cnt[k] = (cnt[k] || 0) + 1; }
@@ -1471,12 +1472,13 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=61"></script>
-<script src="studio-stage.js?v=61"></script>
-<script src="transcript.js?v=61"></script>
-<script src="deck.js?v=61"></script>
-<script src="timeline.js?v=61"></script>
-<script src="timing.js?v=61"></script>
-<script src="sound.js?v=61"></script>
+<script src="ui.js?v=62"></script>
+<script src="studio-stage.js?v=62"></script>
+<script src="transcript.js?v=62"></script>
+<script src="deck.js?v=62"></script>
+<script src="timeline.js?v=62"></script>
+<script src="timing.js?v=62"></script>
+<script src="sound.js?v=62"></script>
+<script src="track.js?v=62"></script>
 </body>
 </html>

@@ -1947,6 +1947,81 @@ async def t_audio(p, base):
 
 
 
+async def t_track(p, base):
+    """The added sound (track.js): a file under the voice, as a row of the timeline: uploaded, moved, trimmed, its volume line
+    drawn; played by the rule the render uses (VC.sndAt); read back from Drive at the next open."""
+    OPEN = "window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20"
+    wav = os.path.join(tempfile.mkdtemp(), "evening rain.wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=12", "-ac", "1", "-ar", "22050", wav], check=True)
+    TR = "window.__txi.track"
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, h, mob)
+        H.UPLOADS.clear(); H.SAVES.clear()
+        await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000)
+        await pg.evaluate("document.querySelector('#txswap').click()"); await pg.wait_for_timeout(500)
+        C(await pg.evaluate("document.querySelector('#tlsn').hidden && !!document.querySelector('#tlsnb .tile') && getComputedStyle(document.querySelector('#tllk')).top") == "84px",
+          f"track {name}: with no added sound there is no row, only the + sound tile; the other rows keep their places")
+        await pg.evaluate("au.currentTime = 3"); await pg.wait_for_timeout(200)
+        await pg.set_input_files("#tlsnf", wav); await pg.wait_for_function("window.__studio.P.snd && window.__studio.P.snd.src", timeout=15000); await pg.wait_for_timeout(500)
+        sn = await pg.evaluate("window.__studio.P.snd")
+        C(H.UPLOADS == ["evening rain.wav"] and sn["src"].startswith("drive:UP") and abs(sn["len"] - 12) < 0.1 and sn["at"] == 3 and sn["pts"] == [] and sn["vol"] == 0.5,
+          f"track {name}: a chosen file goes to Drive and starts at the playhead, at half level", [H.UPLOADS, sn])
+        lay = await pg.evaluate("""(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), row = r('#tlsn'), blk = r('.sndb'), pps = window.__txi.timeline.pps, lk = getComputedStyle(document.querySelector('#tllk')).top;
+            return [document.querySelector('#tlsn').hidden, Math.round(row.height), Math.abs(blk.width - 12 * pps) < 2, lk, !!document.querySelector('#tlsncv').width]; })()""")
+        C(lay == [False, 58, True, "146px", True], f"track {name}: the row sits under the voice, as long as the file; looks and slides move down", lay)
+        if not mob:
+            # a tap in the lane adds a point; a second; the line between them; a point drags; a tap on a point takes it away; undo
+            box = await pg.evaluate("(() => { const r = document.querySelector('.sndl').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+            await pg.mouse.click(box[0] + 40, box[1] + 4); await pg.wait_for_timeout(200)
+            await pg.mouse.click(box[0] + 120, box[1] + box[3] - 4); await pg.wait_for_timeout(200)
+            pts = await pg.evaluate("window.__studio.P.snd.pts")
+            C(len(pts) == 2 and pts[0][0] < pts[1][0] and pts[0][1] > 0.9 and pts[1][1] < 0.1, f"track {name}: taps in the lane put points on the volume line, high and low", pts)
+            mid = await pg.evaluate("(() => { const S = window.__txi.track.now(), t = (S.pts[0][0] + S.pts[1][0]) / 2, a = VC.sndAt(S, t, []); return [a.level, a.gain, (S.pts[0][1] + S.pts[1][1]) / 2]; })()")
+            C(abs(mid[0] - mid[2]) < 1e-6 and abs(mid[1] - mid[0] ** 2) < 1e-9, f"track {name}: the line is straight between its points; gain is the level squared", mid)
+            pr = await pg.evaluate("(() => { const r = document.querySelectorAll('.sndp')[1].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+            await pg.mouse.move(pr[0], pr[1]); await pg.mouse.down(); await pg.mouse.move(pr[0] + 30, pr[1] - 15, steps=4); await pg.mouse.up(); await pg.wait_for_timeout(200)
+            p2 = await pg.evaluate("window.__studio.P.snd.pts")
+            C(len(p2) == 2 and p2[1][0] > pts[1][0] and p2[1][1] > pts[1][1], f"track {name}: a point drags to another moment and level", [pts, p2])
+            hb = await pg.evaluate("(() => { const r = document.querySelector('.sndh').getBoundingClientRect(); return [r.left + 200, r.top + 6]; })()")
+            await pg.mouse.move(hb[0], hb[1]); await pg.mouse.down(); await pg.mouse.move(hb[0] + 50, hb[1], steps=4); await pg.mouse.up(); await pg.wait_for_timeout(200)
+            mv = await pg.evaluate("window.__studio.P.snd")
+            C(mv["at"] > 3.3 and abs((mv["pts"][0][0] - p2[0][0]) - (mv["at"] - 3)) < 0.02, f"track {name}: the bar moves the sound, its volume points with it", mv)
+            eb = await pg.evaluate("(() => { const r = document.querySelector('.sndb .edge.a').getBoundingClientRect(); return [r.left + 5, r.top + 30]; })()")
+            await pg.mouse.move(eb[0], eb[1]); await pg.mouse.down(); await pg.mouse.move(eb[0] + 40, eb[1], steps=4); await pg.mouse.up(); await pg.wait_for_timeout(200)
+            tr = await pg.evaluate("window.__studio.P.snd")
+            C(tr["at"] > mv["at"] and abs(tr["in"] - (tr["at"] - mv["at"])) < 0.02, f"track {name}: the left edge trims: it starts later and as far into the file", tr)
+            await pg.evaluate("document.querySelectorAll('.sndp')[0].dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, clientX: 5, clientY: 5, pointerId: 1})); document.querySelector('#tlsn').dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerId: 1}))")
+            await pg.wait_for_timeout(200)
+            C(len(await pg.evaluate("window.__studio.P.snd.pts")) == 1, f"track {name}: a tap on a point takes it away")
+            await pg.evaluate("document.querySelector('#txundo').click()"); await pg.wait_for_timeout(200)
+            C(len(await pg.evaluate("window.__studio.P.snd.pts")) == 2, f"track {name}: undo brings it back (the one history)")
+        # it plays with the voice, where and as loud as the rule says, and stops with it
+        await pg.evaluate("au.currentTime = 5; au.play()"); await pg.wait_for_timeout(1200)
+        st = await pg.evaluate(f"(() => {{ const T = {TR}, S = T.now(), a = VC.sndAt(S, au.currentTime, window.__txi.CUTS()); return [T.el.paused, Math.abs(T.el.currentTime - a.pos), Math.abs(T.el.volume - a.gain), a.on]; }})()")
+        C(st[0] is False and st[1] < 0.3 and st[2] < 0.05 and st[3], f"track {name}: it plays with the voice, at the file position and gain the rule gives", st)
+        await pg.evaluate("au.pause()"); await pg.wait_for_timeout(200)
+        C(await pg.evaluate(f"{TR}.el.paused"), f"track {name}: it stops with the voice")
+        await pg.evaluate("au.currentTime = 0.5"); await pg.wait_for_timeout(200); await pg.evaluate("au.play()"); await pg.wait_for_timeout(400)
+        C(await pg.evaluate(f"{TR}.el.paused && !au.paused"), f"track {name}: before its start it is silent while the voice plays"); await pg.evaluate("au.pause()")
+        await pg.wait_for_timeout(3200)
+        C(any('"snd"' in x and "evening rain.wav" in x for x in H.SAVES), f"track {name}: saved with the recording's edits")
+        await pg.screenshot(path=os.path.join(H.OUT, f"track-{name}.png"))
+        await pg.evaluate("[...document.querySelectorAll('#tlsnb .tile')].find(b => b.textContent === 'loop').click()"); await pg.wait_for_timeout(200)
+        C(await pg.evaluate("window.__studio.P.snd.loop === 1 && document.querySelector('.sndb').getBoundingClientRect().width > 13 * window.__txi.timeline.pps"), f"track {name}: loop carries it to the end of the video")
+        await pg.evaluate("[...document.querySelectorAll('#tlsnb .tile')].find(b => b.textContent === 'remove sound').click()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate(f"!window.__studio.P.snd && document.querySelector('#tlsn').hidden && {TR}.el.paused"), f"track {name}: remove takes the row away")
+        C(not errs, f"track {name}: no page errors", errs[:3]); await b.close()
+    # at the next open it is read back from Drive
+    b, pg, errs = await H.page(p, 1440, 900); H.EXTRA["SNDX"] = (wav, "audio/wav")
+    await pg.context.add_init_script(f"localStorage.setItem('vc2-pending:{H.AID}', JSON.stringify({{v: 1, audioId: '{H.AID}', base: 1, updatedAt: Date.now(), params: {{preset: 'Typewriter', snd: {{src: 'drive:SNDX', name: 'evening rain.wav', len: 12, at: 2, in: 1, end: 9, loop: 0, vol: 0.4, pts: []}}}}, fixes: {{}}}}))")
+    await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000)
+    await pg.wait_for_function(f"{TR}.state.pk && {TR}.state.src === 'drive:SNDX'", timeout=15000)
+    await pg.evaluate("document.querySelector('#txswap').click()"); await pg.wait_for_timeout(500)
+    rb = await pg.evaluate("(() => { const b = document.querySelector('.sndb').getBoundingClientRect(), pps = window.__txi.timeline.pps; return [Math.abs(b.width - 7 * pps) < 2, !document.querySelector('#tlsn').hidden]; })()")
+    C(rb == [True, True], "track: at the next open it is read from Drive and drawn from its start to its trimmed end", rb)
+    H.EXTRA.pop("SNDX", None); C(not errs, "track: no page errors on reopen", errs[:3]); await b.close()
+
+
 async def t_log(p, base):
     """LOG in the app's third tab: reads every device's files and the one-time import from Drive, writes only its own file,
     keeps unsaved words through a sign-out, and is capture-only on a phone."""
@@ -2022,7 +2097,7 @@ async def t_log(p, base):
     await pg.screenshot(path=os.path.join(H.OUT, "log-phone.png"))
     C(not errs, "no page errors on the phone", errs[:3]); await b.close()
 
-GROUPS = {"log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+GROUPS = {"track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

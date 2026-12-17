@@ -16,6 +16,7 @@
       <span class="tlfloat" id="tlfloat" role="group" aria-label="The marked stretch" hidden></span>
       <span class="sp"></span>
       <button class="tile" type="button" id="tlsq" aria-pressed="false" data-tip="smooth pauses\n\nEvery pause over a second is shortened in proportion: 3 s plays as 1.1 s, 6 s as 1.2 s, 20 s as 1.7 s. A tap again plays them as recorded.">smooth</button><button class="tile" type="button" id="tlpf" aria-pressed="false" data-tip="pauses\n\nFinds the long pauses and cuts them down, in one step.">pauses</button>
+      <span class="grp" id="tlsnb"></span>
       <span class="grp" id="tlevb" hidden></span>
       <span class="grp" id="tlsl"></span>
     </div>
@@ -28,6 +29,7 @@
       <div class="tlsel" id="tlsel" hidden></div>
       <div class="tlrow looks" id="tllk"></div>
       <div class="tlrow slides" id="tlsd"></div>
+      <div class="tlrow snd" id="tlsn" hidden aria-label="The added sound: drag its bar to move it, its edges to trim it; tap its lane for a volume point"></div>
       <div class="tlrow evening" id="tlev" hidden></div>
       <i class="tlph" id="tlph"></i>
     </div></div>
@@ -110,7 +112,7 @@
         "data-tip": `${ln}\n\n${tc(s.startMs / 1000)} → ${tc(e / 1000)}${s.title ? " · " + s.title : ""}. Tap for its card; drag it, or its edges.` },
         h("b", {}, ln), h("span", {}, s.title || s.kicker || (s.media && s.media.name) || ""), h("span", { class: "edge a" }), h("span", { class: "edge b" }));
     }));
-    evening();
+    evening(); if (X.track) X.track.draw();
     // cuts
     // smoothed pauses: drawn faint, under the cuts; they follow the words, so they have no edges to drag
     const mine = P.cuts || [], auto = +P.squeeze ? AC.filter((c) => !mine.some((o) => o[0] < c[1] && o[1] > c[0])) : [];
@@ -187,6 +189,7 @@
     const w = vw(); if (!w || !TL.pps || TX.view !== "video") return;
     const dpr = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(TOP * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(TOP * dpr); cv.style.width = w + "px"; cv.style.height = TOP + "px"; }
+    if (X.track) X.track.paint();
     const g = cv.getContext("2d"), I = X.INK, pps = TL.pps, sl = tlv.scrollLeft, t0 = sl / pps, t1 = (sl + w) / pps, x = (t) => t * pps - sl;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, TOP);
     const lab = css("--font-label-role") || "sans-serif", body = css("--font-body-role") || "serif";
