@@ -126,9 +126,11 @@
   // ---------- the evening (on the Sunset ground): the hour across the recording as a band of its colours, the hours set by hand
   // (P.sunKeys) as markers to drag along it or tap for their phase, and the paragraphs as marks that wait for a tap when held
   // (P.sunHolds). "+ phase" sets the hour at the playhead; "hold all" makes every paragraph wait.
+  const phases = () => +P.sun === 2 ? SUN.desertPhases : SUN.PHASES;
+  const phaseColors = () => +P.sun === 2 ? ["#ffb386","#12669d","#c95233","#171936","#ffb386"] : PHC;
   const PHC = ["#f6a21c", "#e8743a", "#c45a8a", "#5a3cb8", "#1d2346"];
   const hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-  function hourCol(u) { const U = SUN.PH_U; let i = 0; while (i < U.length - 2 && u > U[i + 1]) i++; const f = clamp((u - U[i]) / (U[i + 1] - U[i]), 0, 1), a = hx(PHC[i]), b = hx(PHC[i + 1]);
+  function hourCol(u) { const U = SUN.PH_U; let i = 0; while (i < U.length - 2 && u > U[i + 1]) i++; const f = clamp((u - U[i]) / (U[i + 1] - U[i]), 0, 1), a = hx(phaseColors()[i]), b = hx(phaseColors()[i + 1]);
     return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",")})`; }
   const keysNow = () => (Array.isArray(P.sunKeys) ? P.sunKeys : []).map((k) => [+k[0], +k[1]]).filter((k) => isFinite(k[0]) && isFinite(k[1])).sort((x, y) => x[0] - y[0]);
   const setKeys = (K, label, key) => X.look({ sunKeys: K.map(([t, u]) => [Math.round(t * 100) / 100, Math.round(u * 1000) / 1000]) }, label, key);
@@ -137,20 +139,20 @@
     const ev = $("#tlev"), bar = $("#tlevb"), on = !!(window.SUN && +P.sun && typeof scene !== "undefined" && scene);
     ev.hidden = bar.hidden = !on; if (!on) { ev.replaceChildren(); return; }
     const dur = X.DUR(), pps = TL.pps, n = 40, st = [];
-    for (let k = 0; k <= n; k++) { const t = (dur * k) / n; st.push(`${hourCol(SUN.hourAt(scene, t))} ${((100 * k) / n).toFixed(1)}%`); }
+    for (let k = 0; k <= n; k++) { const t = (dur * k) / n; st.push(`${hourCol(SUN.pictureHour(scene, t))} ${((100 * k) / n).toFixed(1)}%`); }
     const band = h("i", { class: "evband", style: `width:${dur * pps}px;background:linear-gradient(90deg,${st.join(",")})`, "aria-hidden": "true" });
     const K = keysNow(), A = X.paraStarts(), held = new Set(X.holdsOn());
-    const marks = K.map(([t, u], k) => { const pi = SUN.phaseIndex(u), b = h("button", { type: "button", class: "skey", "data-k": k, style: `left:${t * pps}px;--c:${PHC[pi]}`,
-      "data-tip": `${SUN.PHASES[pi]} · ${X.tc(t)}\n\nThe hour is set here. Drag it along the evening; a tap chooses its phase or takes it away.` }, h("span", {}, SUN.PHASES[pi])); keyDrag(b, k); return b; });
+    const marks = K.map(([t, u], k) => { const pi = SUN.phaseIndex(u), b = h("button", { type: "button", class: "skey", "data-k": k, style: `left:${t * pps}px;--c:${phaseColors()[pi]}`,
+      "data-tip": `${phases()[pi]} · ${X.tc(t)}\n\nThe hour is set here. Drag it along the evening; a tap chooses its phase or takes it away.` }, h("span", {}, phases()[pi])); keyDrag(b, k); return b; });
     const holds = A.map((t, k) => { if (k < 1) return null; const on2 = held.has(k), b = h("button", { type: "button", class: "shold" + (on2 ? " on" : ""), "aria-pressed": String(on2), style: `left:${t * pps}px`,
       "aria-label": `paragraph ${k + 1} ${on2 ? "waits" : "plays on"}`, "data-tip": `paragraph ${k + 1}\n\n${on2 ? "Playback waits here for a tap. A tap here lets it play on." : "Plays straight on. A tap here makes playback wait for a tap."}` });
       b.innerHTML = `<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="1" width="3" height="10" rx=".6" fill="currentColor"/><rect x="6" y="1" width="3" height="10" rx=".6" fill="currentColor"/></svg>`;
       b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.onclick = (e) => { e.stopPropagation(); toggleHold(k); }; return b; }).filter(Boolean);
-    ev.replaceChildren(h("span", { class: "tlname" }, "evening"), band, ...holds, ...marks);
+    ev.replaceChildren(h("span", { class: "tlname" }, +P.sun === 2 ? "day" : "evening"), band, ...holds, ...marks);
     if (!bar.firstChild) {
       const add = h("button", { class: "tile", type: "button", id: "tlevadd", "data-tip": "+ phase\n\nSets the hour at the playhead to the nearest phase; tap the marker to choose another." }, "+ phase");
-      add.onclick = () => { const t = au.currentTime || 0, u = SUN.PH_U[SUN.phaseIndex(SUN.hourAt(scene, t))], K2 = keysNow().filter((k) => Math.abs(k[0] - t) > 0.3); K2.push([t, u]);
-        setKeys(K2, `evening · ${SUN.PHASES[SUN.phaseIndex(u)]} at ${X.tc(t)}`); requestAnimationFrame(() => { const i = keysNow().findIndex((k) => Math.abs(k[0] - t) < 0.02); const el = $(`#tlev .skey[data-k="${i}"]`); if (el) openKey(i, el); }); };
+      add.onclick = () => { const t = au.currentTime || 0, u = SUN.PH_U[SUN.phaseIndex(SUN.pictureHour(scene, t))], K2 = keysNow().filter((k) => Math.abs(k[0] - t) > 0.3); K2.push([t, u]);
+        setKeys(K2, `evening · ${phases()[SUN.phaseIndex(u)]} at ${X.tc(t)}`); requestAnimationFrame(() => { const i = keysNow().findIndex((k) => Math.abs(k[0] - t) < 0.02); const el = $(`#tlev .skey[data-k="${i}"]`); if (el) openKey(i, el); }); };
       const all = h("button", { class: "tile", type: "button", id: "tlevall", "aria-pressed": "false", "data-tip": "hold all\n\nEvery paragraph waits for a tap before it plays. A tap again lets them all play on." }, "hold all");
       all.onclick = () => X.look({ sunHolds: P.sunHolds === "all" ? [] : "all" }, P.sunHolds === "all" ? "paragraphs · play on" : "paragraphs · each waits");
       bar.append(add, all);
@@ -169,14 +171,14 @@
     b.addEventListener("pointermove", (e) => { if (!D) return; if (!(e.buttons & 1) && e.pointerType !== "touch") { end(e); return; } const dx = e.clientX - D.x; if (Math.abs(dx) > 4) D.moved = true;
       if (D.moved) { D.t = clamp(D.t0 + dx / TL.pps, 0, X.DUR()); b.style.left = D.t * TL.pps + "px"; } });
     const end = (e) => { if (!D) return; const d = D; D = null;
-      if (d.moved && d.t != null) { const K = keysNow(); K[k] = [d.t, K[k][1]]; setKeys(K, `evening · ${SUN.PHASES[SUN.phaseIndex(K[k][1])]} to ${X.tc(d.t)}`); }
+      if (d.moved && d.t != null) { const K = keysNow(); K[k] = [d.t, K[k][1]]; setKeys(K, `evening · ${phases()[SUN.phaseIndex(K[k][1])]} to ${X.tc(d.t)}`); }
       else openKey(k, b); };
     b.addEventListener("pointerup", end); b.addEventListener("pointercancel", () => { D = null; draw(); }); b.addEventListener("lostpointercapture", (e) => { if (D) end(e); });
   }
   function openKey(k, el) {
     closeKey(); const K = keysNow(); if (!K[k]) return; const pi = SUN.phaseIndex(K[k][1]);
     const card = h("div", { class: "skcard", role: "group", "aria-label": "The hour here" });
-    SUN.PHASES.forEach((nm, i) => { const c = h("button", { type: "button", "aria-pressed": String(i === pi), style: `--c:${PHC[i]}` }, h("i", {}), nm);
+    phases().forEach((nm, i) => { const c = h("button", { type: "button", "aria-pressed": String(i === pi), style: `--c:${phaseColors()[i]}` }, h("i", {}), nm);
       c.addEventListener("pointerdown", (e) => e.stopPropagation()); c.onclick = (e) => { e.stopPropagation(); const K2 = keysNow(); K2[k] = [K2[k][0], SUN.PH_U[i]]; setKeys(K2, `evening · ${nm} at ${X.tc(K2[k][0])}`); closeKey(); }; card.append(c); });
     const rm = h("button", { type: "button", class: "rm" }, "remove"); rm.addEventListener("pointerdown", (e) => e.stopPropagation());
     rm.onclick = (e) => { e.stopPropagation(); const K2 = keysNow(); K2.splice(k, 1); setKeys(K2, "evening · hour removed"); closeKey(); }; card.append(rm);

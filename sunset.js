@@ -43,14 +43,15 @@
   const num = (v, d) => (v === undefined || v === null || v === '' || isNaN(+v) ? d : +v);
   function styleFrom(P) {
     const v = {}; for (const [k, d] of Object.entries(KEYS)) v[k] = P[k] === undefined ? d : P[k];
-    const key = JSON.stringify(v); if (key === SKEY) return S; SKEY = key;
+    const key = P.sun + JSON.stringify(v); if (key === SKEY) return S; SKEY = key;
     const s = Object.assign({}, DEF, macro(MACROS.sunTex, num(v.sunTex, .55)), macro(MACROS.sunNight, num(v.sunNight, .7)), macro(MACROS.sunFlow, num(v.sunFlow, .6)));
+    if (+P.sun === 2 && !v.sunPal) s.palette = 'umber';
     if (v.sunPal && PAL[v.sunPal]) s.palette = v.sunPal;
     s.wind *= num(v.sunWind, 1); s.mist = num(v.sunMist, 1); s.life = num(v.sunLife, 1); s.seed = num(v.sunSeed, 492) | 0;
     s.wordTex = num(v.sunWordTex, 0); s.couple = clamp(num(v.sunCouple, 0), 0, 1); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
     s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
     if (s.pix !== S.pix) want.resize = true;
-    S = s; LAYKEY = ''; return S;
+    s.desert = +P.sun === 2; want.scene = true; S = s; LAYKEY = ''; return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
   function hash(i, j) {
@@ -179,6 +180,7 @@ void main(){
 precision highp float;
 in vec2 v; out vec4 o;
 uniform sampler2D uScene,uText,uFore;
+uniform float uDesert;
 uniform vec3 uL1,uL2,uAmb; uniform vec4 uL1c,uL2c,uMist;
 uniform vec2 uTexel,uMistY,uScTexel;
 uniform float AR,uLit,uContrast,uDepth,uTrans,uRim;
@@ -228,6 +230,13 @@ void main(){
     bg=min(bg+gc*(g1.a*.45+g2.a*.9)*uHot*fl*(1.-uTrans),vec3(1.));
     float ed=1.-smoothstep(.55,.95,tx.a); tx.a*=step(h1(scell+floor(uT*9.))*ed*.9,tx.a*.9);   // the edges burn away and back
   }
+  // On bright, moving sand a dark keyline keeps a whole letter in one ink.
+  if(uDesert>0. && uContrast>1.){
+    vec2 dx=vec2(uTexel.x,0.)*uRim, dy=vec2(0.,uTexel.y)*uRim;
+    float stroke=max(max(texture(uText,tv+dx).a,texture(uText,tv-dx).a),
+                     max(texture(uText,tv+dy).a,texture(uText,tv-dy).a));
+    bg=mix(bg,vec3(.048,.025,.073),stroke*min(.88,(uContrast-1.)*.28));
+  }
   if(tx.a<.004&&ia<.004){ o=vec4(bg,1.); return; }
   vec2 p=vec2(tv.x*AR,tv.y);
   vec3 alb=tx.rgb/max(tx.a,.001);
@@ -243,7 +252,7 @@ void main(){
   // the ground behind the word, a little blurred so a letter keeps one tone
   vec3 b=bg*.4; b+=texture(uScene,sv+vec2(uScTexel.x*3.,0.)).rgb*.15; b+=texture(uScene,sv-vec2(uScTexel.x*3.,0.)).rgb*.15;
   b+=texture(uScene,sv+vec2(0.,uScTexel.y*3.)).rgb*.15; b+=texture(uScene,sv-vec2(0.,uScTexel.y*3.)).rgb*.15;
-  float lb=lum(b),lt=lum(wc),want=uContrast;
+  float lb=uDesert>0.?min(.085,lum(b)):lum(b),lt=lum(wc),want=uContrast;
   if(want>1.){
     float up=want*(lb+.05)-.05, dn=(lb+.05)/want-.05, cr=(max(lt,lb)+.05)/(min(lt,lb)+.05);
     if(cr<want){
@@ -690,14 +699,149 @@ void main(){
 
   /* ---------- passes ---------- */
   const warmOf = (c) => { const w = mv('warmth'); return [c[0], c[1] * (1 - (w - 1) * .28), c[2] * (1 - (w - 1) * .6)]; };
-  function sceneFrame(u, k) {
+  // Infinite Desert. Dawn to dawn, at most three minutes per day. Manual phase
+  // marks take over the whole recording, just as they do in the meadow.
+  const desertPhases = ['dawn', 'noon', 'sunset', 'midnight', 'first light'];
+  function pictureHour(scene, t) {
+    if (+scene.P.sun !== 2 || scene.P.sunKeys?.length) return hourAt(scene, t);
+    const start = scene.onsets?.[0] || 0;
+    return Math.max(0, t - start) / Math.min(180, Math.max(1, (scene.duration || 180) - start)) % 1;
+  }
+  // Zenith, horizon, slip face, sunlit sand, crest, light.
+  const dawn = ['#45436e','#ffb386','#582e48','#d57550','#ffd28c','#fff1c6'];
+  const desertColors = [dawn,
+    ['#12669d','#fae6c1','#873632','#df7532','#ffe09d','#fffceb'],
+    ['#413966','#ff9c55','#421f38','#c95233','#ffbc66','#ffde92'],
+    ['#070d24','#38406a','#090a1b','#252c50','#68729a','#c2dcff'], dawn
+  ].map(row => row.map(hex3));
+  function desert(g, u, seconds, air, foreground) {
+    const [i, f] = phaseAt(u), blend = x => x*x*(3-2*x);
+    const [blue, sky, dark, sand, rim, light] = desertColors[i].map((c,j) => mix(c, desertColors[i+1][j], blend(f)));
+    // Mix the high bits of the world index too. Only the visible ridges exist.
+    const rand = (n,j) => .5 + .5*hash(n, j + Math.imul(Math.floor(n/4294967296), 7919));
+    const noise = (x,j) => { const n = Math.floor(x); return lerp(rand(n,j), rand(n+1,j), blend(x-n)); };
+    const z = seconds * 11, eye = 60*Math.sin(seconds*.051) + 24*Math.sin(seconds*.109);
+    const h = 405 + 8*Math.sin(seconds*.083), focal = 680;
+    const cloud = noise(air/23,90), dust = blend(clamp((noise(air/34,81)-.55)*3))*S.mist;
+    const storm = blend(clamp((cloud-.62)*3)), night = clamp(1-Math.abs(u-.74)*4.25);
+    const haze = mix(sky, sand, clamp(.4*dust)), cloudColor = mix(light, dark, .22+.57*storm);
+    const gradient = (y,b,a,c) => { const grad = g.createLinearGradient(0,y,0,b);
+      grad.addColorStop(0,css(a)); grad.addColorStop(1,css(c)); return grad; };
+    g.save();
+    g.fillStyle = gradient(0,h,mix(blue,dark,storm*.55),haze); g.fillRect(0,0,W,H);
+    const sunX = W*(.21+.58*Math.sin(Math.PI*u)**2), sunY = h-100-203*Math.sin(TAU*u);
+    const disc = (x,y,r,c,a) => {
+      const glow = g.createRadialGradient(x,y,0,x,y,r);
+      glow.addColorStop(0,rgba(c,a)); glow.addColorStop(1,rgba(c,0));
+      g.fillStyle = glow; g.fillRect(x-r,y-r,r*2,r*2);
+    };
+    if (night) for (let j=0; j<W*S.life; j++) {
+      const x = W*rand(j,11), y = h*rand(j,12), size = .9+2.4*rand(j,13)**6;
+      g.fillStyle = rgba(light,night*(1-y/h)*(.74+.23*Math.sin(seconds+j)));
+      g.fillRect(x,y,size,size);
+    }
+    const sx = lerp(sunX,W*(.2+.5*(u-.5)),night), sy = lerp(sunY,h-232*night,night);
+    for (const [x,y,r,a] of [[sunX,sunY,26,1-night], [W*(.2+.5*(u-.5)), h-232*night,17,night]]) {
+      if (a <= 0) continue;
+      disc(x,y,410,light,a*(.64-.36*night));
+      g.fillStyle = rgba(light,a); g.beginPath(); g.arc(x,y,r,0,TAU); g.fill();
+    }
+    // Wind carries tapered banks across the sky in three depth planes.
+    for (let layer=0; layer<3; layer++) {
+      const shift = air*(4+layer*4), first = Math.floor(shift/300);
+      for (let n=first-2; n<first+W/300+2; n++) {
+        const id = n*3+layer, x = n*300-shift, y = 25+rand(id,24)*285;
+        const a = clamp((cloud+.23-rand(id,25))*2);
+        if (!a) continue;
+        g.save(); g.translate(x,y); g.scale(.5+rand(id,27),(.3+storm)*(1-y/410));
+        let d = 'M-270 0', prev = 0;
+        for (let j=1; j<=18; j++) {
+          const top = -Math.sin(j*Math.PI/18)*(20+rand(id,j+30)*58);
+          d += ' q15 -12 30 '+(top-prev)+' ';
+          prev = top;
+        }
+        g.fillStyle = rgba(cloudColor,a*(.28+.4*storm)); g.fill(new Path2D(d+' Q60 14 -270 0Z')); g.restore();
+      }
+    }
+    for (let l=0;l<3;l++) {
+      let d='M-4 '+H;
+      for (let x=-4;x<W+10;x+=7) {
+        const p=x+z*(.027+l*.016)+eye*.14;
+        const y=h+18*l-80*noise(p/154,51+l)-27*noise(p/38,61+l)-11*noise(p/10,71+l);
+        d+=' L'+x+' '+y;
+      }
+      g.fillStyle=css(mix(dark,haze,.65-.19*l)); g.fill(new Path2D(d+' V900Z'));
+    }
+    // Project SVG crest paths from fixed world coordinates. As each crest passes
+    // below the frame its replacement is already visible through the horizon haze.
+    for (let n=Math.floor(z/82)+24;n>=Math.floor(z/82);n--) {
+      const depth=n*82+rand(n,1)*28-z;
+      if (depth<28) continue;
+      const scale=focal/depth, base=h+scale*(85+5*Math.sin(seconds*.14));
+      const span=122+rand(n,2)*271, offset=span*rand(n,3)*TAU, amp=12+rand(n,4)*27;
+      const crest=x=>{
+        const a=(x/scale+eye+offset)/span*3.3;
+        return base-scale*(amp*(.50+.50*Math.cos(a+.36*Math.sin(a)))*(.72+.4*noise(a/4,n))+7*Math.sin(1.41*a+offset));
+      };
+      const fog=clamp((depth/1440)**.84+.34*dust);
+      const shade=mix(dark,haze,fog), lit=mix(sand,haze,fog), edge=mix(rim,haze,fog);
+      const step=Math.min(32,Math.max(5,scale*span/42));
+      let d='M-5 '+crest(-5);
+      for(let x=-5+step;x<W+step;x+=step) d+=' L'+x+' '+crest(x);
+      const ridge=new Path2D(d+' V1500 H-5Z');
+      g.save(); g.clip(ridge);
+      g.fillStyle=gradient(base-amp*scale,base+scale*24,mix(edge,lit,.2),mix(lit,shade,.36)); g.fillRect(0,0,W,H);
+      // A curved slip face falls away from each summit, with a softer reflected foot.
+      const pitch=span*scale*TAU/3.3;
+      for(let k=Math.floor((eye+offset)*scale/pitch)-2;k<(W+(eye+offset)*scale)/pitch+2;k++) {
+        const x=k*pitch-(eye+offset)*scale, y=crest(x), w=pitch*(.21+.13*rand(n,k+100));
+        g.save(); g.translate(x,y); g.scale(w*(rand(n,5)<.24 ? -1 : 1),scale*amp);
+        g.fillStyle=gradient(0,1.6,shade,mix(shade,lit,.58));
+        g.fill(new Path2D('M0 0 C.16 .38 -.12 .78 -.76 1.35 Q.62 1.54 1.5 .48 L1.5 -2 H0Z'));
+        g.restore();
+      }
+      if(scale>1.6) {
+        g.lineWidth=Math.min(4,scale*.48); g.strokeStyle=rgba(shade,.43*clamp((scale-1.6)/3));
+        for(let j=1;j<36;j++){
+          let line='';
+          for(let x=-4;x<W+24;x+=22){
+            const y=crest(x)+scale*(j*1.3+.64*Math.sin(x/scale*.15+j*.37+offset)+.04*j*j);
+            line+=(x===-4?'M':' L')+x+' '+y;
+          }
+          g.stroke(new Path2D(line));
+        }
+      }
+      g.strokeStyle=rgba(edge,.77); g.lineWidth=Math.min(5,scale*.68); g.stroke(new Path2D(d)); g.restore();
+    }
+    g.fillStyle=rgba(dark,storm*.25); g.fillRect(0,0,W,H);
+    for(let j=0;j<12;j++) {
+      const y=h+18+j*19, x=W*(.5+.58*Math.sin(air*.073+j*7));
+      g.save(); g.translate(x,y+wordLean(x,y)*80); g.scale(1,.09);
+      disc(0,0,W*.65,haze,(.07+.22*dust)*S.mist); g.restore();
+    }
+    const grains=foreground||g;
+    grains.fillStyle=rgba(rim,.24+.2*dust);
+    for(let j=0;j<130*S.life;j++){
+      const x=((rand(j,76)*W+air*(48+rand(j,77)*140))%(W+30))-15;
+      const y=h+rand(j,78)*550+13*Math.sin(air+j)+70*wordLean(x,h+rand(j,78)*550);
+      grains.fillRect(x,y,2+6*dust,1.6);
+    }
+    g.restore();
+    return { L1:[sx,sy,630,...light,1.2-.8*night], L2:[W*.5,-240,1600,...sky,.95],
+      swc:[sx,h],mist:haze,mistA:.24*S.mist,horizon:h,halo:.12 };
+  }
+
+  function sceneFrame(u, k, flight) {
     if (want.resize) resize();
-    if (LAYKEY !== S.seed + ':' + W) layout();
+    if (!S.desert && LAYKEY !== S.seed + ':' + W) layout();
     FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
     gF.setTransform(1, 0, 0, 1, 0, 0); gF.clearRect(0, 0, RW, RH);
     for (const g of [gA, gD, gF]) g.setTransform(RW / W, 0, 0, RH / H, 0, 0);
     windFeel(); BOIL = mv('boil') * 1.5;
-    R = meadow(u);
+    if (S.desert) {
+      gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
+      R = desert(gA, u, flight, flight*S.wind, gF);
+    } else R = meadow(u);
     up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
     const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
     const hue = HUES[S.swirlHue === 'auto' ? AUTO_HUE[pi % 5] : S.swirlHue] || HUES.fire, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6);
@@ -725,11 +869,11 @@ void main(){
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
     gl.useProgram(comp); gl.viewport(0, 0, tw, th);
     const pal = PAL[S.palette] || PAL.umber, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6), a = pal.amb.map((x) => x / mv('shadow'));
-    gl.uniform1f(UCo('AR'), W / H);
+    gl.uniform1f(UCo('AR'), W / H); gl.uniform1f(UCo('uDesert'), S.desert ? 1 : 0);
     gl.uniform3f(UCo('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
     gl.uniform3f(UCo('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
     gl.uniform3f(UCo('uAmb'), a[0], a[1], a[2]); gl.uniform4f(UCo('uMist'), R.mist[0], R.mist[1], R.mist[2], R.mistA);
-    gl.uniform2f(UCo('uMistY'), (Y0 + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
+    gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
     gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
     gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
     gl.uniform1f(UCo('uCouple'), S.couple); gl.uniform1f(UCo('uGust'), (gustNow() - .4) * S.react); gl.uniform4f(UCo('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
@@ -794,6 +938,11 @@ void main(){
 
   /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */
   function plain(ctx, scene, t, raw) {
+    if (S.desert) {
+      ctx.save(); ctx.scale(scene.W/W,scene.H/H);
+      desert(ctx, pictureHour(scene,t), t, t*S.wind); ctx.restore();
+      return raw(ctx,scene,t);
+    }
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
     ctx.save(); const g = ctx.createLinearGradient(0, 0, 0, y0); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
     ctx.fillStyle = g; ctx.fillRect(0, 0, sw, y0); ctx.fillStyle = css(mix(K.j, [0, 0, 0], .55)); ctx.fillRect(0, y0, sw, sh - y0); ctx.restore();
@@ -804,6 +953,7 @@ void main(){
      raw(ctx, scene, t) draws the captions with no ground of their own and returns their boxes. In the studio the meadow moves on
      the wall clock at the look's hold (12 drawings a second at hold 2) and the words at the page's rate; in a render (no clock)
      both follow the recording's time, so a render repeats exactly. */
+  let flight = 0;
   function draw(ctx, scene, t, raw) {
     styleFrom(scene.P || {});
     const cv = ctx.canvas, nW = Math.round(H * scene.W / scene.H);
@@ -812,13 +962,14 @@ void main(){
     if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw);
     if (!Object.keys(CELS).length) bootCels();
     const render = typeof root.vcChunk === 'function', now = render ? t : performance.now() / 1000;
-    const jump = lastT == null || Math.abs(t - lastT) > .6;            // a seek: no rings for the words it lands among
+    const previous = lastT, jump = lastT == null || Math.abs(t - lastT) > .6;            // a seek: no rings for the words it lands among
     const dt = lastT == null ? 0 : clamp(render ? t - lastT : now - lastNow, 0, render ? 1 : .1); lastNow = now; lastT = t;
     clock += dt; wc += dt * S.wind;
-    let u = hourAt(scene, t), k = 0;
+    if (S.desert) flight = render || jump ? t : flight + (t === previous ? dt : t - previous);
+    let u = pictureHour(scene, t), k = 0;
     if (turn) { turn.t += dt / TRANS_DUR; if (turn.t >= 1) turn = null; else { if (turn.t < .5) u = turn.from; k = Math.pow(Math.sin(Math.PI * turn.t), 1.3); } }
     const step = Math.max(1, S.hold) / 24, clk = render ? t : now;
-    if (!R || want.resize || want.scene || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k); lastScene = clk; want.scene = false; SUN.u = u; }
+    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, flight); lastScene = clk; want.scene = false; SUN.u = u; }
     // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
     const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
     if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
@@ -839,7 +990,7 @@ void main(){
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
-    hourAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
+    hourAt, pictureHour, desertPhases, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),

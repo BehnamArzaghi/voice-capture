@@ -688,8 +688,9 @@
     return { st, pv, nx, lab }; })();
   function sunLabel(wake) {
     if (!sunUI) return; const on = SUNON() && !thumbOn; sunUI.st.classList.toggle("xsun", on); if (!on) return;
-    const A = paraStarts(), t = au.currentTime || 0, k = Math.max(0, paraAt(t)), u = scene ? SUN.hourAt(scene, t) : 0;
-    const txt = HOLD.wait >= 0 ? `${SUN.phaseOf(u)} · ¶ ${HOLD.wait + 1} waits · tap to go on` : `${SUN.phaseOf(u)} · ¶ ${k + 1} of ${A.length}`; if (sunUI.lab.textContent !== txt) sunUI.lab.textContent = txt;
+    const A = paraStarts(), t = au.currentTime || 0, k = Math.max(0, paraAt(t)), u = scene ? SUN.pictureHour(scene, t) : 0;
+    const phase = +P.sun === 2 ? SUN.desertPhases[SUN.phaseIndex(u)] : SUN.phaseOf(u);
+    const txt = HOLD.wait >= 0 ? `${phase} · ¶ ${HOLD.wait + 1} waits · tap to go on` : `${phase} · ¶ ${k + 1} of ${A.length}`; if (sunUI.lab.textContent !== txt) sunUI.lab.textContent = txt;
     sunUI.pv.disabled = k <= 0 && t - (A[0] || 0) <= 2.5; sunUI.nx.disabled = k >= A.length - 1 && HOLD.wait < 0;
     if (wake) { sunUI.st.classList.add("xwake"); clearTimeout(sunLabel.t); sunLabel.t = setTimeout(() => sunUI.st.classList.remove("xwake"), 2200); }
   }
@@ -2194,7 +2195,7 @@
   /* a look: its name in its own face, on its own ground, with its accent's dot */
   function lookCard(name, pp, saved) {
     const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, acc = VC.themeColors(pal, 1)[0], nm = saved ? saved.name : name;
-    const sky = +pp.sun ? "linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : pal.bg, lin = +pp.sun ? "#fbf3e4" : pal.ink;  // a sunset look: its sky, and the words in their light ink
+    const sky = +pp.sun === 2 ? "linear-gradient(180deg,#32365d,#ffac78 42%,#a84432 48%,#f1a047 70%,#371932)" : +pp.sun ? "linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : pal.bg, lin = +pp.sun ? "#fbf3e4" : pal.ink;  // a sunset look: its sky, and the words in their light ink
     const el = h("button", { type: "button", class: "lk", "data-look": saved ? saved.id : name, style: `--lbg:${sky};--lin:${lin};--c:${acc};font-family:'${pp.font}'`,
       "data-tip": `${nm}\n\n${saved ? "A look saved in the studio." : NOTES[name] || "A look."}` }, h("i", { "aria-hidden": "true" }), nm);
     const own = saved ? "sun" in (saved.params || {}) : "sun" in (VC.PRESETS[name] || {});
@@ -2255,8 +2256,8 @@
     const pals = h("div", { class: "pals" });
     Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, "aria-label": n, "data-tip": n.toLowerCase(), "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` });
       pick(b, () => look({ palette: n }, `colour · ${n.toLowerCase()}`)); hoverLook(b, () => ({ palette: n })); pals.append(b); });
-    const grounds = window.SUN ? ctlOpts("ground", "sun", [[0, "plain", "The look's own paper under the captions."], [1, "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. Any look keeps it until plain is chosen."]], null,
-      (b, v) => b.prepend(h("i", { class: "xgsw", "aria-hidden": "true", style: v ? "background:linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : "background:var(--pbg,var(--surface))" }))) : null;
+    const grounds = window.SUN ? ctlOpts("ground", "sun", [[0, "plain", "The look's own paper under the captions."], [1, "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. Any look keeps it until plain is chosen."], [2, "Infinite Desert", "Fly over new dunes through daylight, dust and starlight. Phase markers set the hour by hand."]], null,
+      (b, v) => b.prepend(h("i", { class: "xgsw", "aria-hidden": "true", style: +v === 2 ? "background:linear-gradient(180deg,#32365d,#ffac78 42%,#a84432 48%,#f1a047 70%,#371932)" : v ? "background:linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : "background:var(--pbg,var(--surface))" }))) : null;
     host.append(sec("colour", "colour", "The ground, the ink and the accent of the captions. On the sunset ground the lighter of the palette's two inks writes the words.", grounds, pals));
     // type: every face as Aa in itself; the name of the one under the pointer (or the chosen one) on the line under them
     const fonts = h("div", { class: "fonts" }), fname = h("p", { class: "fnm", "aria-live": "polite" });
@@ -2289,7 +2290,7 @@
       fxGrid(ms("pauseBreak"), ms("hold"))));
     { const sc = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
         set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
-      const fxs = Object.entries(VC.VOICE_FX).map(([k, f]) => [k, f.name, f.note]), sunOn = () => +P.sun === 1;
+      const fxs = Object.entries(VC.VOICE_FX).map(([k, f]) => [k, f.name, f.note]), sunOn = () => +P.sun > 0;
       const credit = h("p", { class: "xhint xcredit" }, "The evening's sound: field recordings by ", h("a", { href: "https://freesound.org/people/klankbeeld/", target: "_blank", rel: "noopener" }, "klankbeeld"),
         " on freesound.org (Attribution 4.0), one for each phase of the sunset.");
       host.append(sec("sound", "sound", "Noise reduction for the video (the studio plays the matching copy), the voice's processing, the evening's sound on the Sunset ground, and music for your own listening.",
@@ -2322,10 +2323,10 @@
         onlyIf(ctlOpts("upcoming", "upcoming", [["hidden", "hidden"], ["muted", "muted"]]), on),
         onlyIf(fxGrid(ctlRange(["grain", "Fresco grain", "", 0, 0.16, 0.01])), on),
         h("p", { class: "xhint", id: "txslides" }))); }
-    if (window.SUN) { const on = () => +P.sun === 1;
+    if (window.SUN) { const on = () => +P.sun > 0;
       const card = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
         set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
-      host.append(onlyIf(sec("sunset", "sunset", "The meadow under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
+      host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
           card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
@@ -2353,6 +2354,8 @@
   }
   function ctlSync0(noUI) {
     const host = $("#txctl"); if (!host || !host.firstChild) return;
+    const title = host.querySelector("[data-sec=sunset] summary .nm");
+    if (title) title.textContent = +P.sun === 2 ? "Infinite Desert" : "sunset";
     $$("[data-k]", host).forEach((el) => {
       const k = el.dataset.k, v = el._eff ? el._eff() : P[k];
       if (el._m) { if (v != null && !isNaN(+v)) el._m.set(+v); }

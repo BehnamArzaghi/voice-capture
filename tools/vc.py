@@ -2114,7 +2114,7 @@ async function vcInit(data, P, mediaMap) {
   MEAS = (t, fam, w, em) => { if (!t) return 0; m.font = `${w} ${em}px "${fam}"`; return m.measureText(t).width; };
   scene = VC.buildScene(data, P, MEAS);
   // the sunset's cel letters are drawn from the font files: their outlines load before the first frame, so a render repeats
-  const cel = (Q) => Q && +Q.sun === 1 && Q.sunLetters === "cel";
+  const cel = (Q) => Q && +Q.sun > 0 && Q.sunLetters === "cel";
   if (window.GLYPHS && (cel(scene.P) || (scene.spans || []).some((s) => cel(s.scene && s.scene.P)))) await GLYPHS.ready(scene);
   cv = new OffscreenCanvas(scene.W, scene.H); ctx = cv.getContext("2d");
   const ok = document.fonts.check(`400 40px "${scene.P.font}"`);

@@ -51,7 +51,7 @@
     // Via Voce stage (viavoce.js): 1 = slides, images, video, tetris and a caption plate around the captions
     stage: 0, vvTheme: "nocturnal-heresy", vvIdiom: "studio", vvVoice: "body", upcoming: "hidden", history: 1, grain: 0.14,
     decayFloor: 4.5, hairlines: 1, deck: null, deckOn: 1, vvSeed: "",
-    // Sunset (sunset.js): 1 = the captions stand in a meadow at sunset, gold at the first word and night at the last, lit by it.
+    // Sunset (sunset.js): 2 = Infinite Desert, 1 = the captions stand in a meadow at sunset, gold at the first word and night at the last, lit by it.
     // The three dials (texture, night, flow) and the words' light; sunPal "" = the night dial's palette; sunDepth "among" = the
     // nearest seed heads cross in front of the words, "front" = nothing does
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
@@ -113,6 +113,8 @@
       after: "settle", weightAmt: 0.7, sizeAmt: 0.15, lift: 0.3, tilt: 0, stretch: 0.2, attack: 0.3 },
     Sunset: { palette: "Paper", font: "Fraunces", size: 92, weight: 360, maxLines: 3, lineHeight: 1.18, position: 0.4, width: 0.72, unit: "word", entrance: "fade", enterMs: 340,
       after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 1 },
+    "Infinite Desert": { palette: "Paper", font: "Fraunces", size: 92, weight: 360, maxLines: 3, lineHeight: 1.18, position: 0.4, width: 0.72, unit: "word", entrance: "fade", enterMs: 340,
+      after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 2, sunAmb: 0 },
     Plain: { palette: "Ink", font: "Inter", size: 72, weight: 450, maxLines: 2, unit: "word", entrance: "fade", enterMs: 120, after: "settle",
       ghost: 0.35, weightAmt: 0, sizeAmt: 0, lift: 0, tilt: 0, stretch: 0, attack: 0, emphasis: 0, semantic: 0, recede: 0, trace: 0 },
   };
