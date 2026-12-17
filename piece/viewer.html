@@ -129,7 +129,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   /* ---------- the look: as made (P0), and as the dials, the wheels and the face now have it */
   const P0 = PIECE.look, BASE = VC.params(P0), PS = window.PieceStyle, SUNNY = +BASE.sun > 0;
   const FONTS = (PIECE.fonts && PIECE.fonts.length ? PIECE.fonts : [BASE.font]).filter((f) => VC.FONTS[f]);
-  const made = () => ({ dials: { weather: 0.5, matter: 0.5 }, wheels: { letters: 0, motion: 0 }, font: BASE.font, at: [0, 0] });
+  const made = () => ({ dials: { weather: 0.5, matter: 0.5 }, wheels: { letters: 0, motion: 0 }, font: BASE.font });
   let ST = made(), FX = { trails: 0, print: 0, ribbon: 0, stars: 0 };
   /* a phone held upright gets the tall picture (9:16), as reels are; turned on its side, or on a computer, the picture as made */
   const phone = window.matchMedia("(pointer: coarse) and (max-width: 820px) and (orientation: portrait)");
@@ -175,45 +175,58 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   function frame() {
     if (scene && (!au.paused || dirty || (hasSun() && SUN.due()) || (!hasSun() && !stage.classList.contains("closed")))) {
       const k = cv.width / scene.W, t = recT(), M = hasSun() ? wordsM() : [1, 0, 0, 1, 0, 0]; ctx.setTransform(k * M[0], 0, 0, k * M[3], k * M[4], k * M[5]); let boxes = null;   // the ground ignores this; the words' pass takes it
-      { const n = performance.now(), dt = Math.min(0.25, (n - (frame.at || n)) / 1000); frame.at = n; if (!DRAG && SQ) { SQ *= Math.exp(-dt / 0.07); if (Math.abs(SQ) < 0.5) SQ = 0; } }   // released, the words spring back
+      { const n = performance.now(), dt = Math.min(0.25, (n - (frame.at || n)) / 1000); frame.at = n;   // released, the words go home: fast at first, then ever more slowly
+        if (!DRAG && (PULL[0] || PULL[1])) { const f = Math.exp(-dt / TAU); PULL = [PULL[0] * f, PULL[1] * f]; if (Math.hypot(PULL[0], PULL[1]) < 0.6) PULL = [0, 0]; } }
       if (scene.vv && window.VV) VV.media.tick(scene, t, !au.paused);
       const waiting = au.paused && !stage.classList.contains("closed"), now = performance.now() / 1000;   // paused: the play mark stands where the words would
       try { if (waiting && hasSun()) SUN.draw(ctx, scene, t, (g) => { PS.mark(g, scene, now); return []; });
         else if (!captions && hasSun()) SUN.draw(ctx, scene, t, () => []); else { boxes = VC.draw(ctx, scene, t); if (waiting) PS.mark(ctx, scene, now); }
         if (boxes && boxes.length) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const b of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); } BOX = [x0, y0, x1, y1];
-          if (M[4] || M[5] || M[3] !== 1) boxes = boxes.map((b) => Object.assign({}, b, { x: b.x * M[0] + M[4], y: b.y * M[3] + M[5], w: b.w * M[0], h: b.h * M[3] })); }
+          if (M[4] || M[5] || M[3] !== 1 || M[0] !== 1) boxes = boxes.map((b) => Object.assign({}, b, { x: b.x * M[0] + M[4], y: b.y * M[3] + M[5], w: b.w * M[0], h: b.h * M[3] })); }
         ctx.setTransform(k, 0, 0, k, 0, 0);
         if (fxOn()) PS.overlay(ctx, scene, t, FX, boxes, !au.paused); } catch (e) { if (!frame.err) { frame.err = String(e); console.error(e); } }
-      dirty = !!SQ;
+      dirty = !!(PULL[0] || PULL[1]);
     }
     requestAnimationFrame(frame);
   }
 
-  /* ---------- the words can be taken and moved (Behnam, 17 Dec 2026: "the location of the text can be moved by click+dragging
-     the text around ... squished and deformed if pushed too far up or down"). On the Sunset ground only, where the words are a
-     pass of their own: the move is that pass's transform, so nothing is laid out again. Past the top or the bottom the words
-     give: they flatten and widen against the edge and spring back on release. The hand's own movement is the field's wind
-     (SUN.stir), so with coupling on the letters lean as they do under a passing mouse. */
-  let DRAG = null, SQ = 0, BOX = null, swallow = false;
+  /* ---------- the words can be pulled, on a band (Behnam, 17 Dec 2026: "much less free, more sticky, stretchy, and elastic ...
+     you should never be able to full pull the text off screen ... squished and deformed as if they were soft clay being sat on,
+     but the moment you release them they reform proportionally ... slowly, asymptotically"). On the Sunset ground only, where
+     the words are a pass of their own: the pull is that pass's transform. PULL is how far the hand has drawn them, in the
+     scene's pixels. The words follow by less the further they go and stop at the picture's edge whatever its shape; what the
+     hand asks beyond that presses them against the edge: flatter that way, wider the other, never past a side. Let go, the
+     pull dies away exponentially, with a time that grows with how far it was: a small tug is home in a second, a long haul is
+     about four fifths home after five. */
+  let DRAG = null, PULL = [0, 0], TAU = 0.5, BOX = null, swallow = false;
   const anchorY = () => scene.H * (scene.P.position == null ? 0.5 : +scene.P.position), clampN = (v, a, b) => Math.min(b, Math.max(a, v));
+  function wordsBox() { const S = scene.S || scene.H * 0.08, ax = scene.W / 2, ay = anchorY();
+    return au.paused || !BOX ? [ax - S * 1.5, ay - S * 1.5, ax + S * 1.5, ay + S * 1.5] : BOX; }
   function wordsM() {
-    const ax = scene.W / 2, ay = anchorY(), sy = Math.max(0.38, 1 / (1 + Math.abs(SQ) / (scene.H * 0.2))), sx = 1 + (1 - sy) * 0.35, cy = ay + ST.at[1] + SQ * 0.22;
-    return [sx, 0, 0, sy, ax + ST.at[0] - sx * ax, cy - sy * ay];
+    if (!PULL[0] && !PULL[1]) return [1, 0, 0, 1, 0, 0];
+    const B = wordsBox(), dim = [scene.W, scene.H], m = Math.min(scene.W, scene.H) * 0.02, c = [], h = [], d = [0, 0], sq = [1, 1];
+    for (let i = 0; i < 2; i++) { c[i] = (B[i] + B[i + 2]) / 2; h[i] = Math.max(1, (B[i + 2] - B[i]) / 2);
+      const p = PULL[i] * 0.7, g = Math.sign(p), room = Math.max(1, g > 0 ? dim[i] - m - (c[i] + h[i]) : c[i] - h[i] - m), go = room * Math.tanh(Math.abs(p) / room), over = Math.abs(p) - go;
+      sq[i] = Math.max(0.3, 1 / (1 + over / (h[i] * 2 + dim[i] * 0.08))); d[i] = g * (go + (1 - sq[i]) * h[i]); }       // pressed: its far edge stays on the picture's edge
+    const sc = [0, 0];
+    for (let i = 0; i < 2; i++) { const j = 1 - i, ci = c[i] + d[i], fit = Math.max(sq[i], Math.min(ci - m, dim[i] - m - ci) / h[i]);
+      sc[i] = Math.min(sq[i] * (1 + (1 - sq[j]) * 0.45), fit); }                                                        // the clay goes sideways, as far as there is room
+    return [sc[0], 0, 0, sc[1], c[0] + d[0] - sc[0] * c[0], c[1] + d[1] - sc[1] * c[1]];
   }
   const scenePt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * scene.W, (e.clientY - r.top) / r.height * scene.H]; };
   function onWords(e) {
     if (!hasSun() || stage.classList.contains("closed") || (!captions && !au.paused)) return false;
-    const p = scenePt(e), M = wordsM(), S = scene.S || scene.H * 0.08, ax = scene.W / 2, ay = anchorY();
-    const B = au.paused || !BOX ? [ax - S * 1.7, ay - S * 1.7, ax + S * 1.7, ay + S * 1.7] : [BOX[0] - S * 0.8, BOX[1] - S * 0.8, BOX[2] + S * 0.8, BOX[3] + S * 0.8];
+    const p = scenePt(e), M = wordsM(), S = scene.S || scene.H * 0.08, B0 = wordsBox(), q = au.paused || !BOX ? 0.2 : 0.8, B = [B0[0] - S * q, B0[1] - S * q, B0[2] + S * q, B0[3] + S * q];
     return p[0] >= B[0] * M[0] + M[4] && p[0] <= B[2] * M[0] + M[4] && p[1] >= B[1] * M[3] + M[5] && p[1] <= B[3] * M[3] + M[5];
   }
-  stage.addEventListener("pointerdown", (e) => { if (e.button || e.target.closest("#style, #styleb, a") || !scene || !onWords(e)) return; DRAG = { p: scenePt(e), at: ST.at.slice(), cx: e.clientX, cy: e.clientY, moved: false, id: e.pointerId }; });
+  stage.addEventListener("pointerdown", (e) => { if (e.button || e.target.closest("#style, #styleb, a") || !scene || !onWords(e)) return; DRAG = { p: scenePt(e), at: PULL.slice(), cx: e.clientX, cy: e.clientY, moved: false, id: e.pointerId }; });
   window.addEventListener("pointermove", (e) => { if (!DRAG || e.pointerId !== DRAG.id) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { dragEnd(); return; }
     if (!DRAG.moved && Math.hypot(e.clientX - DRAG.cx, e.clientY - DRAG.cy) < 6) return;
     if (!DRAG.moved) { DRAG.moved = true; stage.classList.add("moving"); try { stage.setPointerCapture(e.pointerId); } catch (x) {} }
-    const p = scenePt(e), ay = anchorY(), wantY = DRAG.at[1] + p[1] - DRAG.p[1], y = clampN(wantY, scene.H * 0.14 - ay, scene.H * 0.86 - ay);
-    ST.at = [Math.round(clampN(DRAG.at[0] + p[0] - DRAG.p[0], -scene.W * 0.34, scene.W * 0.34)), Math.round(y)]; SQ = wantY - y; dirty = true; madeSync(); });
-  function dragEnd() { if (!DRAG) return; if (DRAG.moved) { swallow = true; setTimeout(() => { swallow = false; }, 60); } DRAG = null; stage.classList.remove("moving"); dirty = true; }
+    const p = scenePt(e); PULL = [DRAG.at[0] + (p[0] - DRAG.p[0]) / 0.7, DRAG.at[1] + (p[1] - DRAG.p[1]) / 0.7]; dirty = true; });
+  function dragEnd() { if (!DRAG) return; if (DRAG.moved) { swallow = true; setTimeout(() => { swallow = false; }, 60);
+      const far = clampN(Math.max(Math.abs(PULL[0]) / scene.W, Math.abs(PULL[1]) / scene.H) / 1.2, 0, 1); TAU = 0.3 + 2.9 * far; }   // 3.2 s: four fifths home in about five
+    DRAG = null; stage.classList.remove("moving"); dirty = true; }
   for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, dragEnd);
   stage.addEventListener("pointermove", (e) => { if (!DRAG && scene) stage.classList.toggle("onwords", !e.target.closest("#style, #styleb, a") && onWords(e)); });
 
@@ -281,7 +294,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   capB.onclick = () => { captions = !captions; capB.setAttribute("aria-pressed", String(captions)); dirty = true; };
   const madeB = document.createElement("button"); madeB.type = "button"; madeB.id = "made"; madeB.textContent = "as made"; madeB.disabled = true;
   madeB.setAttribute("data-tip", "as made\n\nEvery dial, wheel and face back where the piece was made.");
-  madeB.onclick = () => { ST = made(); pad.set(0.5, 0.5); SQ = 0; for (const w of Object.values(wheels)) { w.set(0); w.redraw(); } fontSync(); apply(); };
+  madeB.onclick = () => { ST = made(); pad.set(0.5, 0.5); PULL = [0, 0]; for (const w of Object.values(wheels)) { w.set(0); w.redraw(); } fontSync(); apply(); };
   function madeSync() { const m = made(); madeB.disabled = JSON.stringify(m) === JSON.stringify(ST); }
   if (SUNNY) row.appendChild(capB);
   if (PIECE.music) { const mb = document.createElement("button"); mb.type = "button"; mb.id = "musb"; mb.textContent = "music"; mb.setAttribute("aria-pressed", "true");
@@ -297,7 +310,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   await fontsReady();
   build(); resize(); for (const w of Object.values(wheels)) w.redraw(); requestAnimationFrame(frame);
   $("gol").textContent = "play"; $("go").disabled = false;
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed"), wheels, pad, get sq() { return SQ; }, wordsM, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed"), wheels, pad, get pull() { return PULL.slice(); }, get tau() { return TAU; }, wordsM, wordsBox, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>
