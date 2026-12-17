@@ -2370,7 +2370,9 @@
           sc("sunAmbDuck", "step back", "How far the evening's sound steps back while the voice is loud: not at all at the left, almost away at the right.", 0, 1, 0.05),
           sc("sunAmbTone", "tone", "The evening's sound from dark and far (the top closed) at the left to open at the right.", 0, 1, 0.05)), sunOn),
         onlyIf(credit, sunOn),
-        h("div", { class: "xrow" }, h("span", { class: "k" }, "music")), window.VSND ? VSND.musicPanel() : null)); }
+        h("div", { class: "xrow" }, h("span", { class: "k", "data-tip": "under the voice\n\nAn audio file in the video, under the voice: music, or the sound of a place." }, "under the voice"), h("div", { class: "opts xsnd", id: "txsnd" })),
+        h("div", { class: "xrow" }, h("span", { class: "k" }, "music")), window.VSND ? VSND.musicPanel() : null));
+      setTimeout(() => { if (TXI.track) TXI.track.draw(); }, 0); }
     const VT = window.VVTokens;
     if (VT) { const on = () => +P.stage === 1;
       host.append(sec("stage", "stage", "Via Voce's stage around the captions: slides, ground, idiom and grain.",

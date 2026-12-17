@@ -2119,6 +2119,36 @@ async def t_track(p, base):
         await pg.evaluate("[...document.querySelectorAll('#tlsnb .tile')].find(b => b.textContent === 'remove sound').click()"); await pg.wait_for_timeout(300)
         C(await pg.evaluate(f"!window.__studio.P.snd && document.querySelector('#tlsn').hidden && {TR}.el.paused"), f"track {name}: remove takes the row away")
         C(not errs, f"track {name}: no page errors", errs[:3]); await b.close()
+    # the left panel's sound section holds the same button; a file far longer than the recording is taken from its header alone
+    # (nothing decoded, no waveform), and an empty file is refused
+    d = os.path.dirname(wav); long = os.path.join(d, "three hours.mp3"); empty = os.path.join(d, "empty.mp3"); open(empty, "wb").close()
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=10800:c=pink:a=0.2", "-ac", "1", "-ar", "8000", "-c:a", "libmp3lame", "-b:a", "8k", long], check=True)
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, h, mob); H.UPLOADS.clear()
+        await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000)
+        await pg.evaluate("(() => { const X = window.__txi, t = X.toast; window.__T = []; X.toast = (...a) => { window.__T.push(String(a[0])); return t(...a); }; window.__D = 0; const d = BaseAudioContext.prototype.decodeAudioData; BaseAudioContext.prototype.decodeAudioData = function (...a) { window.__D++; return d.apply(this, a); }; })()")
+        C(await pg.evaluate("(() => { const s = document.querySelector('#txctl details[data-sec=sound] #txsnd'); return !!s && [...s.querySelectorAll('.tile')].map(b => b.textContent).join() === '+ sound' && !!s.querySelector('#txsndf'); })()"),
+          f"track {name}: the left panel's sound section holds + sound, over the music link")
+        await pg.set_input_files("#txsndf", empty); await pg.wait_for_timeout(400)
+        C(await pg.evaluate("!window.__studio.P.snd && window.__T.some(t => /empty/.test(t))") and H.UPLOADS == [], f"track {name}: an empty file is refused, and nothing is uploaded")
+        await pg.evaluate("au.currentTime = 2"); await pg.set_input_files("#txsndf", long)
+        await pg.wait_for_function("window.__studio.P.snd && window.__studio.P.snd.src", timeout=60000); await pg.wait_for_timeout(500)
+        sn = await pg.evaluate("window.__studio.P.snd"); st = await pg.evaluate(f"[window.__D, !!{TR}.state.pk, {TR}.state.len]")
+        C(abs(sn["len"] - 10800) < 30 and sn["parts"] == 2 and H.UPLOADS[0] == "three hours.mp3" and st[0] == 0 and st[1] is False and abs(st[2] - sn["len"]) < 0.01,
+          f"track {name}: three hours of sound is added by its header's length, nothing decoded", [sn, st, H.UPLOADS])
+        pn = await pg.evaluate("(() => { const s = document.querySelector('#txsnd'); return [s.querySelector('.sndn').textContent, [...s.querySelectorAll('.tile')].map(b => b.textContent).join()]; })()")
+        C(pn == ["three hours.mp3", "loop,remove sound"], f"track {name}: the panel names the sound and offers loop and remove", pn)
+        await pg.evaluate("document.querySelector('#txswap').click()"); await pg.wait_for_timeout(500)
+        en = await pg.evaluate("(() => { const X = window.__txi, S = X.track.now(), b = document.querySelector('.sndb').getBoundingClientRect(); return [VC.sndEnd(S, X.CUTS(), X.DUR()), X.DUR(), Math.abs(b.width - (X.DUR() - 2) * X.timeline.pps) < 2]; })()")
+        C(abs(en[0] - en[1]) < 1e-6 and en[2], f"track {name}: longer than the recording, it ends where the recording ends", en)
+        await pg.evaluate("au.currentTime = 5; au.play()"); await pg.wait_for_timeout(1500)
+        pl = await pg.evaluate(f"[{TR}.el.paused, {TR}.el.currentTime, {TR}.el.error && {TR}.el.error.message]"); await pg.evaluate("au.pause()")
+        C(pl[0] is False and 2.5 < pl[1] < 6 and not pl[2], f"track {name}: it plays under the voice", pl)
+        await pg.screenshot(path=os.path.join(H.OUT, f"track-long-{name}.png"))
+        await pg.evaluate("document.querySelector('#txswap').click()"); await pg.wait_for_timeout(400)
+        await pg.evaluate("[...document.querySelectorAll('#txsnd .tile')].find(b => b.textContent === 'remove sound').click()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate("!window.__studio.P.snd && [...document.querySelectorAll('#txsnd .tile')].map(b => b.textContent).join() === '+ sound'"), f"track {name}: remove in the panel takes it out, and + sound is back")
+        C(not errs, f"track {name}: no page errors with a long file", errs[:3]); await b.close()
     # at the next open it is read back from Drive
     b, pg, errs = await H.page(p, 1440, 900); H.EXTRA["SNDX"] = (wav, "audio/wav")
     await pg.context.add_init_script(f"localStorage.setItem('vc2-pending:{H.AID}', JSON.stringify({{v: 1, audioId: '{H.AID}', base: 1, updatedAt: Date.now(), params: {{preset: 'Typewriter', snd: {{src: 'drive:SNDX', name: 'evening rain.wav', len: 12, at: 2, in: 1, end: 9, loop: 0, vol: 0.4, pts: []}}}}, fixes: {{}}}}))")
