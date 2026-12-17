@@ -1,6 +1,6 @@
 # Pieces
 
-A piece is one recording as a public page: the voice with its captions on their ground, and a few dials a visitor can turn while it plays. Technically Speaking is the precedent for the form (a title, one button, a small style panel over the picture).
+A piece is one recording as a public page: the voice with its captions on their ground, and a few dials a visitor can turn while it plays. Technically Speaking is the precedent for the form (a title, a press to play, a style panel lying on the picture).
 
 ## Contract (17 Dec 2026)
 
@@ -21,14 +21,20 @@ python3 tools/piece.py build WORK/ID EDITS.json --slug NAME --out OUT
 
 `WORK/ID` is the recording's work folder (`captions.json`, `master.flac`), as `notes.py render` uses it. The command prints every file and the total size. `--audio FILE` uses a voice file as it is; `--cover-at SECONDS` picks the opening picture's moment (default: the ground just before the first word); `--with-sound` mixes the sound added under the voice in the studio.
 
-What the folder holds: `index.html`, `piece.json` (words with corrections and added words in, the look, the dials), `voice.m4a` (the video's sound: cuts left out, the voice's preset, the evening under it), `cover.jpg`, the engine files as they were at the build, and the look's font files. Later changes to the studio do not alter a built piece; building again picks them up.
+What the folder holds: `index.html`, `piece.json` (words with corrections and added words in, the look, the faces on offer), `voice.m4a` (the video's sound: cuts left out, the voice's preset, the evening under it), `cover.jpg`, the engine files as they were at the build, and the look's font files. Later changes to the studio do not alter a built piece; building again picks them up.
 
-## The dials
+## What a visitor can turn (`piece/style.js`; second round, 17 Dec 2026, provisional until Behnam's yes)
 
-- On a ground (`sun` on): night, texture, flow, wind. They write the look's own keys (`sunNight`, `sunTex`, `sunFlow`, `sunWind`) on the scene as it stands. On the Infinite Desert a dial that follows a line moves the whole line.
-- voice: scales the look's voice-to-type amounts (`weightAmt`, `sizeAmt`, `lift`, `tilt`, `stretch`, `attack`, `emphasis`, `trace`) from plain words (0) to as made (1), and lays the words out again.
-- captions (on a ground): the words on or off. "as made" puts every dial back.
-- The cursor stirs the field (`SUN.stir`), as in the studio.
+His words: "make the sliders less overtly about moving a single dimension, like how in the public tchnically speaking the sliders were composites"; "remove the playback bar and button, instead just have clicking anywhere on the screen play or resume"; "3 alternate fonts"; "two wheel-like modifier that works just like Realms' visually intuitive lighting wheel but displays in their center how the font will be rendered"; "anyone using mobile have the window default to the tall 9:16 format".
+
+Derived:
+- Three composite dials (`DIALS`): weather, matter, voice. The piece as made is the middle of each; each end is an anchor look, and a move adds that anchor's difference from the made look to many keys at once.
+- Four overlays drawn over the finished frame (`overlay`), brought in by the dials, with no switch of their own: trails (weather's far end), print (matter's), ribbon and stars (voice's).
+- Faces: the look's own and three others (`ALT_FONTS` in `tools/piece.py`, or `--fonts "A,B,C"`), as `piece.json` `fonts`.
+- Two wheels (`WHEELS`, `wheel`), after `stage/ui/lightwheel.js` in Realms: wedge 0 is the piece as made, the others whole settings of the studio's "words in the field" keys (letters) and motion keys (motion); neighbours blend, each wedge holds for the middle of its arc; the centre shows the letters in the chosen face (a 2D likeness of each letter pass) and, on the motion wheel, plays the motion while attention is on it.
+- No play bar: a press anywhere on the picture plays or pauses; Space, and the arrow keys for 5 s steps, on a computer; S opens style.
+- A phone held upright (coarse pointer, narrow, portrait) builds the scene at 9:16; `?aspect=9:16` forces it.
+- "as made" puts dials, wheels and face back exactly. On the Infinite Desert, dials that follow a line are not moved by the composites yet.
 
 ## Rights
 

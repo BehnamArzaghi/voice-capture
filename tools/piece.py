@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A recording as a public page: the voice with its captions on their ground, and a few dials a visitor can turn.
 
-    python3 tools/piece.py build DIR EDITS --slug NAME --out OUT [--title T] [--by NAME] [--cover-at SECONDS] [--audio FILE] [--with-sound]
+    python3 tools/piece.py build DIR EDITS --slug NAME --out OUT [--title T] [--by NAME] [--cover-at SECONDS] [--audio FILE] [--with-sound] [--fonts "A,B,C"]
 
 DIR is a recording's work folder (captions.json and master.flac, as `notes.py render` uses it) and EDITS its studio edits
 file. OUT/NAME/ is written whole and holds everything the page needs, with relative paths only:
@@ -27,16 +27,8 @@ VIEWER = os.path.join(REPO, "piece", "viewer.html")
 # the engine as the piece keeps it (the render page's list, vc._stage_js, plus the page's own chrome)
 ENGINE_FILES = ("engine.js", "viavoce.tokens.js", "viavoce.js", "glyphs.js", "sunset.js", "arzaghi.js", "arzaghi.css",
                 "vendor/harfbuzz/hb.js", "vendor/harfbuzz/harfbuzz.wasm", "vendor/harfbuzz/LICENSE")
-# what a visitor can turn. A dial on the ground writes its look key; "expressive" scales the look's own voice-to-type amounts
-# (0 = plain words, 1 = as made). Ground dials are offered only when the look has a ground.
-GROUND_DIALS = [
-    {"key": "sunNight", "label": "night", "min": 0, "max": 1, "step": 0.05, "tip": "The palette, from ember to deep night. The hour itself follows the recording."},
-    {"key": "sunTex", "label": "texture", "min": 0, "max": 1, "step": 0.05, "tip": "From fine line to coarse pixels."},
-    {"key": "sunFlow", "label": "flow", "min": 0, "max": 1, "step": 0.05, "tip": "How far the picture runs and swirls."},
-    {"key": "sunWind", "label": "wind", "min": 0, "max": 2, "step": 0.1, "tip": "The wind through the field."},
-]
-EXPRESSIVE = {"key": "expressive", "label": "voice", "min": 0, "max": 1, "step": 0.05, "tip": "How far the voice shapes the letters: plain words at one end, as made at the other."}
-EXPRESSIVE_KEYS = ("weightAmt", "sizeAmt", "lift", "tilt", "stretch", "attack", "emphasis", "trace")
+# what a visitor can turn is in piece/style.js (three composite dials, two wheels, four overlays); the build offers the faces
+ALT_FONTS = ("Newsreader", "Pixelify Sans", "Jacquard 24", "Doto", "Grenze Gotisch")   # the other faces offered, in order; the look's own is always first
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 
 
@@ -83,16 +75,6 @@ def vc_param(P, key):
     return pre.get(key, table("DEFAULTS").get(key))
 
 
-def dials_for(P):
-    out = []
-    if float(vc_param(P, "sun") or 0) > 0:
-        for d in GROUND_DIALS:
-            out.append(dict(d, value=float(vc_param(P, d["key"]) if vc_param(P, d["key"]) is not None else (d["min"] + d["max"]) / 2)))
-    if any(float(vc_param(P, k) or 0) > 0 for k in EXPRESSIVE_KEYS):
-        out.append(dict(EXPRESSIVE, value=1, keys=[k for k in EXPRESSIVE_KEYS if float(vc_param(P, k) or 0) > 0]))
-    return out
-
-
 def piece_sound(d, P, data, audio, dest):
     """The video's sound, as vc.render makes it (the cuts left out, the voice's preset, the evening, an added sound), as AAC."""
     cuts = vc.norm_cuts(P, data["duration"], data["words"])
@@ -119,7 +101,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -156,7 +138,9 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     first = next((w["s"] for w in data["words"] if not w.get("fl") and (w.get("w") or "").strip()), 0.0)
     at = cover_at if cover_at is not None else max(0.0, first - 0.6)   # the ground at its first hour, before any word: the title sits on it
     cover(P, raw, at, os.path.join(dest, "cover.jpg"))
-    fams, faces = look_fonts(P), []
+    made_font = vc_param(P, "font")
+    alts = [f for f in (fonts if fonts is not None else ALT_FONTS) if f != made_font and f in vc.FONT_FILES][:3]   # three other faces a visitor can choose
+    fams, faces = list(look_fonts(P)) + alts, []
     for fam, path, w, st in vc.font_faces():
         if fam not in fams:
             continue
@@ -165,6 +149,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
             sys.exit(f"font file missing: {src} (run: python3 tools/notes.py setup)")
         shutil.copy(src, os.path.join(dest, "fonts", name))
         faces.append({"family": fam, "file": "fonts/" + name, "weight": w, "style": st})
+    shutil.copy(os.path.join(REPO, "piece", "style.js"), os.path.join(dest, "style.js"))
     for f in ENGINE_FILES:
         src = os.path.join(REPO, f)
         if os.path.exists(src):
@@ -172,7 +157,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
             shutil.copy(src, os.path.join(dest, f))
     look = {k: v for k, v in P.items() if k not in ("fixes", "snd")}
     piece = {"v": 1, "title": head, "subtitle": sub, "by": by, "recordedAt": cap.get("recordedAt"), "duration": round(total, 3),
-             "audio": "voice.m4a", "cover": "cover.jpg", "faces": faces, "dials": dials_for(P), "credits": credits, "look": look, "data": data,
+             "audio": "voice.m4a", "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "data": data,
              "built": {"rev": cap.get("rev"), "base": E.get("base"), "denoise": level,
                        "code": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}}
     json.dump(piece, open(os.path.join(dest, "piece.json"), "w"), ensure_ascii=False, separators=(",", ":"))
@@ -186,7 +171,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     open(os.path.join(dest, "index.html"), "w").write(html)
     files = sorted((os.path.relpath(os.path.join(r, f), dest), os.path.getsize(os.path.join(r, f))) for r, _, fs in os.walk(dest) for f in fs)
     report = {"folder": dest, "title": head, "subtitle": sub, "minutes": round(total / 60, 1), "cuts": len(cuts), "words": len(data["words"]),
-              "corrections_shown": len(fixes), "fonts": fams, "dials": [x["label"] for x in piece["dials"]],
+              "corrections_shown": len(fixes), "fonts": fams, "dials": ["weather", "matter", "voice"], "faces_offered": piece["fonts"],
               "files": [{"path": p, "mb": round(n / 1e6, 2)} for p, n in files], "total_mb": round(sum(n for _, n in files) / 1e6, 1), "notes": notes_out}
     print(json.dumps(report, indent=1, ensure_ascii=False))
     return report
@@ -198,10 +183,11 @@ def main():
     b = sp.add_parser("build"); b.add_argument("dir"); b.add_argument("edits", nargs="?")
     b.add_argument("--slug", required=True); b.add_argument("--out", required=True); b.add_argument("--title"); b.add_argument("--by", default="Behnam Arzaghi")
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
+    b.add_argument("--fonts", help="up to three other faces a visitor can choose, comma-separated (default: the first three of ALT_FONTS)")
     b.add_argument("--with-sound", action="store_true", help="mix the sound added under the voice in the studio (only when its rights allow a public page)")
     a = ap.parse_args()
     if a.cmd == "build":
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None)
 
 
 if __name__ == "__main__":
