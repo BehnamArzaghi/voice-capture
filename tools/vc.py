@@ -1845,31 +1845,30 @@ def snd_track(out, P, cuts, total, dest, sr=48000):
     # a one-channel file goes to both ears at full level, as a browser plays it (ffmpeg's own mono-to-stereo lowers it by 3 dB)
     ch = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip()
     nc = 1 if ch == "1" else 2
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-f", "f32le", "-ac", str(nc), "-ar", str(sr), "-"], capture_output=True, check=True).stdout
-    x = np.frombuffer(raw, dtype=np.float32).reshape(-1, nc)
-    if nc == 1:
-        x = np.repeat(x, 2, axis=1)
-    S = dict(S, len=min(S["len"], len(x) / sr) if S["len"] > 0 else len(x) / sr)   # the studio saved the length its browser read
-    V = snd_video(S, cuts); n = int(round(total * sr)); v = np.arange(n, dtype=np.float64) / sr
-    span = S["len"] - S["in"]; pos = S["in"] + (v - V["a"]); on = (v >= V["a"]) & (v < V["b"]) & (span > 0.01)
-    if S["loop"]:
-        pos = S["in"] + np.mod(pos - S["in"], max(span, 1e-9))
-    else:
-        on &= pos < S["len"]
-    K = V["pts"]
-    level = np.interp(v, [k[0] for k in K], [k[1] for k in K]) if K else np.full(n, S["vol"])
-    idx = np.clip(np.round(pos * sr).astype(np.int64), 0, max(0, len(x) - 1))
-    g = (level * level) * on
-    edge = np.diff(np.concatenate([[0], on.astype(np.int8), [0]])); f = int(0.005 * sr); ramp = np.linspace(0, 1, f, endpoint=False)
-    env = np.ones(n)
-    for s0 in np.flatnonzero(edge == 1):
-        m = min(f, n - s0); env[s0:s0 + m] = np.minimum(env[s0:s0 + m], ramp[:m])
-    for e0 in np.flatnonzero(edge == -1):
-        m = min(f, e0); env[e0 - m:e0] = np.minimum(env[e0 - m:e0], ramp[:m][::-1])
-    y = x[idx] * (g * env)[:, None] if len(x) else np.zeros((n, 2), dtype=np.float32)
+    # an hour of music is over a gigabyte once decoded: it goes to a file read in place, and the track is made 20 s at a time
+    rawf = dest + ".src.f32"
+    sh(["ffmpeg", "-v", "error", "-y", "-i", src, "-f", "f32le", "-ac", str(nc), "-ar", str(sr), rawf])
+    nsrc = os.path.getsize(rawf) // (4 * nc)
+    x = np.memmap(rawf, dtype=np.float32, mode="r", shape=(nsrc, nc)) if nsrc else np.zeros((1, nc), dtype=np.float32)
+    S = dict(S, len=min(S["len"], nsrc / sr) if S["len"] > 0 else nsrc / sr)   # the studio saved the length its browser read
+    V = snd_video(S, cuts); n = int(round(total * sr)); span = S["len"] - S["in"]; K = V["pts"]; fade = 0.005
+    s0 = V["a"]; e0 = min(V["b"], total) if S["loop"] else min(V["b"], V["a"] + max(span, 0.0), total)   # the one stretch of the video it sounds in
     with wave.open(dest, "wb") as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
-        w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+        for b0 in range(0, n, 20 * sr):
+            v = np.arange(b0, min(n, b0 + 20 * sr), dtype=np.float64) / sr
+            pos = S["in"] + (v - s0); on = (v >= s0) & (v < e0) & (span > 0.01)
+            if S["loop"]:
+                pos = S["in"] + np.mod(pos - S["in"], max(span, 1e-9))
+            level = np.interp(v, [k[0] for k in K], [k[1] for k in K]) if K else np.full(len(v), S["vol"])
+            env = np.clip(np.minimum((v - s0) / fade, (e0 - v) / fade), 0, 1)
+            idx = np.clip(np.round(pos * sr).astype(np.int64), 0, max(0, nsrc - 1))
+            y = np.asarray(x[idx], dtype=np.float64) * ((level * level) * on * env)[:, None]
+            if nc == 1:
+                y = np.repeat(y, 2, axis=1)
+            w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+    del x
+    os.remove(rawf)
     return dest
 
 
