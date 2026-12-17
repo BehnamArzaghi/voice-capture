@@ -57,6 +57,13 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
 #style .ds-meter { --accent: #f6efe4; --ink: #f6efe4; --muted: rgba(246,239,228,.8); --surface: transparent; grid-template-columns: 5em minmax(0, 150px); min-height: 22px; }
 #style .ds-meter .v { display: none; }
 #style .ds-meter .cells { height: 18px; padding: 5px 0; }
+.pballs { display: flex; gap: 12px; align-items: center; }
+.pball { position: relative; cursor: grab; touch-action: none; outline: none; border-radius: 50%; filter: drop-shadow(0 0 5px rgba(0,0,0,.6)); }
+.pball canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pball:focus-visible { outline: 2px solid #f6efe4; outline-offset: 2px; }
+.plegend { display: grid; gap: 6px; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: rgba(246,239,228,.8); }
+#stage.onwords { cursor: grab; } #stage.moving { cursor: grabbing; }
+#cv { touch-action: none; }
 .pfonts { display: flex; gap: 6px; }
 .pfont { width: 44px; height: 36px; border: 1px solid rgba(246,239,228,.3); background: rgba(11,10,9,.28); color: #f6efe4; font-size: 19px; line-height: 1; cursor: pointer; opacity: .6; padding: 0; text-shadow: none; }
 .pfont[aria-pressed="true"] { opacity: 1; background: rgba(246,239,228,.2); border-color: #f6efe4; }
@@ -122,7 +129,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   /* ---------- the look: as made (P0), and as the dials, the wheels and the face now have it */
   const P0 = PIECE.look, BASE = VC.params(P0), PS = window.PieceStyle, SUNNY = +BASE.sun > 0;
   const FONTS = (PIECE.fonts && PIECE.fonts.length ? PIECE.fonts : [BASE.font]).filter((f) => VC.FONTS[f]);
-  const made = () => ({ dials: { weather: 0.5, matter: 0.5, voice: 0.5 }, wheels: { letters: 0, motion: 0 }, font: BASE.font });
+  const made = () => ({ dials: { weather: 0.5, matter: 0.5 }, wheels: { letters: 0, motion: 0 }, font: BASE.font, at: [0, 0] });
   let ST = made(), FX = { trails: 0, print: 0, ribbon: 0, stars: 0 };
   /* a phone held upright gets the tall picture (9:16), as reels are; turned on its side, or on a computer, the picture as made */
   const phone = window.matchMedia("(pointer: coarse) and (max-width: 820px) and (orientation: portrait)");
@@ -167,16 +174,48 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   const fxOn = () => FX.trails > 0.01 || FX.print > 0.01 || FX.ribbon > 0.01 || FX.stars > 0.01;
   function frame() {
     if (scene && (!au.paused || dirty || (hasSun() && SUN.due()) || (!hasSun() && !stage.classList.contains("closed")))) {
-      const k = cv.width / scene.W, t = recT(); ctx.setTransform(k, 0, 0, k, 0, 0); let boxes = null;
+      const k = cv.width / scene.W, t = recT(), M = hasSun() ? wordsM() : [1, 0, 0, 1, 0, 0]; ctx.setTransform(k * M[0], 0, 0, k * M[3], k * M[4], k * M[5]); let boxes = null;   // the ground ignores this; the words' pass takes it
+      { const n = performance.now(), dt = Math.min(0.25, (n - (frame.at || n)) / 1000); frame.at = n; if (!DRAG && SQ) { SQ *= Math.exp(-dt / 0.07); if (Math.abs(SQ) < 0.5) SQ = 0; } }   // released, the words spring back
       if (scene.vv && window.VV) VV.media.tick(scene, t, !au.paused);
       const waiting = au.paused && !stage.classList.contains("closed"), now = performance.now() / 1000;   // paused: the play mark stands where the words would
       try { if (waiting && hasSun()) SUN.draw(ctx, scene, t, (g) => { PS.mark(g, scene, now); return []; });
         else if (!captions && hasSun()) SUN.draw(ctx, scene, t, () => []); else { boxes = VC.draw(ctx, scene, t); if (waiting) PS.mark(ctx, scene, now); }
+        if (boxes && boxes.length) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const b of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); } BOX = [x0, y0, x1, y1];
+          if (M[4] || M[5] || M[3] !== 1) boxes = boxes.map((b) => Object.assign({}, b, { x: b.x * M[0] + M[4], y: b.y * M[3] + M[5], w: b.w * M[0], h: b.h * M[3] })); }
+        ctx.setTransform(k, 0, 0, k, 0, 0);
         if (fxOn()) PS.overlay(ctx, scene, t, FX, boxes, !au.paused); } catch (e) { if (!frame.err) { frame.err = String(e); console.error(e); } }
-      dirty = false;
+      dirty = !!SQ;
     }
     requestAnimationFrame(frame);
   }
+
+  /* ---------- the words can be taken and moved (Behnam, 17 Dec 2026: "the location of the text can be moved by click+dragging
+     the text around ... squished and deformed if pushed too far up or down"). On the Sunset ground only, where the words are a
+     pass of their own: the move is that pass's transform, so nothing is laid out again. Past the top or the bottom the words
+     give: they flatten and widen against the edge and spring back on release. The hand's own movement is the field's wind
+     (SUN.stir), so with coupling on the letters lean as they do under a passing mouse. */
+  let DRAG = null, SQ = 0, BOX = null, swallow = false;
+  const anchorY = () => scene.H * (scene.P.position == null ? 0.5 : +scene.P.position), clampN = (v, a, b) => Math.min(b, Math.max(a, v));
+  function wordsM() {
+    const ax = scene.W / 2, ay = anchorY(), sy = Math.max(0.38, 1 / (1 + Math.abs(SQ) / (scene.H * 0.2))), sx = 1 + (1 - sy) * 0.35, cy = ay + ST.at[1] + SQ * 0.22;
+    return [sx, 0, 0, sy, ax + ST.at[0] - sx * ax, cy - sy * ay];
+  }
+  const scenePt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * scene.W, (e.clientY - r.top) / r.height * scene.H]; };
+  function onWords(e) {
+    if (!hasSun() || stage.classList.contains("closed") || (!captions && !au.paused)) return false;
+    const p = scenePt(e), M = wordsM(), S = scene.S || scene.H * 0.08, ax = scene.W / 2, ay = anchorY();
+    const B = au.paused || !BOX ? [ax - S * 1.7, ay - S * 1.7, ax + S * 1.7, ay + S * 1.7] : [BOX[0] - S * 0.8, BOX[1] - S * 0.8, BOX[2] + S * 0.8, BOX[3] + S * 0.8];
+    return p[0] >= B[0] * M[0] + M[4] && p[0] <= B[2] * M[0] + M[4] && p[1] >= B[1] * M[3] + M[5] && p[1] <= B[3] * M[3] + M[5];
+  }
+  stage.addEventListener("pointerdown", (e) => { if (e.button || e.target.closest("#style, #styleb, a") || !scene || !onWords(e)) return; DRAG = { p: scenePt(e), at: ST.at.slice(), cx: e.clientX, cy: e.clientY, moved: false, id: e.pointerId }; });
+  window.addEventListener("pointermove", (e) => { if (!DRAG || e.pointerId !== DRAG.id) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { dragEnd(); return; }
+    if (!DRAG.moved && Math.hypot(e.clientX - DRAG.cx, e.clientY - DRAG.cy) < 6) return;
+    if (!DRAG.moved) { DRAG.moved = true; stage.classList.add("moving"); try { stage.setPointerCapture(e.pointerId); } catch (x) {} }
+    const p = scenePt(e), ay = anchorY(), wantY = DRAG.at[1] + p[1] - DRAG.p[1], y = clampN(wantY, scene.H * 0.14 - ay, scene.H * 0.86 - ay);
+    ST.at = [Math.round(clampN(DRAG.at[0] + p[0] - DRAG.p[0], -scene.W * 0.34, scene.W * 0.34)), Math.round(y)]; SQ = wantY - y; dirty = true; madeSync(); });
+  function dragEnd() { if (!DRAG) return; if (DRAG.moved) { swallow = true; setTimeout(() => { swallow = false; }, 60); } DRAG = null; stage.classList.remove("moving"); dirty = true; }
+  for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, dragEnd);
+  stage.addEventListener("pointermove", (e) => { if (!DRAG && scene) stage.classList.toggle("onwords", !e.target.closest("#style, #styleb, a") && onWords(e)); });
 
   /* ---------- playing: a press anywhere on the picture plays or pauses; no bar */
   const muSync = (hard) => { if (!PIECE.music) return; if (hard || Math.abs(mu.currentTime - au.currentTime) > 0.15) mu.currentTime = au.currentTime; };
@@ -188,27 +227,28 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); styleSet(false); });
   au.addEventListener("seeked", () => { dirty = true; });
   const start = () => { if ($("go").disabled) return; if (au.ended) au.currentTime = 0; play(); };
-  stage.addEventListener("click", (e) => { if (e.target.closest("#style, #styleb, a")) return; if (stage.classList.contains("closed")) start(); else toggle(); });
+  stage.addEventListener("click", (e) => { if (e.target.closest("#style, #styleb, a")) return; if (swallow) { swallow = false; return; } if (stage.classList.contains("closed")) start(); else toggle(); });
   stage.addEventListener("pointermove", (e) => { if (hasSun()) { const r = cv.getBoundingClientRect(); if (r.width) SUN.stir((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); } });
   const step = (s) => { if (au.duration) { au.currentTime = Math.min(au.duration - 0.05, Math.max(0, au.currentTime + s)); dirty = true; } };
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const inCtl = e.target.closest && e.target.closest(".ds-meter, .pwheel");
+    const inCtl = e.target.closest && e.target.closest(".ds-meter, .pwheel, .pball");
     if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); if (stage.classList.contains("closed")) start(); else toggle(); }
     else if (!inCtl && e.key === "ArrowRight") { e.preventDefault(); step(5); } else if (!inCtl && e.key === "ArrowLeft") { e.preventDefault(); step(-5); }
     else if ((e.key === "s" || e.key === "S") && !stage.classList.contains("closed")) styleSet(!stage.classList.contains("styled"));
     else if (e.key === "Escape") styleSet(false);
   });
 
-  /* ---------- style: three dials that each move many things, the faces, two wheels, "captions" and "as made" */
+  /* ---------- style: the round pad (weather and matter), the faces, two wheels, "captions" and "as made" */
   const sty = $("style"), meters = {}, wheels = {}, fontB = {};
   function styleSet(on) { if (!on && sty.contains(document.activeElement)) $("styleb").focus();   // a closed panel holds no focus
     stage.classList.toggle("styled", on); $("styleb").setAttribute("aria-pressed", String(on)); }
   $("styleb").onclick = () => styleSet(!stage.classList.contains("styled"));
-  for (const d of PS.DIALS) {
-    const n = document.createElement("div"); sty.appendChild(n);
-    meters[d.key] = Arzaghi.meter(n, { label: d.key, min: 0, max: 1, step: 0.05, value: 0.5, tip: d.key + "\n\n" + d.tip, onInput: (v) => { ST.dials[d.key] = v; apply(); } });
-  }
+  /* weather across, matter up: one ball, turned by hand; the small sky in its window shows where its face now points */
+  const br = document.createElement("div"); br.className = "pballs"; sty.appendChild(br);
+  const pad = PS.ball(br, { value: [0.5, 0.5], tip: "weather and matter\n\nRight: from a clear, still evening to a night of wind and mist. Up: from a fine drawn line to coarse pixels under a print screen.",
+    onInput: (x, y) => { ST.dials.weather = x; ST.dials.matter = y; apply(); } });
+  { const lg = document.createElement("div"); lg.className = "plegend"; lg.innerHTML = "<span>\u2194 weather</span><span>\u2195 matter</span>"; br.appendChild(lg); }
   const specW = () => { const W = (VC.FONTS[ST.font] || {}).w || [400, 400]; return Math.min(W[1], Math.max(W[0], +BASE.weight || 400)); };
   if (FONTS.length > 1) {
     const fr = document.createElement("div"); fr.className = "pfonts"; fr.setAttribute("role", "group"); fr.setAttribute("aria-label", "face");
@@ -241,13 +281,15 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   capB.onclick = () => { captions = !captions; capB.setAttribute("aria-pressed", String(captions)); dirty = true; };
   const madeB = document.createElement("button"); madeB.type = "button"; madeB.id = "made"; madeB.textContent = "as made"; madeB.disabled = true;
   madeB.setAttribute("data-tip", "as made\n\nEvery dial, wheel and face back where the piece was made.");
-  madeB.onclick = () => { ST = made(); for (const d of PS.DIALS) meters[d.key].set(0.5); for (const w of Object.values(wheels)) { w.set(0); w.redraw(); } fontSync(); apply(); };
+  madeB.onclick = () => { ST = made(); pad.set(0.5, 0.5); SQ = 0; for (const w of Object.values(wheels)) { w.set(0); w.redraw(); } fontSync(); apply(); };
   function madeSync() { const m = made(); madeB.disabled = JSON.stringify(m) === JSON.stringify(ST); }
   if (SUNNY) row.appendChild(capB);
   if (PIECE.music) { const mb = document.createElement("button"); mb.type = "button"; mb.id = "musb"; mb.textContent = "music"; mb.setAttribute("aria-pressed", "true");
     mb.setAttribute("data-tip", "music\n\nThe sound under the voice, on or off.");
     mb.onclick = () => { music = !music; mu.muted = !music; mb.setAttribute("aria-pressed", String(music)); }; row.appendChild(mb); }
   row.appendChild(madeB); sty.appendChild(row);
+  if (PIECE.music) { const n = document.createElement("div"); sty.appendChild(n);   // how loud the music is under the voice; the voice keeps its level
+    meters.music = Arzaghi.meter(n, { label: "music", min: 0, max: 1, step: 0.05, value: 1, tip: "music\n\nHow loud the sound under the voice is.", onInput: (v) => { mu.volume = Math.min(1, Math.max(0, v)); } }); }
   if (Arzaghi.tips) Arzaghi.tips(document);
 
   if ("mediaSession" in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: PIECE.title, artist: PIECE.by, artwork: [{ src: PIECE.cover, sizes: "1200x675", type: "image/jpeg" }] }); } catch (e) {}
@@ -255,7 +297,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   await fontsReady();
   build(); resize(); for (const w of Object.values(wheels)) w.redraw(); requestAnimationFrame(frame);
   $("gol").textContent = "play"; $("go").disabled = false;
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed"), wheels, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed"), wheels, pad, get sq() { return SQ; }, wordsM, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>

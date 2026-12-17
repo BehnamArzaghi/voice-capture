@@ -105,7 +105,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -146,7 +146,16 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     total, cuts = piece_sound(d, PS, data, audio, os.path.join(dest, "voice.m4a"))
     music = None
     if snd and with_sound:
-        wav = vc.snd_track(d, P, cuts, total, os.path.join(dest, "_music.wav"))
+        PM = P
+        if sound_from_start:      # the volume line's silent opening is filled: from the very beginning the sound holds the level the
+            sn = dict(P["snd"]); pts = [list(k) for k in (sn.get("pts") or [])]   # line has 15 s after it first sounds (past any swell it opens with)
+            i = next((j for j, k in enumerate(pts) if float(k[1]) > 0.001), None)
+            if i:
+                import numpy as np
+                v0 = float(np.interp(pts[i][0] + 15, [k[0] for k in pts], [k[1] for k in pts]))
+                pts = [[0.0, v0]] + [[k[0], v0] for k in pts[:i] if k[0] > 0] + pts[i:]
+                sn["pts"] = pts; PM = dict(P, snd=sn)
+        wav = vc.snd_track(d, PM, cuts, total, os.path.join(dest, "_music.wav"))
         vc.sh(["ffmpeg", "-v", "error", "-y", "-i", wav, "-t", f"{total:.3f}", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", os.path.join(dest, "music.m4a")])
         os.remove(wav); music = "music.m4a"
     credits = []
@@ -190,7 +199,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     open(os.path.join(dest, "index.html"), "w").write(html)
     files = sorted((os.path.relpath(os.path.join(r, f), dest), os.path.getsize(os.path.join(r, f))) for r, _, fs in os.walk(dest) for f in fs)
     report = {"folder": dest, "title": head, "subtitle": sub, "minutes": round(total / 60, 1), "cuts": len(cuts), "words": len(data["words"]),
-              "corrections_shown": len(fixes), "fonts": fams, "dials": ["weather", "matter", "voice"], "faces_offered": piece["fonts"],
+              "corrections_shown": len(fixes), "fonts": fams, "dials": ["weather", "matter"], "faces_offered": piece["fonts"],
               "files": [{"path": p, "mb": round(n / 1e6, 2)} for p, n in files], "total_mb": round(sum(n for _, n in files) / 1e6, 1), "notes": notes_out}
     print(json.dumps(report, indent=1, ensure_ascii=False))
     return report
@@ -204,6 +213,7 @@ def main():
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
     b.add_argument("--fonts", help="up to three other faces a visitor can choose, comma-separated (default: the first three of ALT_FONTS)")
     b.add_argument("--look", choices=("render", "studio"), default="studio", help="studio: the studio's current look (default); render: the look keys of the edits' render request, when there is one")
+    b.add_argument("--sound-from-start", action="store_true", help="with --with-sound: the added sound is heard from the beginning, where the studio's volume line holds it silent at first")
     b.add_argument("--set", action="append", metavar="KEY=NUMBER", help="a value of this piece's default look that differs from the studio's (one of SETTABLE), e.g. --set glow=1")
     b.add_argument("--with-sound", action="store_true", help="carry the sound added under the voice in the studio, as a file of its own a visitor can turn off (only when its rights allow a public page)")
     a = ap.parse_args()
@@ -213,7 +223,7 @@ def main():
             k, _, v = kv.partition("=")
             if k not in SETTABLE: sys.exit(f"--set: {k} is not one of {', '.join(SETTABLE)}")
             sets[k] = float(v)
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start)
 
 
 if __name__ == "__main__":

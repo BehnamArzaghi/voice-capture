@@ -25,13 +25,12 @@
   const DIALS = [
     { key: "weather", tip: "From a clear, still evening to a night of wind and mist that drags the light.",
       lo: { sunNight: 0, sunMist: 0.2, sunWind: 0, sunLife: 0.5, sunLit: 1.3, sunFlow: 0.15 },
-      hi: { sunNight: 1, sunMist: 2.5, sunWind: 2, sunLife: 2.2, sunLit: 0.7, sunFlow: 1, fx: { trails: 1 } } },
+      hi: { sunNight: 1, sunMist: 2.5, sunWind: 2, sunLife: 2.2, sunLit: 0.7, sunFlow: 1, fx: { trails: 1, stars: 1 } } },
     { key: "matter", tip: "From a fine drawn line to coarse pixels under a two-ink print screen.",
       lo: { sunTex: 0, sunWordTex: 0 },
-      hi: { sunTex: 1, sunWordTex: 0.7, fx: { print: 1 } } },
-    { key: "voice", tip: "From plain, still words to words the voice bends, its line drawn in the sky and its words joined like stars.",
-      lo: { exp: 0, linger: 0, ripple: 0, shimmer: 0, glow: 0, sunCouple: 0 },
-      hi: { exp: 1.6, after: "live", linger: 1, ripple: 0.65, shimmer: 0.3, glow: 1, sunCouple: 1, fx: { ribbon: 1, stars: 1 } } }];
+      hi: { sunTex: 1, sunWordTex: 0.7, fx: { print: 1, ribbon: 1 } } }];
+  /* the voice dial is gone (Behnam, 17 Dec 2026: "for the three sliders remove the 'voice' one"); its two overlays ride on the
+     other two: the stars come out with the night, the voice's line with the print */
 
   /* the wheels: wedge 0 is the piece as made; the rest are whole settings of the keys in the studio's "words in the field"
      and "motion" sections */
@@ -207,6 +206,86 @@
     return { node: el, get pos() { return pos; }, get shown() { return shown; }, set(p) { cancelAnimationFrame(raf); goalNow = null; view = pos = wrap(p); draw(REST); }, redraw() { tilesMake(); draw(REST); } };
   }
 
+  /* ---------- the ball: weather across and matter up as one dot on a round pad (Behnam, 17 Dec 2026: "condensed into a 2d
+     cartesian mapping ... the location of a dot along a two-d grid, have it visually look almost like a magic 8 ball, where the
+     center morphs to be a pictographic representation of which direction each will take you"). The window in the middle
+     holds a small sky: its sun sets into a crescent with stars and wind as the dot goes right, and the whole picture coarsens
+     into pixels under a print screen as the dot goes up. The disc maps onto the square of the two values, so every pair can be
+     reached. PieceStyle.ball(host, { value: [x, y], onInput(x, y), tip }) */
+  let pictA = null, pictB = null;
+  function pict(g, wx, my, cx, cy, r) {
+    const n = 96, A = pictA || (pictA = Object.assign(document.createElement("canvas"), { width: n, height: n })), a = A.getContext("2d");
+    const mixc = (c0, c1, u) => `rgb(${c0.map((v, i) => Math.round(lerp(v, c1[i], u))).join(",")})`, sm = (u) => { u = clamp(u); return u * u * (3 - 2 * u); };
+    const night = sm((wx - 0.25) / 0.6), sky = a.createLinearGradient(0, 0, 0, n);
+    sky.addColorStop(0, mixc([122, 95, 176], [10, 12, 40], night)); sky.addColorStop(1, mixc([255, 170, 84], [36, 30, 78], night)); a.fillStyle = sky; a.fillRect(0, 0, n, n);
+    const bx = 48, by = 44, br = 15, body = mixc([255, 240, 176], [232, 236, 255], night);
+    a.strokeStyle = body; a.lineCap = "round"; a.lineWidth = 3; a.globalAlpha = clamp(1 - wx * 2.2);   // rays: a clear, still evening
+    for (let q = 0; q < 8; q++) { const t = q * Math.PI / 4; a.beginPath(); a.moveTo(bx + Math.cos(t) * (br + 5), by + Math.sin(t) * (br + 5)); a.lineTo(bx + Math.cos(t) * (br + 12), by + Math.sin(t) * (br + 12)); a.stroke(); }
+    a.globalAlpha = 1; a.fillStyle = body; a.beginPath(); a.arc(bx, by, br, 0, 2 * Math.PI); a.fill();
+    a.globalAlpha = sm((wx - 0.3) / 0.35); a.fillStyle = mixc([150, 110, 170], [14, 15, 48], night); a.beginPath(); a.arc(bx + 9, by - 5, br * 0.95, 0, 2 * Math.PI); a.fill();   // the crescent
+    a.globalAlpha = sm((wx - 0.55) / 0.3); a.fillStyle = "#fff";
+    for (const [x, y, q] of [[14, 20, 2], [78, 16, 2.4], [70, 40, 1.6], [22, 52, 1.6], [84, 62, 2]]) { a.beginPath(); a.arc(x, y, q, 0, 2 * Math.PI); a.fill(); }
+    a.globalAlpha = sm((wx - 0.4) / 0.4) * 0.85; a.strokeStyle = "#e6e2f2"; a.lineWidth = 3;                // wind and mist
+    for (const [y, x0, x1] of [[70, 8, 66], [79, 26, 90], [88, 12, 58]]) { a.beginPath(); a.moveTo(x0, y); a.bezierCurveTo(x0 + 14, y - 5, x1 - 20, y + 5, x1, y - 1); a.stroke(); }
+    a.globalAlpha = 1;
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.clip();
+    const cells = Math.round(lerp(n, 11, sm((my - 0.12) / 0.88)));
+    if (cells >= n) { g.imageSmoothingEnabled = true; g.drawImage(A, cx - r, cy - r, 2 * r, 2 * r); }
+    else { const B = pictB || (pictB = document.createElement("canvas")); B.width = B.height = cells; const b = B.getContext("2d"); b.imageSmoothingEnabled = true; b.drawImage(A, 0, 0, cells, cells);
+      g.imageSmoothingEnabled = false; g.drawImage(B, cx - r, cy - r, 2 * r, 2 * r); g.imageSmoothingEnabled = true; }
+    const pr = sm((my - 0.55) / 0.45); if (pr > 0.01) { g.fillStyle = `rgba(20,10,30,${(0.5 * pr).toFixed(2)})`; for (let y = cy - r; y < cy + r; y += 5) for (let x = cx - r + ((Math.round((y - cy + r) / 5) % 2) ? 2.5 : 0); x < cx + r; x += 5) { g.beginPath(); g.arc(x, y, 1.1, 0, 2 * Math.PI); g.fill(); } }
+    g.restore();
+  }
+  function ball(host, o) {
+    const SIZE = o.size || 108, C = SIZE / 2, R = C - 4, dpr = Math.min(2, root.devicePixelRatio || 1);
+    const el = document.createElement("div"); el.className = "pball"; el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", "weather and matter"); el.setAttribute("data-tip", o.tip || ""); el.style.width = el.style.height = SIZE + "px";
+    const cv = document.createElement("canvas"); cv.width = cv.height = SIZE * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); el.append(cv); host.append(el);
+    let x = (o.value || [0.5, 0.5])[0], y = (o.value || [0.5, 0.5])[1], drag = null;
+    const toDisc = (sx, sy) => { const l2 = Math.hypot(sx, sy), li = Math.max(Math.abs(sx), Math.abs(sy)), k = l2 ? li / l2 : 0; return [sx * k, sy * k]; };          // square -> disc
+    const toSquare = (vx, vy) => { let l2 = Math.hypot(vx, vy); if (l2 > 1) { vx /= l2; vy /= l2; l2 = 1; } const li = Math.max(Math.abs(vx), Math.abs(vy)), k = li ? l2 / li : 0; return [vx * k, vy * k]; };
+    /* the ball is turned, not a dot moved (his clarification: "when you click and drag on the magic 8 ball itll look and feel
+       like you're re-orienting/pointing its face in a different direction"): the window is a patch of the sphere, 30 degrees
+       wide, facing the way the two values say; it slides toward the rim and foreshortens as a face turning away does, and
+       rings around it on the sphere show the turn. Where the face points is the point on the grid. */
+    const VM = 0.74, AL = rad(30);
+    function ring(n, u, w, al) { g.beginPath(); let pen = false;
+      for (let q = 0; q <= 72; q++) { const t = q / 72 * 2 * Math.PI, ca = Math.cos(al), sa = Math.sin(al), px = n[0] * ca + (u[0] * Math.cos(t) + w[0] * Math.sin(t)) * sa, py = n[1] * ca + (u[1] * Math.cos(t) + w[1] * Math.sin(t)) * sa, pz = n[2] * ca + (u[2] * Math.cos(t) + w[2] * Math.sin(t)) * sa;
+        if (pz < 0) { pen = false; continue; } g[pen ? "lineTo" : "moveTo"](C + px * R, C - py * R); pen = true; } }
+    function draw() {
+      g.clearRect(0, 0, SIZE, SIZE);
+      const sph = g.createRadialGradient(C - R * 0.35, C - R * 0.4, R * 0.1, C, C, R); sph.addColorStop(0, "#4a4352"); sph.addColorStop(0.55, "#18141d"); sph.addColorStop(1, "#060508");
+      g.fillStyle = sph; g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.fill();
+      const v = toDisc(x * 2 - 1, y * 2 - 1).map((q) => q * VM), nz = Math.sqrt(Math.max(0, 1 - v[0] * v[0] - v[1] * v[1])), n = [v[0], v[1], nz];
+      const l = Math.hypot(v[0], v[1]), u = l > 1e-6 ? [v[0] / l * nz, v[1] / l * nz, -l] : [1, 0, 0], w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+      g.save(); g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.clip(); g.lineWidth = 1; g.strokeStyle = "rgba(246,239,228,.16)";
+      for (const al of [50, 70, 90, 110, 130]) { ring(n, u, w, rad(al)); g.stroke(); }
+      for (let q = 0; q < 6; q++) { const t = q * Math.PI / 6, m = [u[0] * Math.cos(t) + w[0] * Math.sin(t), u[1] * Math.cos(t) + w[1] * Math.sin(t), u[2] * Math.cos(t) + w[2] * Math.sin(t)];   // meridians through the face
+        g.beginPath(); let pen = false; for (let k = -75; k <= 75; k += 5) { const a = rad(k); if (Math.abs(k) < 34) { pen = false; continue; } const px = n[0] * Math.cos(a) + m[0] * Math.sin(a), py = n[1] * Math.cos(a) + m[1] * Math.sin(a), pz = n[2] * Math.cos(a) + m[2] * Math.sin(a); if (pz < 0) { pen = false; continue; } g[pen ? "lineTo" : "moveTo"](C + px * R, C - py * R); pen = true; } g.stroke(); }
+      g.restore();
+      /* the window: the small sky, seen at the angle the face is turned to */
+      const wx = C + n[0] * Math.cos(AL) * R, wy = C - n[1] * Math.cos(AL) * R, rw = R * Math.sin(AL) * 1.25, phi = Math.atan2(-v[1], v[0]);
+      g.save(); g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.clip(); g.translate(wx, wy); g.rotate(phi); g.scale(nz, 1); g.rotate(-phi); pict(g, x, y, 0, 0, rw);
+      g.beginPath(); g.arc(0, 0, rw, 0, 2 * Math.PI); g.lineWidth = 2; g.strokeStyle = "#f6efe4"; g.stroke(); g.restore();
+      g.beginPath(); g.arc(C, C, R - 5, rad(200), rad(250)); g.lineWidth = 2.5; g.lineCap = "round"; g.strokeStyle = "rgba(255,255,255,.28)"; g.stroke();   // the gloss stays with the light, not the ball
+      g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.lineWidth = 1; g.strokeStyle = "rgba(246,239,228,.25)"; g.stroke();
+      const txt = `weather ${Math.round(x * 100)}%, matter ${Math.round(y * 100)}%`; el.setAttribute("aria-valuetext", txt); el.setAttribute("aria-valuenow", String(Math.round(x * 100)));
+    }
+    const put = (nx, ny, tell) => { x = +clamp(nx).toFixed(3); y = +clamp(ny).toFixed(3); draw(); if (tell) o.onInput(x, y); };
+    const discNow = () => toDisc(x * 2 - 1, y * 2 - 1), setDisc = (d) => { const q = toSquare(d[0], d[1]); put((q[0] + 1) / 2, (q[1] + 1) / 2, true); };
+    const ptr = (e) => { const r = el.getBoundingClientRect(), k = SIZE / r.width; return [((e.clientX - r.left) * k - C) / (R * VM), -((e.clientY - r.top) * k - C) / (R * VM)]; };
+    /* a press takes hold of the ball where it is; the face follows the hand by as much as the hand moves. A press with no move turns the face to that spot */
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; drag = { p: ptr(e), d: discNow(), moved: false }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; return; }
+      const p = ptr(e); if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 0.04) return; drag.moved = true; setDisc([drag.d[0] + p[0] - drag.p[0], drag.d[1] + p[1] - drag.p[1]]); });
+    el.addEventListener("pointerup", (e) => { const d = drag; drag = null; if (d && !d.moved) setDisc(ptr(e)); });
+    for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { drag = null; });
+    el.addEventListener("click", (e) => e.stopPropagation());
+    el.addEventListener("keydown", (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key], q = e.shiftKey ? 0.25 : 0.05;
+      if (m) { e.preventDefault(); e.stopPropagation(); put(x + m[0] * q, y + m[1] * q, true); } else if (e.key === "Home") { e.preventDefault(); put(0.5, 0.5, true); } });
+    draw();
+    return { node: el, get value() { return [x, y]; }, set(nx, ny) { put(nx, ny, false); } };
+  }
+
   /* ---------- the play mark: where the words sit, in the words' ink, drawn into the words' own pass so the field makes it
      as it makes the letters; it moves by the look's own after-motion. One mark a kind of face (Behnam, 17 Dec 2026: "a
      different one for each font", after his two sheets of play buttons): gothic (an illuminated roundel), serif (a ring with
@@ -335,5 +414,5 @@
     ctx.restore();
   }
 
-  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, wheel, wheelAt, wheelName, letters, playWord, motionAt, mixMotion, overlay, sky };
+  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, ball, pict, wheel, wheelAt, wheelName, letters, playWord, motionAt, mixMotion, overlay, sky };
 })(window);
