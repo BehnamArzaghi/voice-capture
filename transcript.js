@@ -1831,6 +1831,37 @@
     show(pop, [h("div", { class: "t" }, h("span", { class: "lab" }, "history"), h("small", {}, plural(V.length, "version"))), x, h("ol", { class: "xhist" }, ...rows)], anchor ? anchor.getBoundingClientRect() : null);
     pinSet(i);
   }
+  /* ---------- versions: the dated copies of this recording's edits (Studio/history, written by studio.html's checkpoint), from the
+     save dot by the title. A tap on one puts it back as one undo step; what was there is kept as a version first. */
+  const verWhen = (at) => { const d = new Date(at), n = new Date(), hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }); return d.toDateString() === n.toDateString() ? hm : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} · ${hm}`; };
+  const verWhy = { opened: "as opened", editing: "while editing", "other window": "this window's, not saved", "before a version": "before going back", "before Claude's restore": "before Claude's restore" };
+  const verSum = (m) => [m.fixes ? plural(m.fixes, "correction") : "", m.adds ? `${m.adds} added` : "", m.joins ? plural(m.joins, "join") : "", m.cuts ? plural(m.cuts, "cut") : ""].filter(Boolean).join(" · ") || "no edits";
+  async function openVersions() {
+    const H = window.__vcHist; if (!H) return; if (TX.editing) commitEdit(); if (!$("#txsel").hidden) closeSel();
+    const pop = $("#txhist"), anchor = $("#txkept").getBoundingClientRect();
+    const x = h("button", { class: "xclose", type: "button", "aria-label": "Close" }, "×"); x.onclick = () => closeHist();
+    const head = (n) => h("div", { class: "t" }, h("span", { class: "lab" }, "versions"), h("small", {}, n == null ? "reading…" : n ? plural(n, "earlier copy", "earlier copies") : "none yet"));
+    const now = h("li", { class: "now" }, h("i", { class: "dot", "aria-hidden": "true" }), h("b", {}, "now"), h("small", {}, verSum({ fixes: Object.keys(fixes).length, adds: Object.keys(P.adds || {}).length, joins: Object.keys(P.breaks || {}).length, cuts: (P.cuts || []).length })));
+    show(pop, [head(null), x, h("ol", { class: "xhist xver" }, now)], anchor); pop.setAttribute("aria-label", "Earlier versions of the edits");
+    let L = []; try { L = await H.list(true); } catch (e) { L = null; }
+    if (pop.hidden) return;
+    if (!L) { show(pop, [head(0), x, h("ol", { class: "xhist xver" }, now), h("p", { class: "xhint" }, "The copies could not be read from Drive just now.")], anchor); return; }
+    const rows = L.slice(0, 40).map((v) => { const b = h("button", { type: "button", "aria-label": `back to ${verWhen(v.at)}` }, h("i", { class: "dot", "aria-hidden": "true" }), h("b", {}, verWhen(v.at)),
+        h("small", {}, `${verSum(v.sum || {})}${v.sum && verWhy[v.sum.why] ? " · " + verWhy[v.sum.why] : ""}`), h("span", { class: "go" }, "back to this"));
+      b.onclick = () => { closeHist(); versionBack(v); }; return h("li", {}, b); });
+    show(pop, [head(L.length), x, h("ol", { class: "xhist xver" }, now, ...rows), L.length ? null : h("p", { class: "xhint" }, "A copy is kept when a recording is opened and edited, and every ten minutes while editing.")].filter(Boolean), anchor);
+  }
+  async function versionBack(v) {
+    let doc = null; try { doc = await VCDrive.getJson(v.id); } catch (e) { toast("That version could not be read from Drive: " + (e.message || e), 5200); return; }
+    if (!doc || (doc.base || 1) !== rev) { toast("That version counts the words as they were before Claude re-timed them, so it cannot go back in as it is. Ask Claude to bring it across.", 8000); return; }
+    if (window.__vcHist) window.__vcHist.keep("before a version");
+    tsEnd(); const before = snap();
+    const Pn = VC.params(doc.params || {});
+    put(JSON.stringify({ fixes: doc.fixes || {}, GL, P: Pn, TH: doc.thumb && typeof doc.thumb === "object" ? Object.assign({}, TH, doc.thumb) : TH }));
+    undoStep(`back to the version of ${verWhen(v.at)}`, before, snap()); undoUI(); renderAll(); changed();
+    toast(`The edits are as they were at ${verWhen(v.at)} · undo gives back what was here`, 7000);
+  }
+  { const k = $("#txkept"); k.addEventListener("click", openVersions); k.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openVersions(); } }); }
   function closeHist() { const pop = $("#txhist"); if (pop.hidden) return; shut(pop); pinSet(-1); }
   CLOSERS.txhist = closeHist;
   function commitEdit() { const E = TX.editing; TX.editing = null; if (E && E.inp.value.trim() !== E.v0.trim()) correct(E.i, E.inp.value, E.all ? E.same : null); }
@@ -2539,7 +2570,7 @@
     const n = Object.keys(fixes).length, s = ((document.getElementById("saveState") || {}).textContent || "").toLowerCase().trim(), k = $("#txkept");
     k.className = "kept" + (!s ? "" : /not saved|offline|fail/.test(s) ? " warn" : /saving|…/.test(s) ? " busy" : " ok");
     k.setAttribute("aria-label", s); k.tabIndex = s ? 0 : -1;
-    k.dataset.tip = s ? `${s}\n\n${n ? `${plural(n, "correction")}, in the captions and the video as shown here. ` : ""}Every change goes to Drive as it is made.` : "";
+    k.dataset.tip = s ? `${s}\n\n${n ? `${plural(n, "correction")}, in the captions and the video as shown here. ` : ""}Every change goes to Drive as it is made. A tap shows the earlier versions.` : "";
   }
   { const ss = document.getElementById("saveState"); if (ss) new MutationObserver(keptUI).observe(ss, { childList: true, characterData: true, subtree: true }); }
   /* the side panels: the looks (left), the picture (right, in the transcript view) and the side column (the transcript or the
@@ -2618,6 +2649,7 @@
   const RESTORE_KEYS = ["adds", "times", "breaks", "punctAdd", "edits", "thEdits", "marks", "styles", "spans"];
   function applyRestore() {
     const R = CAP && CAP.restore; if (!R || !R.params || !R.fixes || (+restoreAt || 0) >= R.at || (R.base || 1) !== rev) return;
+    if (window.__vcHist) window.__vcHist.keep("before Claude's restore");
     tsEnd(); const before = snap(), B = R.params.adds || {}, patch = {};
     RESTORE_KEYS.forEach((k) => { if (R.params[k] !== undefined) patch[k] = JSON.parse(JSON.stringify(R.params[k])); });
     if (!sameOrder(P.adds, B)) remapUi(reorder(P.adds, B));
@@ -2725,7 +2757,7 @@
       const bl = document.getElementById("blocker"); if (bl && bl.style.display === "block" && bl.innerHTML) { blocked(bl.innerHTML); return; }
       if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
     }; wait(); }
-  window.__tx = { applyRestore, open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
+  window.__tx = { applyRestore, openVersions, versionBack, open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
     topWord, scrollToWord, wordCaret, selectWord, selModel, setSel, applyAll, editOpen, openHist, histOf, suggest: () => suggest(), phraseStarts, glued, jState };
   Object.assign(TXI, { fxCard, h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,

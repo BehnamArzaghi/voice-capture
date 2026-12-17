@@ -33,6 +33,8 @@ LISTENPARTS = False  # the plain listening copy stored as byte parts (<id>.m4a.p
 EXTRA = {}          # Drive id -> (local file, content type): more files to serve (Via Voce slide media)
 ASSETS = []         # files listed in the "Via Voce assets" folder: [{"id", "name", "mimeType"}]
 UPLOADS = []        # names of files the studio uploaded with Drive's resumable protocol
+HISTFILES = {}      # Studio/history: the dated copies of the edits the studio writes (id -> {name, description, body})
+REMOTE_AT = 0       # the `updatedAt` Drive reports for the edits file (another window's save, when later than this window's)
 STUDIOLIST = []     # files the Library lists in the Studio folder, with their descriptions (edits summaries)
 NAMES = ""          # path of a names.json (his own names for recordings) in the Studio folder
 LOGFILES = {}       # LOG's files in Drive: id -> {"name", "folder": "LOGF" | "LOGIMP", "body": dict}; the page's own writes land here too
@@ -76,6 +78,12 @@ async def drive(route):
             f = LOGFILES.setdefault(fid, {"name": meta.get("name", ""), "folder": "LOGF"}); f["body"] = body; f["mt"] = "2026-01-01T00:00:%02dZ" % (len(SAVES) % 60)
             SAVES.append(txt)
             return await route.fulfill(json={"id": fid, "modifiedTime": f["mt"]})
+        if m == "DELETE":
+            HISTFILES.pop(u.split("/files/")[1].split("?")[0], None); return await route.fulfill(status=204, body="")
+        if '"HIST"' in txt[:3000] and "uploadType=multipart" in u:  # a dated copy of the edits
+            parts = txt.split("\r\n\r\n")[1:]; meta = json.loads(parts[0].split("\r\n--")[0]); body = json.loads(parts[1].rsplit("\r\n--", 1)[0])
+            fid = "H%d" % (len(HISTFILES) + 1); HISTFILES[fid] = {"name": meta.get("name", ""), "description": meta.get("description", ""), "body": body}
+            return await route.fulfill(json={"id": fid, "modifiedTime": "2026-01-01T00:00:00Z"})
         SAVES.append(txt)  # uploads may be binary (thumbnail PNG)
         return await route.fulfill(json={"id": "SAVED", "modifiedTime": "2026-01-01T00:00:00Z"})
     p = urlparse(u); q = parse_qs(p.query).get("q", [""])[0]
@@ -93,6 +101,8 @@ async def drive(route):
             return await files([{"id": f"P{i}", "name": x["name"], "appProperties": x["appProperties"]} for i, x in enumerate(PARTUPS)])
         if "name = 'Captions'" in q: return await files([{"id": "CAPS", "name": "Captions"}])
         if "name = 'Studio'" in q: return await files([{"id": "STUDIO", "name": "Studio"}])
+        if "name = 'history'" in q: return await files([{"id": "HIST", "name": "history"}])
+        if "'HIST' in parents" in q: return await files([{"id": i, "name": f["name"], "description": f["description"]} for i, f in HISTFILES.items()])
         if "name = 'media'" in q: return await files([{"id": "VVMEDIA", "name": "media"}])
         if "name = 'Via Voce assets'" in q: return await files([{"id": "VVASSETS", "name": "Via Voce assets"}])
         if "'VVASSETS' in parents" in q: return await files(ASSETS)
@@ -123,6 +133,10 @@ async def drive(route):
             return await files(fs)
         return await files([])
     GETS.append(p.path)
+    if "fields=description" in p.query and (p.path.endswith("/SAVED") or p.path.endswith("/EDITS")):
+        return await route.fulfill(json={"description": json.dumps({"updatedAt": REMOTE_AT})})
+    for fid, f in list(HISTFILES.items()):
+        if p.path.endswith("/" + fid): return await route.fulfill(json=f["body"])
     if BIG and p.path.endswith("/BIGREC"):
         rg = route.request.headers.get("range")
         if rg:  # bytes=a-b, inclusive

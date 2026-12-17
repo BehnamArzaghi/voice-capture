@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=73"></script>
-<link rel="stylesheet" href="arzaghi.css?v=73">
-<link rel="stylesheet" href="app.css?v=73">
-<link rel="stylesheet" href="transcript.css?v=73">
+<script src="arzaghi.js?v=75"></script>
+<link rel="stylesheet" href="arzaghi.css?v=75">
+<link rel="stylesheet" href="app.css?v=75">
+<link rel="stylesheet" href="transcript.css?v=75">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -320,13 +320,13 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=73"></script>
-<script src="shared.js?v=73"></script>
-<script src="engine.js?v=73"></script>
-<script src="viavoce.tokens.js?v=73"></script>
-<script src="viavoce.js?v=73"></script>
-<script src="glyphs.js?v=73"></script>
-<script src="sunset.js?v=73"></script>
+<script src="config.js?v=75"></script>
+<script src="shared.js?v=75"></script>
+<script src="engine.js?v=75"></script>
+<script src="viavoce.tokens.js?v=75"></script>
+<script src="viavoce.js?v=75"></script>
+<script src="glyphs.js?v=75"></script>
+<script src="sunset.js?v=75"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -1311,6 +1311,39 @@ setInterval(async () => {
   if (tokenLeft() > 100000) { clearTimeout(svT); await flush(); }
   renewNow(false);
 }, 15000);
+/* ---------- keeping (17 Dec 2026): dated copies of the edits, and no window saving over another's newer edits.
+   Studio/history/<audio id>.<UTC time>.edits.json: the edits as they stood when the recording was opened (written at the first
+   save after opening), then at most every ten minutes while saving goes on, before a restore or a version is put back, and this
+   window's edits when another window turns out to have saved newer ones. Each copy's description is a short summary with `why`.
+   The newest 60 of a recording are kept, and beyond them the first of each day. Claude can read these through the Drive connector. */
+let seenAt = 0, otherWin = false, histId = null, histAt = 0, histBoot = null, histGot = null;
+const HIST_EVERY = 600000, HIST_KEEP = 60;
+const histName = (at) => `${AID}.${new Date(at).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}.edits.json`;
+const histAtOf = (name) => { const m = /\.(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.edits\.json$/.exec(name || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0; };
+const docNow = () => ({ v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, fixLog, render: renderReq, glossary: GL, thumb: TH, deckReq, tidyAt, restoreAt });
+function docSummary(doc, why) {
+  const n = (o) => Object.keys(o || {}).length, p = doc.params || {};
+  return { why, at: doc.updatedAt || 0, base: doc.base || 1, fixes: n(doc.fixes), adds: n(p.adds), joins: n(p.breaks), punct: n(p.punctAdd), times: n(p.times), cuts: (p.cuts || []).length };
+}
+async function histFolder() { if (!histId) histId = await D.ensureSub(studioId, "history", "Dated copies of each recording's edits, written by the studio"); return histId; }
+async function histList(fresh) {
+  if (histGot && !fresh) return histGot;
+  const f = await histFolder(), L = await D.list(`'${f}' in parents and name contains '${D.quote(AID)}' and trashed = false`, "id,name,description");
+  return (histGot = L.map((x) => ({ id: x.id, name: x.name, at: histAtOf(x.name), sum: D.meta(x.description) })).filter((x) => x.at).sort((a, b) => b.at - a.at));
+}
+async function checkpoint(doc, why) {
+  try {
+    const L = await histList(), at = Math.floor((doc.updatedAt || Date.now()) / 1000) * 1000;
+    if (L.some((x) => x.at === at)) return true;   // that moment is kept already
+    const r = await D.saveJson(await histFolder(), histName(at), doc, null, JSON.stringify(docSummary(doc, why)));
+    L.unshift({ id: r.id, name: histName(at), at, sum: docSummary(doc, why) }); L.sort((a, b) => b.at - a.at); histAt = Date.now();
+    // beyond the newest HIST_KEEP, only the first copy of each day stays
+    const day = (t) => new Date(t).toISOString().slice(0, 10), first = new Map(); L.forEach((x) => first.set(day(x.at), x.id));
+    for (const x of L.slice(HIST_KEEP)) if (first.get(day(x.at)) !== x.id) { try { await D.api("DELETE", `https://www.googleapis.com/drive/v3/files/${x.id}`); histGot = histGot.filter((y) => y.id !== x.id); } catch (e) {} }
+    return true;
+  } catch (e) { console.warn("history copy not written:", e && e.message); return false; }
+}
+window.__vcHist = { list: (fresh) => histList(fresh), keep: (why) => checkpoint(docNow(), why), get other() { return otherWin; } };
 function saveEdits(now) {
   if (!ready) return Promise.resolve();
   clearTimeout(svT); state("Saving…");
@@ -1319,10 +1352,27 @@ function saveEdits(now) {
 async function flush() {
   if (saving) { again = true; return; }
   saving = true;
-  const doc = { v: 1, audioId: AID, base: rev, updatedAt: Date.now(), params: recipe(), fixes, fixLog, render: renderReq, glossary: GL, thumb: TH, deckReq, tidyAt, restoreAt };
+  if (otherWin) { saving = false; again = false; state("Not saved · newer edits from another window"); return; }
+  const doc = docNow();
+  // another window (or device) saved after this one last read or wrote the file: its edits are not written over. This window's
+  // are kept as a version, and it saves no more until it is reloaded.
+  if (editsId) {
+    try {
+      const r = await D.api("GET", `https://www.googleapis.com/drive/v3/files/${editsId}?fields=description`);
+      const remote = r.ok ? +(D.meta((await r.json()).description).updatedAt) || 0 : 0;
+      if (remote > seenAt) {
+        otherWin = true; await checkpoint(doc, "other window"); dropLocal(Infinity);
+        state("Not saved · newer edits from another window"); saving = false; again = false;
+        toast("Another window saved newer edits to this recording. This window has stopped saving; what it holds is kept as a version (the dot by the title). Reload to go on from the newer edits.", 14000);
+        return;
+      }
+    } catch (e) { if (e instanceof D.AuthError) { /* the save below says so */ } }
+  }
   const summary = Object.assign({ base: rev, fixes: Object.keys(fixes).length, glossary: GL.length, renderAt: renderReq ? renderReq.at : 0, deckAt: deckReq && !(CAP && CAP.deckAt >= deckReq.at) ? deckReq.at : 0, updatedAt: doc.updatedAt }, editSummary());
   keepLocal(doc);  // until Drive has it, the edit waits on this device too
-  try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; state("Saved"); dropLocal(doc.updatedAt); }
+  try { const r = await D.saveJson(studioId, AID + ".edits.json", doc, editsId, JSON.stringify(summary)); editsId = r.id; seenAt = doc.updatedAt; state("Saved"); dropLocal(doc.updatedAt);
+    if (histBoot) { const b = histBoot; histBoot = null; checkpoint(b, "opened"); }
+    else if (Date.now() - histAt > HIST_EVERY) { histAt = Date.now(); checkpoint(doc, "editing"); } }
   catch (e) {
     if (e instanceof D.AuthError) { state("Not saved · kept on this device"); if (!renewQuiet()) toast("Google sign-in ran out. The edits are kept on this device; the studio signs in again at the next pause.", 5200); }
     else { state("Not saved"); toast("Couldn't save to Drive: " + e.message, 5200); }
@@ -1434,7 +1484,7 @@ async function boot() {
           if (Array.isArray(p.sunHolds)) p.sunHolds = p.sunHolds.map((i) => CAP.remap.map[i]).filter((i) => i != null && i >= 0);
           ["spans", "styles"].forEach((k) => { if (Array.isArray(p[k])) p[k] = p[k].map((r) => { const a = CAP.remap.map[r.a], b = CAP.remap.map[r.b]; return a != null && a >= 0 && b != null && b >= a ? Object.assign({}, r, { a, b }) : null; }).filter(Boolean); }); }
       }
-      E0 = E;
+      E0 = E; seenAt = +E.updatedAt || 0; histBoot = E;
     }
     // edits that never reached Drive (the sign-in ran out) wait on this device: newer than Drive's copy, they win and are saved
     const L = localEdits();
@@ -1483,13 +1533,13 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=73"></script>
-<script src="studio-stage.js?v=73"></script>
-<script src="transcript.js?v=73"></script>
-<script src="deck.js?v=73"></script>
-<script src="timeline.js?v=73"></script>
-<script src="timing.js?v=73"></script>
-<script src="sound.js?v=73"></script>
-<script src="track.js?v=73"></script>
+<script src="ui.js?v=75"></script>
+<script src="studio-stage.js?v=75"></script>
+<script src="transcript.js?v=75"></script>
+<script src="deck.js?v=75"></script>
+<script src="timeline.js?v=75"></script>
+<script src="timing.js?v=75"></script>
+<script src="sound.js?v=75"></script>
+<script src="track.js?v=75"></script>
 </body>
 </html>

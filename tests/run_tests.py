@@ -2202,7 +2202,47 @@ async def t_log(p, base):
     await pg.screenshot(path=os.path.join(H.OUT, "log-phone.png"))
     C(not errs, "no page errors on the phone", errs[:3]); await b.close()
 
-GROUPS = {"ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+async def t_keep(p, base):
+    """Dated copies of the edits (Studio/history), the versions list on the save dot, and no saving over another window's newer edits."""
+    S, T, X = "window.__studio", "window.__tx", "window.__txi"
+    OPEN = "window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20 && window.__studio.scene"
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        H.HISTFILES.clear(); H.REMOTE_AT = 0; H.SAVES.clear()
+        b, pg, errs = await H.page(p, w, h, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000); await pg.wait_for_timeout(400)
+        await pg.evaluate(f"{X}.act('one', () => {{ {S}.fixes[12] = 'First'; return {{}}; }})"); await pg.wait_for_timeout(2200)
+        hs = [(f["name"], json.loads(f["description"])) for f in H.HISTFILES.values()]
+        C(len(hs) == 1 and hs[0][0].startswith(H.AID + ".2") and hs[0][0].endswith("Z.edits.json") and hs[0][1]["fixes"] == 1 and hs[0][1]["why"] == "editing", f"keep {name}: the first save writes a dated copy of the edits", hs)
+        await pg.evaluate(f"{X}.act('two', () => {{ {S}.fixes[13] = 'Second'; return {{}}; }})"); await pg.wait_for_timeout(2200)
+        C(len(H.HISTFILES) == 1, f"keep {name}: no second copy within ten minutes", len(H.HISTFILES))
+        # the versions list on the save dot; going back is one step, and what was there is kept first
+        if mob: await pg.tap("#txkept")
+        else: await pg.click("#txkept")
+        await pg.wait_for_timeout(700)
+        rows = await pg.evaluate("[...document.querySelectorAll('#txhist .xver li')].map((l) => l.textContent)")
+        C(len(rows) == 2 and rows[0].startswith("now") and "1 correction" in rows[1], f"keep {name}: the dot lists now and the earlier copy", rows)
+        await pg.screenshot(path=f"/home/claude/rec/versions_{name}.png") if os.path.isdir("/home/claude/rec") else None
+        if mob: await pg.tap("#txhist .xver button")
+        else: await pg.click("#txhist .xver button")
+        await pg.wait_for_timeout(2600)
+        st = await pg.evaluate(f"[JSON.stringify({S}.fixes), {T}.state.past.length]")
+        C(st[0] == '{{"12":"First"}}'.replace("{{", "{").replace("}}", "}") and len(H.HISTFILES) == 2, f"keep {name}: a version goes back in, and what was there is kept as a copy first", [st, len(H.HISTFILES)])
+        await pg.evaluate(f"{T}.undo()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate(f"Object.keys({S}.fixes).length") == 2, f"keep {name}: one undo gives back what was there")
+        await pg.wait_for_timeout(1800)
+        # another window saved newer edits: this one does not write over them, and keeps its own as a version
+        n0 = len(H.SAVES); H.REMOTE_AT = 9999999999999
+        await pg.evaluate(f"{X}.act('three', () => {{ {S}.fixes[14] = 'Third'; return {{}}; }})"); await pg.wait_for_timeout(2400)
+        ow = [json.loads(f["description"]).get("why") for f in H.HISTFILES.values()]
+        C(len(H.SAVES) == n0 and "other window" in ow and "newer edits from another window" in await pg.evaluate("document.getElementById('saveState').textContent") and await pg.evaluate("window.__vcHist.other"),
+          f"keep {name}: newer edits from another window are not written over; this window's are kept as a version", [len(H.SAVES) - n0, ow])
+        C(await pg.evaluate("localStorage.getItem('vc2-pending:' + AID)") is None, f"keep {name}: nothing waits on the device to overwrite them at the next open")
+        C(not errs, f"keep {name}: no page errors", errs[:3])
+        await b.close()
+    H.HISTFILES.clear(); H.REMOTE_AT = 0
+
+
+GROUPS = {"keep": t_keep, "ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):
