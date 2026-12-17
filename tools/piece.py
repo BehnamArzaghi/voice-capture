@@ -29,6 +29,7 @@ ENGINE_FILES = ("engine.js", "viavoce.tokens.js", "viavoce.js", "glyphs.js", "su
                 "vendor/harfbuzz/hb.js", "vendor/harfbuzz/harfbuzz.wasm", "vendor/harfbuzz/LICENSE")
 # what a visitor can turn is in piece/style.js (three composite dials, two wheels, four overlays); the build offers the faces
 # what belongs to the recording and not to a look (engine.js PER_RECORDING)
+SETTABLE = ("glow", "linger", "ripple", "shimmer")   # the word energies a piece may set apart from the studio (sway is always 0)
 PER_RECORDING = ("edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunHolds", "times", "cuts",
                  "squeeze", "breaks", "punctAdd", "adds", "snd", "denoise")
 ALT_FONTS = ("Newsreader", "Pixelify Sans", "Jacquard 24", "Doto", "Grenze Gotisch")   # the other faces offered, in order; the look's own is always first
@@ -104,7 +105,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio"):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -117,6 +118,11 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     if look == "render" and rp:
         params = dict({k: v for k, v in params.items() if k in PER_RECORDING}, **{k: v for k, v in rp.items() if k not in PER_RECORDING})
     P = dict(params, fixes=fixes) if fixes else dict(params)
+    # the public page's own rules over the look. Sway is held at zero everywhere (Behnam, 17 Dec 2026: with some of the other
+    # word energies it is "illegibly glitchy"); --set gives this piece's default a value of its own ("glow set to maximum")
+    P.update(sets or {}); P["sway"] = 0
+    if P.get("spans"):
+        P["spans"] = [dict(sp, look=dict(sp["look"], sway=0)) if isinstance(sp.get("look"), dict) and sp["look"].get("sway") else sp for sp in P["spans"]]
     raw = cap["data"]
     data = vc.with_fixes(raw, P)                      # the words as the studio shows them
     deck, media = vc.stage_sources(P, raw)
@@ -198,10 +204,16 @@ def main():
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
     b.add_argument("--fonts", help="up to three other faces a visitor can choose, comma-separated (default: the first three of ALT_FONTS)")
     b.add_argument("--look", choices=("render", "studio"), default="studio", help="studio: the studio's current look (default); render: the look keys of the edits' render request, when there is one")
+    b.add_argument("--set", action="append", metavar="KEY=NUMBER", help="a value of this piece's default look that differs from the studio's (one of SETTABLE), e.g. --set glow=1")
     b.add_argument("--with-sound", action="store_true", help="carry the sound added under the voice in the studio, as a file of its own a visitor can turn off (only when its rights allow a public page)")
     a = ap.parse_args()
     if a.cmd == "build":
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look)
+        sets = {}
+        for kv in a.set or []:
+            k, _, v = kv.partition("=")
+            if k not in SETTABLE: sys.exit(f"--set: {k} is not one of {', '.join(SETTABLE)}")
+            sets[k] = float(v)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets)
 
 
 if __name__ == "__main__":

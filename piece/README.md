@@ -52,3 +52,12 @@ A page listing the pieces; a transcript beside the picture; chapters on the line
 ## Checks
 
 `python3 tests/test_piece.py` builds a piece from the synthetic recording and drives it in Chrome at both sizes.
+
+## Play marks by face (17 Dec 2026)
+His words: "for the play buttons, can you have a different one for each font, I've provided a starter direction of play button designs, feel free to more or less use them as is". Built in `piece/style.js` (`MARK`, `markKind`), drawn in code after his two sheets, in the words' ink and the words' pass: gothic (an illuminated roundel; Grenze Gotisch), serif (a ring with four cardinal serifs and a serifed triangle; Newsreader and any face not named), pixel (8-bit steps; Pixelify Sans, Doto, Handjet, Workbench), seal (a wax seal with the triangle cut out; Jacquard 24, Claude's choice, since his sheets name four styles and Jacquard had none). Offers, not built: the double-ring serif and the dithered pixel ring from his first sheet; the sheets' own pictures traced as outlines.
+
+## Wheels, fourth round (17 Dec 2026)
+His words: "the outer wheels in the first version felt and moved better, and don't fade/blend the actual text in the middle circle, blend the resultant effect. Wait for the name to change after a certain tipping point." and "avoid the inner hexagon shape though, find a happy medium between the two". Built: the outer ring is back (each setting's picture on one round band that turns with the hand; a press on a picture turns to it), at 108 px between the first 132 and the second 84, with no wedge edges, so no polygon shows; the centre writes one name, which changes once the turn is past 62 % and changes back under 38 % (`nameAt`), while the way the letters are made and moved blends straight across.
+
+## Word energies in the public page (17 Dec 2026)
+His words: "there are some combinations of the word energies, I think mostly due to the \"sway\" pattern that causes it to be illegibly glitchy, let's remove that setting from the public version and set it to zero" and "also have glow set to maximum for the default". Built: sway is 0 in every piece (the build writes it so, in the look and in each stretch's look; `compose` holds it there; the voice dial and the motion wheel's settings no longer carry it, and the wheel's pictures show four bars). `--set KEY=NUMBER` gives one piece's default a word energy apart from the studio's (`SETTABLE`); Miracles is built with `--set glow=1`.
