@@ -2326,10 +2326,14 @@
     if (window.SUN) { const on = () => +P.sun > 0;
       const card = (key, label, tip, min, max, step) => fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
         set: (x, g) => look({ [key]: x }, `${label} · ${fmtV(x, step)}`, `fx:${key}:${g}`) });
+      const desertGrid = fxGrid(...SUN.desertDials.map(([key, label, tip, min, max]) =>
+        card(key, label, tip, min, max, .05)));
+      desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
       host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
           card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
+        onlyIf(desertGrid, () => +P.sun === 2),
         onlyIf(ctlOpts("palette", "sunPal", [["", "night's", "The palette the night dial chooses."]].concat(SUN.palettes.map((n) => [n, n]))), on),
         onlyIf(ctlOpts("words", "sunDepth", [["among", "among", "The nearest seed heads cross in front of the words."], ["front", "in front", "Nothing stands in front of the words."]]), on),
         onlyIf(ctlOpts("letters", "sunLetters", [["drawn", "drawn", "The browser's letters, lit by the scene."],

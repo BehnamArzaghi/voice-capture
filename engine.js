@@ -55,6 +55,8 @@
     // The three dials (texture, night, flow) and the words' light; sunPal "" = the night dial's palette; sunDepth "among" = the
     // nearest seed heads cross in front of the words, "front" = nothing does
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
+    sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
+    sunRipples: 1, sunHeight: 1, sunSpeed: 1,
     sunWordTex: 0,  // how far the scene's grain, flow, boil and colour steps act on the captions (0 = crisp words)
     sunAmb: 0.45,  // the evening's sound (klankbeeld's field recordings, one bed per phase, following the hour): its level, 0 = none
     voiceFx: "clean",  // the voice's processing: a key of VOICE_FX

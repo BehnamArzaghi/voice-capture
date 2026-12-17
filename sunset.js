@@ -41,6 +41,18 @@
   }
   let S = Object.assign({}, DEF), SKEY = '';
   const num = (v, d) => (v === undefined || v === null || v === '' || isNaN(+v) ? d : +v);
+  const desertDials = [
+    ['sunDust', 'dust', 'From clear air to blowing sand. Wind carries the grains across the picture.', 0, 1],
+    ['sunClouds', 'clouds', 'From an open sky to banks of storm clouds.', 0, 1],
+    ['sunGlow', 'glow', 'The intensity of the rose and amber bands at dawn and dusk.', 0, 1.5],
+    ['sunRelief', 'relief', 'From flat sand to steep dunes and high ridges.', 0, 1.6],
+    ['sunVariety', 'variety', 'From even dunes to broken crests, broad valleys and mountain ranges.', 0, 1],
+    ['sunSpan', 'span', 'The width of each dune, from narrow folds to broad sweeps.', .5, 2],
+    ['sunRipples', 'ripples', 'How strongly the wind-carved lines show on the sand.', 0, 2],
+    ['sunHeight', 'height', 'How high the camera flies above the terrain.', .5, 2],
+    ['sunSpeed', 'speed', 'Forward speed. At zero the camera rests while daylight and weather continue.', 0, 3]
+  ];
+  for (const [key] of desertDials) KEYS[key] = root.VC.DEFAULTS[key];
   function styleFrom(P) {
     const v = {}; for (const [k, d] of Object.entries(KEYS)) v[k] = P[k] === undefined ? d : P[k];
     const key = P.sun + JSON.stringify(v); if (key === SKEY) return S; SKEY = key;
@@ -51,6 +63,7 @@
     s.wordTex = num(v.sunWordTex, 0); s.couple = clamp(num(v.sunCouple, 0), 0, 1); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
     s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
     if (s.pix !== S.pix) want.resize = true;
+    for (const [key,,, min, max] of desertDials) s[key] = clamp(num(v[key], KEYS[key]), min, max);
     s.desert = +P.sun === 2; want.scene = true; S = s; LAYKEY = ''; return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
@@ -708,10 +721,10 @@ void main(){
     return Math.max(0, t - start) / Math.min(180, Math.max(1, (scene.duration || 180) - start)) % 1;
   }
   // Zenith, horizon, slip face, sunlit sand, crest, light.
-  const dawn = ['#45436e','#ffb386','#582e48','#d57550','#ffd28c','#fff1c6'];
+  const dawn = ['#392882','#ffbd65','#552350','#ea6952','#ffdf88','#fff3bf'];
   const desertColors = [dawn,
     ['#12669d','#fae6c1','#873632','#df7532','#ffe09d','#fffceb'],
-    ['#413966','#ff9c55','#421f38','#c95233','#ffbc66','#ffde92'],
+    ['#23185c','#ff8c29','#401536','#e94b26','#ffb342','#ffeaab'],
     ['#070d24','#38406a','#090a1b','#252c50','#68729a','#c2dcff'], dawn
   ].map(row => row.map(hex3));
   function desert(g, u, seconds, air, foreground) {
@@ -720,15 +733,23 @@ void main(){
     // Mix the high bits of the world index too. Only the visible ridges exist.
     const rand = (n,j) => .5 + .5*hash(n, j + Math.imul(Math.floor(n/4294967296), 7919));
     const noise = (x,j) => { const n = Math.floor(x); return lerp(rand(n,j), rand(n+1,j), blend(x-n)); };
-    const z = seconds * 11, eye = 60*Math.sin(seconds*.051) + 24*Math.sin(seconds*.109);
-    const h = 405 + 8*Math.sin(seconds*.083), focal = 680;
-    const cloud = noise(air/23,90), dust = blend(clamp((noise(air/34,81)-.55)*3))*S.mist;
+    const travel = seconds*S.sunSpeed, z = travel*16;
+    const eye = 60*Math.sin(travel*.051) + 24*Math.sin(travel*.109);
+    const h = 406 + 8*Math.sin(travel*.083), focal = 680;
+    const cloud = clamp(S.sunClouds + .85*(noise(air/23,90)-.5)*Math.sin(Math.PI*S.sunClouds));
+    const dust = clamp(S.sunDust*(.24 + 1.1*noise(air/34,81)) + .5*S.sunDust**3);
+    const twilight = (1-blend(clamp(Math.abs(Math.sin(TAU*u))/.83)))*S.sunGlow;
     const storm = blend(clamp((cloud-.62)*3)), night = clamp(1-Math.abs(u-.74)*4.25);
-    const haze = mix(sky, sand, clamp(.4*dust)), cloudColor = mix(light, dark, .22+.57*storm);
+    const haze = mix(sky, sand, clamp(.66*dust)), cloudColor = mix(light, dark, .22+.57*storm);
     const gradient = (y,b,a,c) => { const grad = g.createLinearGradient(0,y,0,b);
       grad.addColorStop(0,css(a)); grad.addColorStop(1,css(c)); return grad; };
     g.save();
-    g.fillStyle = gradient(0,h,mix(blue,dark,storm*.55),haze); g.fillRect(0,0,W,H);
+    const dome = gradient(0,h,mix(blue,dark,storm*.55),haze);
+    const flare = clamp(twilight*.84)*(1-.48*storm);
+    const rose = hex3(u>.25 && u<.75 ? '#fc3354' : '#f5649b');
+    dome.addColorStop(.48,css(mix(mix(blue,haze,.48),rose,flare*.72)));
+    dome.addColorStop(.78,css(mix(mix(blue,haze,.78),sand,flare)));
+    g.fillStyle = dome; g.fillRect(0,0,W,H);
     const sunX = W*(.21+.58*Math.sin(Math.PI*u)**2), sunY = h-100-203*Math.sin(TAU*u);
     const disc = (x,y,r,c,a) => {
       const glow = g.createRadialGradient(x,y,0,x,y,r);
@@ -751,7 +772,7 @@ void main(){
       const shift = air*(4+layer*4), first = Math.floor(shift/300);
       for (let n=first-2; n<first+W/300+2; n++) {
         const id = n*3+layer, x = n*300-shift, y = 25+rand(id,24)*285;
-        const a = clamp((cloud+.23-rand(id,25))*2);
+        const a = clamp((cloud+.23-rand(id,25))*2)*clamp(cloud*5);
         if (!a) continue;
         g.save(); g.translate(x,y); g.scale(.5+rand(id,27),(.3+storm)*(1-y/410));
         let d = 'M-270 0', prev = 0;
@@ -763,68 +784,115 @@ void main(){
         g.fillStyle = rgba(cloudColor,a*(.28+.4*storm)); g.fill(new Path2D(d+' Q60 14 -270 0Z')); g.restore();
       }
     }
-    for (let l=0;l<3;l++) {
-      let d='M-4 '+H;
-      for (let x=-4;x<W+10;x+=7) {
-        const p=x+z*(.027+l*.016)+eye*.14;
-        const y=h+18*l-80*noise(p/154,51+l)-27*noise(p/38,61+l)-11*noise(p/10,71+l);
-        d+=' L'+x+' '+y;
-      }
-      g.fillStyle=css(mix(dark,haze,.65-.19*l)); g.fill(new Path2D(d+' V900Z'));
-    }
-    // Project SVG crest paths from fixed world coordinates. As each crest passes
-    // below the frame its replacement is already visible through the horizon haze.
-    for (let n=Math.floor(z/82)+24;n>=Math.floor(z/82);n--) {
+    // One world-space sequence for the whole view. Each group of ten rows has
+    // a high ridge. A row's summit and smaller folds keep their coordinates
+    // from the horizon until they leave the bottom edge.
+    const relief=S.sunRelief, variety=S.sunVariety, rows=[];
+    const first=Math.floor(z/82), far=2220;
+    let altitude=44+42*S.sunHeight;
+    for (let n=first-6; n<=first+28; n++) {
+      const block=Math.floor(n/10);
+      const mountain=n===block*10+1+Math.floor(rand(block,92)*8);
       const depth=n*82+rand(n,1)*28-z;
-      if (depth<28) continue;
-      const scale=focal/depth, base=h+scale*(85+5*Math.sin(seconds*.14));
-      const span=122+rand(n,2)*271, offset=span*rand(n,3)*TAU, amp=12+rand(n,4)*27;
+      if (depth>far) continue;
+      const rise=mountain ? variety*(175+rand(n,9)*155) : 0;
+      const amp=relief*(lerp(29,12+rand(n,4)*31,variety)+rise);
+      // The camera clears the highest possible contour. Include rows behind
+      // the eye so the descent is as gradual as the approach.
+      const clearance=26+29*S.sunHeight;
+      const ramp=blend(clamp((Math.abs(depth)-60)/(160+rise*.9)));
+      altitude=Math.max(altitude,(amp+clearance)*(1-ramp));
+      if (depth>24) rows.push({n,depth,amp,rise});
+    }
+    for (const {n,depth,amp,rise} of rows.reverse()) {
+      const scale=focal/depth, base=h+scale*altitude;
+      if (base-scale*amp>H+8) continue;
+      const span=S.sunSpan*(lerp(230,122+rand(n,2)*271,variety)+rise*1.4);
+      const offset=span*rand(n,3)*TAU;
+      // Fractal value noise in world space. Smoothly suppress frequencies
+      // finer than the projected sampling interval instead of changing seeds.
+      const rock=clamp(rise/150)*clamp(amp/45), rough=variety*(.14+.68*rock);
+      const step=lerp(15,4,rock);
       const crest=x=>{
-        const a=(x/scale+eye+offset)/span*3.3;
-        return base-scale*(amp*(.50+.50*Math.cos(a+.36*Math.sin(a)))*(.72+.4*noise(a/4,n))+7*Math.sin(1.41*a+offset));
+        const world=x/scale+eye+offset, a=world/span*3.3;
+        let folds=0;
+        for(let j=0,w=span*.39,gain=.52;j<6;j++,w*=.48,gain*=.52){
+          const visible=clamp(w*scale/step-1);
+          if(!visible) break;
+          folds+=gain*(noise(world/w,n*11+j+123)-.5)*visible;
+        }
+        const arch=.5+.5*Math.cos(a+.36*Math.sin(a));
+        const profile=lerp(.04,.34,rock) + arch*(.81-.36*rock);
+        return base-scale*amp*clamp(profile+rough*folds+.075*variety*Math.sin(1.41*a+offset));
       };
-      const fog=clamp((depth/1440)**.84+.34*dust);
-      const shade=mix(dark,haze,fog), lit=mix(sand,haze,fog), edge=mix(rim,haze,fog);
-      const step=Math.min(32,Math.max(5,scale*span/42));
+      const fog=clamp(.62*(depth/far)**.82+.38*blend(clamp((depth-1660)/560))+.42*dust);
+      const shade=mix(dark,haze,fog), lit=mix(mix(sand,dark,.42*rock),haze,fog);
+      const edge=mix(mix(rim,sand,.55*rock),haze,fog);
       let d='M-5 '+crest(-5);
       for(let x=-5+step;x<W+step;x+=step) d+=' L'+x+' '+crest(x);
       const ridge=new Path2D(d+' V1500 H-5Z');
       g.save(); g.clip(ridge);
-      g.fillStyle=gradient(base-amp*scale,base+scale*24,mix(edge,lit,.2),mix(lit,shade,.36)); g.fillRect(0,0,W,H);
-      // A curved slip face falls away from each summit, with a softer reflected foot.
+      const opacity=blend(clamp((far-depth)/360));
+      g.globalAlpha=opacity;
+      const strength=clamp(amp/14);
+      g.fillStyle=gradient(base-amp*scale,base+scale*24,mix(edge,lit,1-.8*strength),mix(lit,shade,.36*strength));
+      g.fillRect(0,0,W,H);
       const pitch=span*scale*TAU/3.3;
       for(let k=Math.floor((eye+offset)*scale/pitch)-2;k<(W+(eye+offset)*scale)/pitch+2;k++) {
         const x=k*pitch-(eye+offset)*scale, y=crest(x), w=pitch*(.21+.13*rand(n,k+100));
         g.save(); g.translate(x,y); g.scale(w*(rand(n,5)<.24 ? -1 : 1),scale*amp);
+        g.globalAlpha=opacity*strength*(1-.48*rock);
         g.fillStyle=gradient(0,1.6,shade,mix(shade,lit,.58));
         g.fill(new Path2D('M0 0 C.16 .38 -.12 .78 -.76 1.35 Q.62 1.54 1.5 .48 L1.5 -2 H0Z'));
         g.restore();
       }
-      if(scale>1.6) {
-        g.lineWidth=Math.min(4,scale*.48); g.strokeStyle=rgba(shade,.43*clamp((scale-1.6)/3));
+      // Smaller spurs divide each high ridge. Their roots are anchored to
+      // the same world-space crest as the broad slip face.
+      if(rock) {
+        const spacing=span*.071, drift=eye+offset;
+        for(let j=Math.floor(drift/spacing)-6;j<(W/scale+drift)/spacing+6;j++){
+          const x=(spacing*(j+.9*rand(n,500+j))-drift)*scale, y=crest(x);
+          const slope=(crest(x+spacing*scale*.4)-crest(x-spacing*scale*.4))/(scale*spacing);
+          const weight=clamp(.45+slope*.65)*(.3+.7*rand(n,922+j));
+          const w=spacing*scale*(.45+.8*rand(n,620+j)), drop=amp*scale*(.14+.45*rand(n,800+j));
+          g.save(); g.translate(x,y); g.scale(w,drop);
+          g.transform(1,0,rand(n,360+j)*2-1,1,0,0);
+          g.fillStyle=rgba(shade,.66*rock*weight);
+          g.fill(new Path2D('M0 0 Q.25 .17 .18 .26 L1.2 .51 .91 .5 Q1.5 .83 3 1 Q-.04 .65 0 .38 L-.25 .32Z'));
+          g.fillStyle=rgba(edge,.18*rock*weight);
+          g.fill(new Path2D('M0 0 L-.25 .32 0 .38 Q-.52 .44 -1.2 .57 L-.65 .31Z'));
+          g.restore();
+        }
+      }
+      if(scale>1.6 && S.sunRipples) {
+        g.lineWidth=Math.min(4,scale*.48);
+        g.strokeStyle=rgba(shade,.43*S.sunRipples*clamp((scale-1.6)/3));
+        const samples=[];
+        for(let x=-4;x<W+24;x+=22) samples.push([x,crest(x)]);
         for(let j=1;j<36;j++){
           let line='';
-          for(let x=-4;x<W+24;x+=22){
-            const y=crest(x)+scale*(j*1.3+.64*Math.sin(x/scale*.15+j*.37+offset)+.04*j*j);
-            line+=(x===-4?'M':' L')+x+' '+y;
+          for(const [x,y] of samples){
+            const wave=Math.sin((x/scale+eye)*.15+j*.37+offset);
+            line+=(x===-4?'M':' L')+x+' '+(y+scale*(j*1.3+.64*wave+.04*j*j));
           }
           g.stroke(new Path2D(line));
         }
       }
-      g.strokeStyle=rgba(edge,.77); g.lineWidth=Math.min(5,scale*.68); g.stroke(new Path2D(d)); g.restore();
+      g.strokeStyle=rgba(edge,.77*strength); g.lineWidth=Math.min(5,scale*.68); g.stroke(new Path2D(d)); g.restore();
     }
+    g.fillStyle=rgba(haze,dust**2*.42); g.fillRect(0,0,W,H);
     g.fillStyle=rgba(dark,storm*.25); g.fillRect(0,0,W,H);
     for(let j=0;j<12;j++) {
       const y=h+18+j*19, x=W*(.5+.58*Math.sin(air*.073+j*7));
       g.save(); g.translate(x,y+wordLean(x,y)*80); g.scale(1,.09);
-      disc(0,0,W*.65,haze,(.07+.22*dust)*S.mist); g.restore();
+      disc(0,0,W*.65,haze,.05*S.mist+.35*dust); g.restore();
     }
     const grains=foreground||g;
-    grains.fillStyle=rgba(rim,.24+.2*dust);
-    for(let j=0;j<130*S.life;j++){
+    grains.fillStyle=rgba(rim,clamp(dust*3)*(.29+.23*dust));
+    for(let j=0;j<(65+530*dust*dust)*S.life;j++){
       const x=((rand(j,76)*W+air*(48+rand(j,77)*140))%(W+30))-15;
       const y=h+rand(j,78)*550+13*Math.sin(air+j)+70*wordLean(x,h+rand(j,78)*550);
-      grains.fillRect(x,y,2+6*dust,1.6);
+      grains.fillRect(x,y,2+12*dust,1.6);
     }
     g.restore();
     return { L1:[sx,sy,630,...light,1.2-.8*night], L2:[W*.5,-240,1600,...sky,.95],
@@ -990,7 +1058,7 @@ void main(){
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
-    hourAt, pictureHour, desertPhases, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
+    hourAt, pictureHour, desertPhases, desertDials, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),
