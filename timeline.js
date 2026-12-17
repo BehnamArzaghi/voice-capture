@@ -112,7 +112,7 @@
         "data-tip": `${ln}\n\n${tc(s.startMs / 1000)} → ${tc(e / 1000)}${s.title ? " · " + s.title : ""}. Tap for its card; drag it, or its edges.` },
         h("b", {}, ln), h("span", {}, s.title || s.kicker || (s.media && s.media.name) || ""), h("span", { class: "edge a" }), h("span", { class: "edge b" }));
     }));
-    evening(); if (X.track) X.track.draw();
+    evening(); if (X.track) { try { X.track.draw(); } catch (e) { console.error(e); } }   // a fault in the added sound's row never stops the timeline
     // cuts
     // smoothed pauses: drawn faint, under the cuts; they follow the words, so they have no edges to drag
     const mine = P.cuts || [], auto = +P.squeeze ? AC.filter((c) => !mine.some((o) => o[0] < c[1] && o[1] > c[0])) : [];
@@ -189,7 +189,7 @@
     const w = vw(); if (!w || !TL.pps || TX.view !== "video") return;
     const dpr = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(TOP * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(TOP * dpr); cv.style.width = w + "px"; cv.style.height = TOP + "px"; }
-    if (X.track) X.track.paint();
+    if (X.track) { try { X.track.paint(); } catch (e) { console.error(e); } }
     const g = cv.getContext("2d"), I = X.INK, pps = TL.pps, sl = tlv.scrollLeft, t0 = sl / pps, t1 = (sl + w) / pps, x = (t) => t * pps - sl;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, TOP);
     const lab = css("--font-label-role") || "sans-serif", body = css("--font-body-role") || "serif";

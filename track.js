@@ -121,14 +121,13 @@
     const cv = $("#tlsncv"), tlv = $("#tlv"), s = now(); if (!cv || !tlv || !s || !X.timeline) return;
     const w = tlv.clientWidth, pps = X.timeline.pps, sl = tlv.scrollLeft, dpr = Math.min(2, devicePixelRatio || 1); if (!w || !pps) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(ROW * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(ROW * dpr); cv.style.width = w + "px"; cv.style.height = ROW + "px"; }
-    cv.style.left = sl + "px";
     const g = cv.getContext("2d"), I = X.INK, cuts = X.CUTS(), V = VC.sndVideo(s, cuts), dur = X.DUR(), end = VC.sndEnd(s, cuts, dur);
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, ROW);
     const x0 = Math.max(0, Math.floor(s.at * pps - sl)), x1 = Math.min(w, Math.ceil(end * pps - sl)), cy = BAR + (ROW - BAR) / 2, amp = (ROW - BAR) / 2 - 3, pk = T.pk && T.src === s.src ? T.pk : null;
     const at = (x) => VC.sndAtVideo(s, V, VC.outTime((x + sl) / pps, cuts));
     g.fillStyle = I.ink2; g.globalAlpha = 0.55;
     if (pk) for (let x = x0; x < x1; x += 2) {
-      const t = (x + sl) / pps; if (X.isCut && X.isCut(t)) continue;
+      if (VC.cutAt(cuts, (x + sl) / pps)) continue;   // nothing of the video is there
       const st = at(x); if (!st.on) continue;
       const q0 = Math.floor(st.pos * pk.hz), q1 = Math.max(q0 + 1, Math.floor((st.pos + 2 / pps) * pk.hz)); let m = 0;
       for (let q = q0; q < q1 && q < pk.v.length; q++) if (pk.v[q] > m) m = pk.v[q];

@@ -1969,6 +1969,24 @@ async def t_track(p, base):
         lay = await pg.evaluate("""(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), row = r('#tlsn'), blk = r('.sndb'), pps = window.__txi.timeline.pps, lk = getComputedStyle(document.querySelector('#tllk')).top;
             return [document.querySelector('#tlsn').hidden, Math.round(row.height), Math.abs(blk.width - 12 * pps) < 2, lk, !!document.querySelector('#tlsncv').width]; })()""")
         C(lay == [False, 58, True, "146px", True], f"track {name}: the row sits under the voice, as long as the file; looks and slides move down", lay)
+        # with cuts in the recording (16 Dec 2026: the row's drawing threw on any cut and took the voice's timeline with it): the voice
+        # is still drawn, the zoom label follows the zoom, the sound's waveform leaves the cut out, and nothing is logged
+        logs = []; pg.on("console", lambda m: logs.append(m.text) if m.type == "error" else None)
+        ct = await pg.evaluate("""(async () => { const X = window.__txi, T = X.timeline, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            X.look({ cuts: [[4, 5.5], [8, 9]] }, "test cuts"); await wait(150);
+            const lab0 = document.querySelector('#tlz').textContent; T.zoomBy(2); await wait(150); const lab1 = document.querySelector('#tlz').textContent; T.zoomBy(0.5); await wait(150);
+            const cv = document.querySelector('#tlcv'), g = cv.getContext('2d'), d = g.getImageData(0, Math.round(cv.height * 0.3), cv.width, Math.round(cv.height * 0.3)).data; let ink = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) ink++;
+            const sc = document.querySelector('#tlsncv'), sg = sc.getContext('2d'), dpr = sc.width / sc.clientWidth, sl = document.querySelector('#tlv').scrollLeft, col = (t) => { const x = Math.round((t * T.pps - sl) * dpr), q = sg.getImageData(x, Math.round(40 * dpr), 3, Math.round(16 * dpr)).data; let n = 0; for (let i = 3; i < q.length; i += 4) if (q[i] > 20) n++; return n; };
+            const S = X.track.now(), a = VC.sndAt(S, 6, X.CUTS()), b = VC.sndAt(S, 3.5, X.CUTS());
+            const out = [lab0 !== lab1, ink > 200, document.querySelector('#tllen').textContent.includes('2 cuts'), Math.abs((a.pos - b.pos) - 1), !!VC.cutAt(X.CUTS(), 4.7)];
+            document.querySelector('#txundo').click(); await wait(150); return out; })()""")
+        C(ct[0] and ct[1] and ct[2] and ct[3] < 1e-6 and ct[4] and not logs and not errs, f"track {name}: with cuts in the recording the voice's timeline still draws and zooms, and the sound runs on through a cut", [ct, logs[:2], errs[:2]])
+        # zoomed in and scrolled to the end, the row never makes the timeline longer than the recording (the scroll once ran away past it)
+        sw = await pg.evaluate("""(async () => { const T = window.__txi.timeline, v = document.querySelector('#tlv'), tin = document.querySelector('#tlin'), z = T.pps; T.zoomTo ? 0 : 0;
+            for (let k = 0; k < 6; k++) { v.scrollLeft = 1e7; await new Promise((r) => setTimeout(r, 60)); T.paint(); }
+            const out = [v.scrollWidth <= tin.offsetWidth + 1, Math.abs(v.scrollLeft - (tin.offsetWidth - v.clientWidth)) < 2, document.querySelector('#tlsncv').getBoundingClientRect().left - v.getBoundingClientRect().left];
+            v.scrollLeft = 0; await new Promise((r) => setTimeout(r, 60)); T.paint(); return out; })()""")
+        C(sw[0] and sw[1] and abs(sw[2]) < 2, f"track {name}: scrolled to the end, the timeline is as long as the recording and the row's drawing stays in sight", sw)
         if not mob:
             # a tap in the lane adds a point; a second; the line between them; a point drags; a tap on a point takes it away; undo
             box = await pg.evaluate("(() => { const r = document.querySelector('.sndl').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
