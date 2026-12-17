@@ -1614,6 +1614,20 @@ async def t_adds(p, base):
         b, pg, errs = await H.page(p, w, h, mob)
         await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000); await pg.wait_for_timeout(400)
         n0 = await pg.evaluate(f"{X}.N()")
+        # 17 Dec 2026: a correction on a word that has an added word after it stays on its word when words are added before them
+        await pg.evaluate(f"{X}.act('setup', () => {{ {S}.fixes[60] = 'Fixd'; {S}.fixes[70] = ''; return {{}}; }})"); await pg.wait_for_timeout(150)
+        tq = await pg.evaluate(f"[{X}.WT(60), {X}.WT(61), {X}.WT(70), {X}.WT(71), {X}.WT(20), {X}.WT(21)]")
+        await pg.evaluate(f"{X}.addAt({tq[0][1]}, {tq[1][0]}, 'plus')"); await pg.evaluate(f"{X}.addAt({tq[2][1]}, {tq[3][0]}, 'after')"); await pg.evaluate(f"{X}.addAt({tq[4][1]}, {tq[5][0]}, 'up')"); await pg.wait_for_timeout(250)
+        stq = await pg.evaluate(f"(() => {{ const A = {S}.P.adds, f = {S}.fixes; return [f[61], A[62] && A[62].w, f[72], A[73] && A[73].w, A[21] && A[21].w, Object.keys(f).length]; }})()")
+        C(stq == ["Fixd", "plus", "", "after", "up", 2], f"added words: a word added earlier leaves later corrections on their words and added words as typed ({name})", stq)
+        # Claude's restore (captions `restore`): put in once as one step, undo gives back what was there
+        snapq = await pg.evaluate(f"JSON.stringify([{S}.fixes, {S}.P.adds])")
+        await pg.evaluate(f"(() => {{ CAP.restore = {{ at: Date.now(), base: rev, note: 'restore test', fixes: {{ 5: 'Five' }}, fixLog: {{}}, params: {{ adds: {{}}, punctAdd: {{ 5: '.' }} }} }}; window.__tx.applyRestore(); }})()"); await pg.wait_for_timeout(300)
+        rq = await pg.evaluate(f"[JSON.stringify({S}.fixes), Object.keys({S}.P.adds).length, {S}.P.punctAdd[5], {X}.N(), restoreAt > 0]")
+        C(rq == ['{"5":"Five"}', 0, ".", n0, True], f"restore: Claude's restore replaces the corrections and added words in one step ({name})", rq)
+        await pg.evaluate("window.__tx.applyRestore()"); await pg.evaluate("window.__tx.undo()"); await pg.wait_for_timeout(300)
+        C(await pg.evaluate(f"JSON.stringify([{S}.fixes, {S}.P.adds])") == snapq, f"restore: it goes in once, and one undo gives back what was there ({name})")
+        await pg.evaluate(f"{X}.act('clear', () => {{ for (const k in {S}.fixes) delete {S}.fixes[k]; return {{ adds: {{}}, punctAdd: {{}}, times: {{}} }}; }})"); await pg.wait_for_timeout(200)
         # something kept by place after where the words go: emphasis on word 40, a correction on word 41
         await pg.evaluate(f"{X}.act('setup', () => {{ {S}.fixes[41] = 'Fixd'; return {{ edits: Object.assign({{}}, {S}.P.edits, {{ 40: 'emph' }}) }}; }})"); await pg.wait_for_timeout(200)
         # the timeline: a stretch marked between two words, "+ words", typed, enter

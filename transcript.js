@@ -98,7 +98,7 @@
   /* the studio's internals, shared with the timeline (timeline.js), the slide card (deck.js) and word timing (timing.js) */
   const TXI = { hooks: [] }; window.__txi = TXI;
   const changed = () => TXI.hooks.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
-  let toastT = 0; const toast = (s) => { const t = $("#txtoast"); t.textContent = s; t.classList.add("xon"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("xon"), 1900); };
+  let toastT = 0; const toast = (s, ms) => { const t = $("#txtoast"); t.textContent = s; t.classList.add("xon"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("xon"), ms || 1900); };
 
   // colours from the 2.0 roles of the chosen style (arzaghi.css), read again when the style changes
   const cssv = (k) => getComputedStyle(tx).getPropertyValue(k).trim();
@@ -317,14 +317,21 @@
   // like Claude's, with its own place, time, marks and timing, so every word after it moves one place on, and whatever is kept by a
   // word's place (corrections and their history, emphasis, themes, marks, times, joins, punctuation, stretches) moves with it
   const AK = ["edits", "thEdits", "marks", "times", "breaks", "punctAdd"];
-  const isAdd = (i) => !!(base && base.words[i] && base.words[i].added);
   const idsOf = (A) => VC.order(base0 ? base0.words.length : N(), A || {});
+  /* every word's identity now, read from P.adds itself (not from `base`, which is only as fresh as the last applyFixes) */
+  let IDC = { A: null, n: -1, ids: [] };
+  const idsNow = () => { const n = base0 ? base0.words.length : N(); if (IDC.A !== P.adds || IDC.n !== n) IDC = { A: P.adds, n, ids: idsOf(P.adds) }; return IDC.ids; };
+  const isAdd = (i) => { const x = idsNow()[i]; return !!x && x[0] === "a"; };
+  /* `base` holds the words in the order P.adds gives: false between a change to P.adds and the applyFixes that follows it */
+  const baseFresh = () => { const ids = idsNow(); if (!base || base.words.length !== ids.length) return false; for (let i = 0; i < ids.length; i++) { const w = base.words[i]; if ((w.added ? "a" + w.added : "b") !== (ids[i][0] === "a" ? ids[i] : "b")) return false; } return true; };
+  /* the corrections by the word they belong to (Claude's words only): what must not change when words only move */
+  const fixesById = () => { const ids = idsNow(), o = {}; for (const k in fixes) { const x = ids[+k]; if (x && x[0] === "b") o[x] = fixes[k]; } return o; };
   /* the place each word had under A takes under B (-1: gone) */
   function reorder(A, B) { const nw = idsOf(B), at = new Map(nw.map((x, k) => [x, k])); return idsOf(A).map((x) => (at.has(x) ? at.get(x) : -1)); }
   const sameOrder = (A, B) => A === B || idsOf(A).join() === idsOf(B).join();
   function remapObj(o, m) { const out = {}; for (const [k, v] of Object.entries(o || {})) { const i = +k; if (!Number.isInteger(i)) { out[k] = v; continue; } const j = i < m.length ? m[i] : -1; if (j >= 0) out[j] = v; } return out; }
   /* the key in P.adds of the added word at place i */
-  function addKey(i) { const id = isAdd(i) && base.words[i].added; if (!id) return null; for (const k in P.adds || {}) if (String(P.adds[k].id) === id) return k; return null; }
+  function addKey(i) { const x = idsNow()[i]; if (!x || x[0] !== "a") return null; const id = x.slice(1); for (const k in P.adds || {}) if (String(P.adds[k].id != null ? P.adds[k].id : k) === id) return k; return null; }
   /* a place in the text after the words moved: a split word's letters go to the word they became part of (spl: old place ->
      [{a, b, to}]), a word gone gives its place to the next word kept */
   function mapPos(p, m, spl) {
@@ -405,6 +412,23 @@
      several (a space typed in it) becomes several words, the one Claude heard (else the first) keeping its place, the others added
      beside it. Returns the patch for P, or null when nothing changed */
   function tidy() {
+    /* The words may just have moved (an edit that added words): `base` is brought up to date first, so every place read below is
+       the word that is there now. On 17 Dec 2026 a stale `base` here put corrections into the added words after them. */
+    if (!baseFresh()) applyFixes();
+    const keep = { P, fixes: Object.assign({}, fixes), fixLog: typeof fixLog === "object" && fixLog ? Object.assign({}, fixLog) : fixLog }, g0 = fixesById();
+    const out = tidy0();
+    /* the check: tidying may fold a correction into an added word, strike an added word or split a word written as several; it never
+       changes the correction of one of Claude's words otherwise. If it would, nothing it did is kept. */
+    const g1 = fixesById(), bad = [...new Set([...Object.keys(g0), ...Object.keys(g1)])].filter((x) => g0[x] !== g1[x] && !(typeof g0[x] === "string" && /\s/.test(g0[x].trim())));
+    if (bad.length) {
+      console.error("transcript: tidy would have moved corrections off their words; kept as they were", bad.slice(0, 12));
+      P = keep.P; fixes = keep.fixes; if (typeof fixLog === "object") fixLog = keep.fixLog; applyFixes();
+      toast(`${plural(bad.length, "correction")} would have moved off ${bad.length === 1 ? "its word" : "their words"}: left as they were`, 6000);
+      return null;
+    }
+    return out;
+  }
+  function tidy0() {
     const gone = new Set(), list = [], spl = new Map(), times = Object.assign({}, P.times || {}); let ch = false;
     for (let i = 0; i < N(); i++) {
       const ad = isAdd(i);
@@ -2587,6 +2611,21 @@
     look({ punctAdd: Object.assign({}, P.punctAdd || {}, T.punct) }, `Claude's punctuation from ${fmt(info(T.from).s)} on`);
     renderAll(); toast(`Claude's punctuation and paragraphs from ${fmt(info(T.from).s)} on are in (${n} words) · undo takes the punctuation back`, 6500);
   }
+  /* Claude's restore of the transcript's edits (captions `restore`: {at, base, note, fixes, fixLog, params}, written when edits
+     were damaged and rebuilt from saved copies): the corrections and everything kept by a word's place (RESTORE_KEYS) are put in
+     as one step, so one undo gives back what was there; restoreAt (saved in the edits) keeps it from coming back after that.
+     Only for the captions' own rev, since every place in it counts words of that rev. */
+  const RESTORE_KEYS = ["adds", "times", "breaks", "punctAdd", "edits", "thEdits", "marks", "styles", "spans"];
+  function applyRestore() {
+    const R = CAP && CAP.restore; if (!R || !R.params || !R.fixes || (+restoreAt || 0) >= R.at || (R.base || 1) !== rev) return;
+    tsEnd(); const before = snap(), B = R.params.adds || {}, patch = {};
+    RESTORE_KEYS.forEach((k) => { if (R.params[k] !== undefined) patch[k] = JSON.parse(JSON.stringify(R.params[k])); });
+    if (!sameOrder(P.adds, B)) remapUi(reorder(P.adds, B));
+    restoreAt = R.at; fixes = Object.assign({}, R.fixes); if (R.fixLog && typeof R.fixLog === "object") fixLog = JSON.parse(JSON.stringify(R.fixLog));
+    P = Object.assign({}, P, patch); applyFixes(); setP({}, false); saveEdits();
+    undoStep(R.note || "Claude's restore of the transcript's edits", before, snap()); undoUI(); renderAll(); changed();
+    toast(`${R.note || "The transcript's edits are restored"} · undo gives back what was here`, 9000);
+  }
   function open() {
     if (!data || !base) { toast("the transcript is still loading"); return; }
     TX.open = true; tx.classList.add("xon"); document.body.classList.add("tx-on");
@@ -2595,7 +2634,7 @@
     setView(TX.view);
     $("#txplay").textContent = au.paused ? "play" : "pause";
     renderAll(); undoUI(); renderUI(); picDraw(true); nowMark(true);
-    applyTidy();
+    applyRestore(); applyTidy();
     if (!raf) raf = requestAnimationFrame(tick);
     try { const u = new URL(location.href); u.searchParams.set("view", "transcript"); history.replaceState(null, "", u); } catch (e) {}
   }
@@ -2686,7 +2725,7 @@
       const bl = document.getElementById("blocker"); if (bl && bl.style.display === "block" && bl.innerHTML) { blocked(bl.innerHTML); return; }
       if (typeof data !== "undefined" && data && base && ready) open(); else if (Date.now() - t0 < 60000) setTimeout(wait, 200); else blocked("the recording did not load. go back to the library and open it again.");
     }; wait(); }
-  window.__tx = { open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
+  window.__tx = { applyRestore, open, setView, get state() { return TX; }, get prefs() { return prefs; }, openSel, openInsp, openSpan, spanSet, looks: LOOKS, undo, redo, info, blocks: () => BLK,
     topWord, scrollToWord, wordCaret, selectWord, selModel, setSel, applyAll, editOpen, openHist, histOf, suggest: () => suggest(), phraseStarts, glued, jState };
   Object.assign(TXI, { fxCard, h, esc, tc, clamp, plural, $, $$, tx, TX, prefs, savePrefs, reduced, touch, act, look, undoStep, snap, toast, info, exists, WT, N, DUR, isCut,
     seek, playFrom, nowIndex, SPANS, spanEdit, setSpans, cutOut, openSpan, closeSpan, lookPal, words, place, show, shut, closers: CLOSERS, dockQ, meter,
