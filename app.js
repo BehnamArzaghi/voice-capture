@@ -78,6 +78,7 @@
     return `<div class="days">${out.map((d) => `<div class="day"><div class="dayhd">${esc(dayName(d.t))}</div><div class="rows">${d.rows.join("")}</div></div>`).join("")}</div>`; };
   const badge = (cls, word, tip) => `<span class="badge ${cls}" data-tip="${esc(tip)}"><i></i>${esc(word)}</span>`;
   const shortDay = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toLowerCase();
+  const CHECK = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8.5 3.2 3L13 4.5"/></svg>`;
   const PEN = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 2.5 3 3L6 13H3v-3z"/><path d="m9 4 3 3"/></svg>`;
   /* Notion's colour names, as text colours that read on the app's grounds */
   const NCOL = { default: "#8a8780", gray: "#8a8780", grey: "#8a8780", brown: "#9F6B53", orange: "#D9730D", yellow: "#C29343", green: "#448361", blue: "#337EA9", purple: "#9065B0", pink: "#C14C8A", red: "#D44C47" };
@@ -827,11 +828,14 @@
         // his own names for recordings (Studio/names.json, written here); they win over Claude's titles in the app
         this.studio = studio; const nf = edFiles.find((f) => f.name === "names.json"); this.namesId = nf ? nf.id : null;
         if (nf) { try { this.names = (await D.getJson(nf.id)).items || {}; } catch (e) {} }
+        // the recordings he has marked posted (Studio/posted.json, written here): out of the list unless asked for
+        const pf = edFiles.find((f) => f.name === "posted.json"); this.postedId = pf ? pf.id : null;
+        if (pf) { try { this.posted = (await D.getJson(pf.id)).items || {}; } catch (e) {} }
         const lf = capFiles.find((f) => f.name === "library.json");
         let lib = {};
         if (lf) { try { lib = (await D.getJson(lf.id)).items || {}; } catch (e) {} }
         this.lib = lib;
-        this.render(audio, caps, eds);
+        this.last = [audio, caps, eds]; this.render(audio, caps, eds);
       } catch (e) {
         host.innerHTML = this.card("<b>Drive did not answer</b>" + esc(e.message || String(e)), e instanceof D.AuthError || e instanceof AuthError ? "sign in again" : "try again", e instanceof D.AuthError || e instanceof AuthError ? "connect" : "retry");
       } finally { this.loading = false; }
@@ -839,6 +843,26 @@
     lib: {},
     names: {},
     namesId: null,
+    posted: {},
+    postedId: null,
+    last: null,
+    /* show: what is still to post (the default), only what is marked posted, or everything */
+    SHOWS: [["open", "to post", "Everything not marked posted."], ["posted", "posted", "Only the recordings marked posted."], ["all", "all", "Every recording, posted or not."]],
+    showBy() { const v = S.get("libShow", "open"); return this.SHOWS.some((x) => x[0] === v) ? v : "open"; },
+    showBar(n) { const v = this.showBy(); return `<div class="lsort" role="group" aria-label="Show"><span class="k">show</span>${this.SHOWS.map(([k, l, tip]) => `<button class="tile" type="button" data-show="${k}" aria-pressed="${k === v}" data-tip="${esc(l)}&#10;&#10;${esc(tip)}">${l}${k === "posted" && n ? ` <span class="n">${n}</span>` : ""}</button>`).join("")}</div>`; },
+    /* mark or unmark a recording posted; the row leaves the list it no longer belongs to, and the notice can take it back */
+    async setPosted(id, on, quiet) {
+      if (on) this.posted[id] = { at: Date.now() }; else delete this.posted[id];
+      const it = document.querySelector(`#libBody .item[data-aid="${CSS.escape(id)}"]`), show = this.showBy(), leaves = it && show !== "all" && (show === "posted") !== on;
+      const redraw = () => { if (this.last) this.render(...this.last); };
+      if (leaves && window.UI && UI.leave) UI.leave(it, redraw); else redraw();
+      if (!quiet) { const name = it ? (it.querySelector(".name") || {}).textContent || "" : "";
+        notice(on ? `Marked “${name}” posted.${show === "open" ? " It is under show › posted." : ""}` : `“${name}” is back among the recordings to post.`, "undo", () => this.setPosted(id, !on, true)); }
+      try {
+        const inbox = await ensureFolder(); this.studio = this.studio || (await D.ensureSub(inbox, "Studio", "The caption studio's saved looks, word corrections and render requests. Claude reads these."));
+        const r = await D.saveJson(this.studio, "posted.json", { v: 1, items: this.posted }, this.postedId, JSON.stringify({ n: Object.keys(this.posted).length })); this.postedId = r.id;
+      } catch (e) { notice("Couldn't save the posted mark to Drive: " + (e.message || e)); }
+    },
     studio: null,
     parted: {},
     /* sort: by date (grouped by day), by how much was edited, by length, or by theme (grouped by each recording's main theme) */
@@ -896,10 +920,11 @@
       const rows = audio.map((f) => {
         const c = caps[f.id], cm = c ? this.summary(this.lib[f.id], D.meta(c.description)) : {}, em = eds[f.id] ? D.meta(eds[f.id].description) : {};
         const ed = c ? editScore(em) : null, ths = (Array.isArray(cm.themes) && cm.themes.length ? cm.themes : Array.isArray(em.themes) ? em.themes : []).filter((x) => x && x[0]);
-        const asked = em.renderAt && em.renderAt > (cm.videoAt || 0);
+        const asked = em.renderAt && em.renderAt > (cm.videoAt || 0), posted = this.posted[f.id];
         const tb = this.tooBig(f, caps);
         const st = tb ? badge("b-err", "too large", "Too large for Claude\n\nOver 10 MB; prepare it in pieces first.")
           : !c ? badge("b-wait", "waiting", "Waiting for Claude\n\nNot transcribed yet.")
+          : posted ? badge("b-posted", "posted", `Posted\n\nMarked posted on ${shortDay(posted.at)}.`)
           : asked ? badge("b-go", "render asked", "Render requested\n\nClaude renders the video on its next run.")
           : cm.videoId ? badge("b-video", "video", "Video ready\n\nThe rendered video is in Drive.")
           : badge("b-ready", "ready", "Ready to tune\n\nCaptions are ready; open the studio.");
@@ -912,10 +937,13 @@
         const html = `<div class="item${c ? " tap" : ""}" data-aid="${f.id}" data-ready="${c ? 1 : 0}" data-days="${c ? 0 : Math.floor((Date.now() - t) / 864e5)}"${c ? ` tabindex="0" role="link" aria-label="${esc(name)}: open the studio"` : ""}><span class="tm">${when}${dur ? `<span class="dur">${fmtDur(dur)}</span>` : ""}</span><div class="mid">
             <div class="top"><div class="name">${esc(name)}</div><button class="ren" type="button" data-lib="rename" aria-label="Rename ${esc(name)}" data-tip="rename\n\nYour name for this recording, in the app. Enter keeps it; esc leaves it as it was.">${PEN}</button></div>
             <div class="meta">${st}${ed ? edMeter(ed) : ""}${thTags}${notes ? `<span>${esc(notes)}</span>` : ""}</div>
-            </div><div class="acts">${tb && !this.splitting ? `<button class="tile acc" type="button" data-lib="prep">prepare for Claude</button>` : ""}${c ? `<button class="tile" type="button" data-lib="open">studio</button>` : ""}${cm.notion ? `<a class="tile" href="${esc(cm.notion)}" target="_blank" rel="noopener">notion</a>` : ""}${cm.videoId ? `<a class="tile" href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">video</a>` : ""}<a class="tile" href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">audio</a></div></div>`;
-        return { t, html, ed: ed ? ed.n : -1, dur, th: ths[0] || null };
+            </div><div class="acts">${tb && !this.splitting ? `<button class="tile acc" type="button" data-lib="prep">prepare for Claude</button>` : ""}${c ? `<button class="tile" type="button" data-lib="open">studio</button><button class="tile post" type="button" data-lib="post" aria-pressed="${!!posted}" aria-label="${posted ? "Posted; tap to take the mark off" : "Mark posted"}: ${esc(name)}" data-tip="${posted ? "posted\n\nMarked posted. A tap takes the mark off." : "mark posted\n\nChecks it off as posted: it leaves the list and waits under show › posted."}">${CHECK}${posted ? "posted" : "post"}</button>` : ""}${cm.notion ? `<a class="tile" href="${esc(cm.notion)}" target="_blank" rel="noopener">notion</a>` : ""}${cm.videoId ? `<a class="tile" href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">video</a>` : ""}<a class="tile" href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">audio</a></div></div>`;
+        return { t, html, ed: ed ? ed.n : -1, dur, th: ths[0] || null, posted: !!posted };
       });
-      host.innerHTML = bigCard + sign + (rows.length > 1 ? this.sortBar() : "") + this.group(rows);
+      const show = this.showBy(), nPosted = rows.filter((r) => r.posted).length, shown = rows.filter((r) => show === "all" || (show === "posted") === r.posted);
+      const bars = (nPosted || caps && Object.keys(caps).length ? this.showBar(nPosted) : "") + (shown.length > 1 ? this.sortBar() : "");
+      const none = `<div class="empty">${show === "posted" ? "nothing marked posted yet. “post” on a recording checks it off." : "everything here is marked posted."}</div>`;
+      host.innerHTML = bigCard + sign + (bars ? `<div class="lbars">${bars}</div>` : "") + (shown.length ? this.group(shown) : none);
       const fi = $("libFirst"); if (fi && window.Arzaghi) Arzaghi.firstTime("library-waiting", fi, host);
       const ib = host.querySelector(".sign .ib-i"); if (ib) UI.info(ib, host.querySelector(".sign-wrap .note-i"));
       // neglect shows as change over days (2.0 idioms): a recording left waiting fades, or gathers dust in the game idiom
@@ -926,6 +954,8 @@
     const b = e.target.closest("[data-lib]"), it = e.target.closest(".item");
     if (e.target.closest("a") || e.target.closest("input")) return;
     const so = e.target.closest("[data-sort]"); if (so) { S.set("libSort", so.dataset.sort); Lib.load(); return; }
+    const sh = e.target.closest("[data-show]"); if (sh) { S.set("libShow", sh.dataset.show); if (Lib.last) Lib.render(...Lib.last); else Lib.load(); return; }
+    if (b && b.dataset.lib === "post" && it) { Lib.setPosted(it.dataset.aid, !Lib.posted[it.dataset.aid]); return; }
     if (b && b.dataset.lib === "rename") { Lib.rename(it); return; }
     if (b && b.dataset.lib === "connect") { S.set("tab", "library"); Auth.signIn(false); return; }
     if (b && b.dataset.lib === "retry") { Lib.load(); return; }

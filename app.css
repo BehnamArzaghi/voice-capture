@@ -110,7 +110,7 @@ html.ptr :focus-visible, html.ptr .ds-tile:focus-visible, html.ptr .ds-meter:foc
 /* a status: a dot in the status colour, then its word; its sentence in the tip */
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none !important; border: 0; font: 500 11.5px/1 var(--font-label-role); letter-spacing: .01em; color: var(--muted); white-space: nowrap; text-transform: none; }
 .badge > i { width: 7px; height: 7px; flex: none; border-radius: var(--i-dot-radius); background: var(--st, var(--neutral)); }
-.b-up, .b-video { --st: var(--ok); } .b-wait { --st: var(--warn); } .b-err { --st: var(--accent); } .b-go { --st: var(--info); } .b-ready { --st: var(--ink); }
+.b-posted { --st: var(--muted); } .b-up, .b-video { --st: var(--ok); } .b-wait { --st: var(--warn); } .b-err { --st: var(--accent); } .b-go { --st: var(--info); } .b-ready { --st: var(--ink); }
 
 /* first-time notes and the i behind a section */
 .first { margin: var(--space-2) 0; }
@@ -129,3 +129,11 @@ html.ptr :focus-visible, html.ptr .ds-tile:focus-visible, html.ptr .ds-meter:foc
 
 /* hidden means hidden, whatever display a class gives */
 [hidden] { display: none !important; }
+
+/* the Library's show and sort rows sit on one line where they fit; a posted mark is a tile with a check (lit when on) */
+.lbars { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center; padding-left: 56px; margin: 0 0 var(--space-3); }
+.lbars .lsort { padding-left: 0; margin: 0; }
+.lbars .lsort .n { opacity: .6; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.item .tile.post { display: inline-flex; align-items: center; gap: 4px; }
+.item .tile.post svg { opacity: .35; }
+.item .tile.post[aria-pressed="true"] svg { opacity: 1; }

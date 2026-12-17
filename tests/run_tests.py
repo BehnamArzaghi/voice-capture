@@ -63,6 +63,22 @@ async def t_library(p, base):
         C(hds == ["process", "axiom", "no theme yet"] or hds == ["axiom", "process", "no theme yet"], f"library {name}: sort by theme groups recordings under their main theme", hds)
         await pg.screenshot(path=f"{H.OUT}/library_theme_{name}.png")
         await pg.click("#libBody [data-sort=date]"); await pg.wait_for_timeout(700)
+        # posted: a check on the row marks it posted; it leaves "to post", waits under "posted", and the notice takes it back
+        H.SAVES.clear()
+        if not mob: await pg.hover(row)
+        await pg.click(f"{row} [data-lib=post]"); await pg.wait_for_timeout(900)
+        gone = await pg.evaluate(f"!document.querySelector(\"{row}\") && document.querySelector('#libBody [data-show=posted] .n').textContent")
+        C(gone == "1" and any("posted.json" in x and H.AID in x for x in H.SAVES), f"library {name}: \"post\" checks a recording off; it leaves the list and is saved to Studio/posted.json", [gone, [x[:100] for x in H.SAVES]])
+        await pg.click("#libBody [data-show=posted]"); await pg.wait_for_timeout(500)
+        pv = await pg.evaluate(f"[[...document.querySelectorAll('#libBody .item')].length, document.querySelector(\"{row} .badge\").textContent, document.querySelector(\"{row} [data-lib=post]\").getAttribute('aria-pressed')]")
+        C(pv == [1, "posted", "true"], f"library {name}: show › posted lists only it, marked posted", pv)
+        await pg.screenshot(path=f"{H.OUT}/library_posted_{name}.png")
+        await pg.click("#libBody [data-show=all]"); await pg.wait_for_timeout(500)
+        C(await pg.evaluate("document.querySelectorAll('#libBody .item').length") == 3, f"library {name}: show › all lists posted and not")
+        await pg.click("#libBody [data-show=open]"); await pg.wait_for_timeout(300)
+        await pg.click("#noticeBtn"); await pg.wait_for_timeout(700)
+        C(await pg.evaluate(f"!!document.querySelector(\"{row}\") && !document.querySelector('#libBody [data-show=posted] .n') && document.querySelector(\"{row} [data-lib=post]\").getAttribute('aria-pressed') === 'false'"),
+          f"library {name}: undo in the notice takes the mark off and the recording is back")
         # rename in place: enter keeps it, saved to Studio/names.json
         H.SAVES.clear()
         if not mob: await pg.hover(row)
