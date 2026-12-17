@@ -715,11 +715,13 @@ void main(){
   // Infinite Desert. Dawn to dawn, at most three minutes per day at speed 1; the speed dial scales the day with the flight
   // and the weather. Manual phase marks take over the whole recording, just as they do in the meadow.
   const desertPhases = ['dawn', 'noon', 'sunset', 'midnight', 'first light'];
+  /* recording time -> the video's time, with the cuts and smoothed pauses (scene.cuts) left out */
+  const videoTime = (scene, t) => (scene.cuts && scene.cuts.length && root.VC.outTime ? root.VC.outTime(t, scene.cuts) : t);
   function pictureHour(scene, t) {
     if (+scene.P.sun !== 2 || scene.P.sunKeys?.length) return hourAt(scene, t);
-    const start = scene.onsets?.[0] || 0;
+    const start = videoTime(scene, scene.onsets?.[0] || 0), end = videoTime(scene, scene.duration || 180);
     const pace = clamp(num(scene.P.sunSpeed, 1), .01, 3);
-    return pace * Math.max(0, t - start) / Math.min(180, Math.max(1, (scene.duration || 180) - start)) % 1;
+    return pace * Math.max(0, videoTime(scene, t) - start) / Math.min(180, Math.max(1, end - start)) % 1;
   }
   // Zenith, horizon, slip face, sunlit sand, crest, light.
   const dawn = ['#392882','#ffbd65','#552350','#ea6952','#ffdf88','#fff3bf'];
@@ -1009,7 +1011,7 @@ void main(){
   function plain(ctx, scene, t, raw) {
     if (S.desert) {
       ctx.save(); ctx.scale(scene.W/W,scene.H/H);
-      desert(ctx, pictureHour(scene,t), t, t*S.wind*S.sunSpeed); ctx.restore();
+      { const tv = videoTime(scene, t); desert(ctx, pictureHour(scene,t), tv, tv*S.wind*S.sunSpeed); } ctx.restore();
       return raw(ctx,scene,t);
     }
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
@@ -1030,14 +1032,17 @@ void main(){
     const main = cv.id === 'cv' || (typeof OffscreenCanvas !== 'undefined' && cv instanceof OffscreenCanvas);   // the studio's picture, or a render's frame
     if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw);
     if (!Object.keys(CELS).length) bootCels();
-    const render = typeof root.vcChunk === 'function', now = render ? t : performance.now() / 1000;
-    const previous = lastT, jump = lastT == null || Math.abs(t - lastT) > .6;            // a seek: no rings for the words it lands among
-    const dt = lastT == null ? 0 : clamp(render ? t - lastT : now - lastNow, 0, render ? 1 : .1); lastNow = now; lastT = t;
+    // The desert runs on the video's time (cuts and smoothed pauses left out), so playback or a render crossing a cut carries
+    // the flight, the sun and the weather on from where they were; the meadow keeps the recording's time.
+    const tc = S.desert ? videoTime(scene, t) : t;
+    const render = typeof root.vcChunk === 'function', now = render ? tc : performance.now() / 1000;
+    const previous = lastT, jump = lastT == null || Math.abs(tc - lastT) > .6;            // a seek: no rings for the words it lands among
+    const dt = lastT == null ? 0 : clamp(render ? tc - lastT : now - lastNow, 0, render ? 1 : .1); lastNow = now; lastT = tc;
     clock += dt; wc += dt * S.wind;
-    if (S.desert) flight = render || jump ? t : flight + (t === previous ? dt : t - previous);
+    if (S.desert) flight = render || jump ? tc : flight + (tc === previous ? dt : tc - previous);
     let u = pictureHour(scene, t), k = 0;
     if (turn) { turn.t += dt / TRANS_DUR; if (turn.t >= 1) turn = null; else { if (turn.t < .5) u = turn.from; k = Math.pow(Math.sin(Math.PI * turn.t), 1.3); } }
-    const step = Math.max(1, S.hold) / 24, clk = render ? t : now;
+    const step = Math.max(1, S.hold) / 24, clk = render ? tc : now;
     if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, flight); lastScene = clk; want.scene = false; SUN.u = u; }
     // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
     const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();

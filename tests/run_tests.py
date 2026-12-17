@@ -1754,6 +1754,8 @@ async def t_sunset(p, base):
             if not mob:
                 C(await pg.evaluate("[...document.querySelectorAll('#txctl [data-sec=sunset] .fxc')].filter(e => e.offsetParent).length") == 10, "sunset desk: its dials show once it is on")
                 C(await pg.evaluate("recipe().sun") == 1, "sunset desk: the look's recipe keeps it")
+                jt = await pg.evaluate("(() => { const sc = { P: { sun: 2 }, cuts: [[10, 30]], onsets: [0], duration: 100 }, h = (t) => SUN.pictureHour(sc, t); return [h(9.999), h(30), h(31), h(20)]; })()")
+                C(abs(jt[0] - jt[1]) < 1e-3 and jt[2] > jt[1] and abs(jt[3] - jt[1]) < 1e-3, "sunset desk: the desert's day runs on the video's time, so a cut joins without a jump", jt)
             px = await pg.evaluate("(() => { const g = cv.getContext('2d'), d = g.getImageData(0, 0, cv.width, cv.height).data, S = new Set(); for (let i = 0; i < d.length; i += 4 * 97) S.add(d[i] >> 4 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4) << 8); return S.size; })()")
             C(px > 40, f"sunset {name}: the picture is a scene, not a flat ground" + ("" if gl else " (no WebGL2 here: the flat sky)"), px)
             if gl:
