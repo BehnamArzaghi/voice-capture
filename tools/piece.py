@@ -104,17 +104,17 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="render"):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio"):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
     E = notes.read_edits(edits, cap) if edits else {}
-    # the words, cuts and timings as the studio holds them now. The look is the one the video was rendered with when there is
-    # a render request (Behnam, 17 Dec 2026: "make sure the default matches ... the one I used for the youtube video"), else
-    # the studio's current one; --look studio asks for the current one by name
+    # the words, cuts, timings and the look as the studio holds them now (Behnam, 17 Dec 2026, of the studio's current
+    # settings against the darker render request: "yes the brighter as the default"). --look render takes the look keys of
+    # the edits' render request instead, when there is one
     params, fixes = notes.render_look(dict(E, render=None), cap)
     rp = (E.get("render") or {}).get("params")
-    if look != "studio" and rp:
+    if look == "render" and rp:
         params = dict({k: v for k, v in params.items() if k in PER_RECORDING}, **{k: v for k, v in rp.items() if k not in PER_RECORDING})
     P = dict(params, fixes=fixes) if fixes else dict(params)
     raw = cap["data"]
@@ -197,7 +197,7 @@ def main():
     b.add_argument("--slug", required=True); b.add_argument("--out", required=True); b.add_argument("--title"); b.add_argument("--by", default="Behnam Arzaghi")
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
     b.add_argument("--fonts", help="up to three other faces a visitor can choose, comma-separated (default: the first three of ALT_FONTS)")
-    b.add_argument("--look", choices=("render", "studio"), default="render", help="render: the look the video was rendered with, when there is one (default); studio: the studio's current look")
+    b.add_argument("--look", choices=("render", "studio"), default="studio", help="studio: the studio's current look (default); render: the look keys of the edits' render request, when there is one")
     b.add_argument("--with-sound", action="store_true", help="carry the sound added under the voice in the studio, as a file of its own a visitor can turn off (only when its rights allow a public page)")
     a = ap.parse_args()
     if a.cmd == "build":
