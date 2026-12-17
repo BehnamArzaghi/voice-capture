@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=65"></script>
-<link rel="stylesheet" href="arzaghi.css?v=65">
-<link rel="stylesheet" href="app.css?v=65">
-<link rel="stylesheet" href="transcript.css?v=65">
+<script src="arzaghi.js?v=67"></script>
+<link rel="stylesheet" href="arzaghi.css?v=67">
+<link rel="stylesheet" href="app.css?v=67">
+<link rel="stylesheet" href="transcript.css?v=67">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -291,6 +291,7 @@
     <h2>Case</h2><div class="seg" id="tCase"></div>
     <h2>Size</h2><div id="t-size"></div>
     <div class="slider" style="border-bottom:0"><div class="top2"><label>Divider</label></div><div class="help">A short rule between title and subtitle</div><div class="seg" id="tRule" style="margin-top:8px"></div></div>
+    <div class="slider" id="tGroundBox" hidden style="border-bottom:0"><div class="top2"><label>Ground</label></div><div class="help">The video's landscape under the title, as it stands at one moment of the recording</div><div class="seg" id="tGround" style="margin-top:8px"></div><button type="button" class="btn" id="tAt" style="margin-top:8px"></button></div>
     <h2>How your voice shapes the words</h2><p class="muted" id="tVoiceNote" style="margin:-2px 0 6px"></p><div id="t-voice"></div>
     <h2>Meaning</h2><div id="t-meaning"></div>
     <h2>Words</h2><p class="muted" style="margin:-2px 0 8px">Tap a word here or on the image to change its emphasis or theme. Underlined words are heard in the recording.</p>
@@ -319,13 +320,13 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=65"></script>
-<script src="shared.js?v=65"></script>
-<script src="engine.js?v=65"></script>
-<script src="viavoce.tokens.js?v=65"></script>
-<script src="viavoce.js?v=65"></script>
-<script src="glyphs.js?v=65"></script>
-<script src="sunset.js?v=65"></script>
+<script src="config.js?v=67"></script>
+<script src="shared.js?v=67"></script>
+<script src="engine.js?v=67"></script>
+<script src="viavoce.tokens.js?v=67"></script>
+<script src="viavoce.js?v=67"></script>
+<script src="glyphs.js?v=67"></script>
+<script src="sunset.js?v=67"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -569,7 +570,9 @@ function resize(cssOnly) {
 })();
 function frame() {
   if (thumbOn && tscene) {
-    if (dirty) { const k = cv.width / tscene.W; ctx.setTransform(k, 0, 0, k, 0, 0); tboxes = VC.drawThumb(ctx, tscene); dirty = false; }
+    if (dirty) { const k = cv.width / tscene.W; ctx.setTransform(k, 0, 0, k, 0, 0); tboxes = VC.drawThumb(ctx, tscene); dirty = false;
+      // on a ground, the scene's parts and the letters' outlines may still be loading at the first drawing: once more shortly after
+      if (+tscene.P.sun && !tscene._again) { tscene._again = 1; setTimeout(() => { dirty = true; }, 800); } }
     if (hearUntil && au.currentTime >= hearUntil) { au.pause(); hearUntil = 0; }
   } else if (scene && (!au.paused || dirty || (+scene.P.sun && window.SUN && SUN.due()))) {  // the Sunset ground keeps moving while paused
     // a cut is left out of the video: playback steps over it
@@ -995,6 +998,8 @@ function buildThumbUI() {
   tseg("tAspect", [["16:9", "16:9"], ["9:16", "9:16"], ["1:1", "1:1"], ["4:5", "4:5"]], (v) => setT(null, { aspect: v }));
   tseg("tCase", [["as-is", "As typed"], ["lower", "lower"], ["upper", "UPPER"], ["title", "Title Case"]], (v) => setT(null, { textCase: v }));
   tseg("tRule", [["1", "On"], ["0", "Off"]], (v) => setT({ rule: +v }));
+  tseg("tGround", [["", "The video's"], ["back", "Behind the title"], ["plain", "Plain"]], (v) => setT({ ground: v }));
+  $("tAt").onclick = () => setT({ at: Math.round((au.currentTime || 0) * 10) / 10 });   // the still is of the moment the playhead is at
   [["tTitle", "title"], ["tSub", "subtitle"]].forEach(([id, key]) => {
     const el = $(id); let started = false;
     el.addEventListener("focus", () => { started = false; });
@@ -1026,6 +1031,9 @@ function syncThumb() {
   }
   const on = (host, v) => document.querySelectorAll(`#${host} [data-v]`).forEach((b) => b.classList.toggle("on", b.dataset.v === String(v)));
   on("tPalettes", E.palette); on("tFonts", E.font); on("tPlacement", E.placement); on("tAspect", E.aspect); on("tCase", E.textCase); on("tRule", String(+TH.rule ? 1 : 0));
+  on("tGround", TH.ground === "plain" || TH.ground === "back" ? TH.ground : "");
+  { const gb = $("tGroundBox"), has = +P.sun > 0 || +(TH.look || {}).sun > 0; if (gb) { gb.hidden = !has; $("tAt").hidden = !(+E.sun > 0);
+      $("tAt").textContent = TH.at == null ? "take the sky from the playhead" : `sky of ${fmt(TH.at)} · take it from the playhead`; } }
   const vc = document.querySelector('#tPresets [data-tl="video"]');
   if (vc) { vc.querySelector(".sw").outerHTML = swatchHtml(VC.params(P), "title"); }
   const saved = TH.follow ? null : looks.find((L) => lookKey(L.params) === lookKey(TH.look || {}));
@@ -1473,13 +1481,13 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=65"></script>
-<script src="studio-stage.js?v=65"></script>
-<script src="transcript.js?v=65"></script>
-<script src="deck.js?v=65"></script>
-<script src="timeline.js?v=65"></script>
-<script src="timing.js?v=65"></script>
-<script src="sound.js?v=65"></script>
-<script src="track.js?v=65"></script>
+<script src="ui.js?v=67"></script>
+<script src="studio-stage.js?v=67"></script>
+<script src="transcript.js?v=67"></script>
+<script src="deck.js?v=67"></script>
+<script src="timeline.js?v=67"></script>
+<script src="timing.js?v=67"></script>
+<script src="sound.js?v=67"></script>
+<script src="track.js?v=67"></script>
 </body>
 </html>

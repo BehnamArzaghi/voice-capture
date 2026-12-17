@@ -1115,7 +1115,7 @@ won't wouldn't couldn't shouldn't let's maybe actually even more most much many 
 you've you'd we're they're he's she's what's here's who's thing things something anything stuff get got go going know mean say said
 up out off down quite rather sometimes always never often because while though although whether either neither both`.split(/\s+/));
   const SMALL = new Set("a an the and or but nor for of in on at to by as vs via with from into onto over".split(" "));
-  const THUMB_DEFAULTS = { title: "", subtitle: "", follow: true, look: {}, tSize: 200, subRatio: 0.42, rule: 1, edits: {}, thEdits: {} };
+  const THUMB_DEFAULTS = { title: "", subtitle: "", follow: true, look: {}, tSize: 200, subRatio: 0.42, rule: 1, edits: {}, thEdits: {}, ground: "", at: null };
   /* starting text from a recording title: the part before the first colon is the title, the rest the subtitle */
   function thumbDefaults(title) {
     const t = String(title || "").trim(), k = t.indexOf(":");
@@ -1126,7 +1126,14 @@ up out off down quite rather sometimes always never often because while though a
     const T = Object.assign({}, THUMB_DEFAULTS, TH || {});
     const src = Object.assign({}, T.follow ? videoP || {} : T.look || {});
     ["edits", "thEdits", "thOff", "cards"].forEach((k) => delete src[k]);
+    // the ground (T.ground: "" = the video's, "back" = the video's with the title in front of all of it, "plain" = the palette's): a look of the thumbnail's own that sets no ground keeps the
+    // video's meadow or desert and its dials, as a look picked for the video does; the evening's hand-set keys are the recording's
+    const V = videoP || {};
+    if (T.ground === "plain") src.sun = 0;
+    else if (!T.follow && !("sun" in (T.look || {})) && +V.sun) for (const k of Object.keys(V)) if (k === "sun" || (/^sun[A-Z]/.test(k) && !PER_RECORDING.includes(k))) src[k] = V[k];
+    if (T.ground === "back") src.sunDepth = "front";   // the whole landscape behind the title: no seed heads across it
     const P = params(src);
+    P.sunKeys = Array.isArray(V.sunKeys) ? V.sunKeys : []; P.sunHolds = [];
     P.thOff = ((videoP && videoP.thOff) || []).slice(); P.edits = Object.assign({}, T.edits || {}); P.thEdits = Object.assign({}, T.thEdits || {});
     return { P, T };
   }
@@ -1173,13 +1180,14 @@ up out off down quite rather sometimes always never often because while though a
     const { P, T } = thumbParams(TH, videoP);
     const [W, H] = ASPECTS[P.aspect] || ASPECTS["16:9"], u = Math.min(W, H) / 1080;
     const F = FONTS[P.font] || FONTS.Inter, [wmin, wmax] = F.w;
-    const pal = PALETTES[P.palette] || PALETTES.Blush;
+    const pal = +P.sun ? onPicture(PALETTES[P.palette] || PALETTES.Blush) : PALETTES[P.palette] || PALETTES.Blush;   // on a ground the words are measured against the dark, as the video's are
     const themes = (data.themes || []).slice(), tcolors = (data.themeColors || []).slice();
     Object.values(P.thEdits || {}).forEach((v) => { if (typeof v === "string" && v && !themes.includes(v)) { themes.push(v); tcolors.push(null); } });
     const tcol = themePalette(pal, themes, tcolors), thOff = new Set(P.thOff || []);
     let neutral = pal.ink;
     for (let k = 0.05; k <= 0.75; k += 0.05) { const c = mix(pal.ink, pal.bg, k); if (contrast(c, pal.bg) >= 3.4) neutral = c; else break; }
     const env = envelope(data);
+    const gOn = (data.words || []).filter((w) => !w.fl && isFinite(+w.s)).map((w) => +w.s);
     const thr = P.emphasis > 0 ? 2.4 - 1.7 * P.emphasis : Infinity;
     const vertical = H > W;
     const box = vertical ? { x0: 60, x1: 888, y0: 288, y1: 1248 } : { x0: W * (1 - P.width) / 2, x1: W * (1 + P.width) / 2, y0: H * 0.08, y1: H * 0.92 };
@@ -1318,12 +1326,21 @@ up out off down quite rather sometimes always never often because while though a
       if (!trace && T.rule) rule = { x: lineX(rw), y: y - th / 2, w: rw, h: th };
     }
     return { thumb: true, W, H, S: St, Ss, P, T, pal, tcol, neutral, themes, words, lines: tl.concat(sl), box, env, rule, trace, ref,
-      heard: words.filter((w) => w.src != null).length, total: words.length };
+      heard: words.filter((w) => w.src != null).length, total: words.length,
+      // for a ground under it (drawThumb): the recording's span, which sets the evening's hour, and the moment the still is of
+      onsets: gOn, duration: +data.duration || 0, at: T.at != null && isFinite(+T.at) ? clamp(+T.at, 0, +data.duration || 0) : gOn.length ? gOn[0] : 0 };
   }
   /* drawThumb(ctx, scene): ctx scaled so 1 unit = 1 output pixel (multiply for a sharper export). Returns hit boxes of the words. */
+  /* On a ground (the look's `sun`: the meadow, the desert) the thumbnail is a still of it at the moment T.at of the recording
+     (null = the first word, the evening's gold), with the title in it as the captions are in a frame: SUN.still draws the ground
+     and lights these words, drawn here with no ground of their own. */
   function drawThumb(ctx, sc) {
+    if (root.SUN && root.SUN.still && +sc.P.sun && !CLEAR) {
+      try { return root.SUN.still(ctx, sc, sc.at, (c) => { CLEAR = true; try { return drawThumb(c, sc); } finally { CLEAR = false; } }); }
+      catch (err) { if (root.console) console.error(err); }
+    }
     const { W, H, P, pal } = sc, boxes = [];
-    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = 1; if (!CLEAR) { ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H); }
     if (sc.rule) { ctx.fillStyle = sc.neutral; ctx.globalAlpha = 0.9; ctx.fillRect(sc.rule.x, sc.rule.y, sc.rule.w, sc.rule.h); ctx.globalAlpha = 1; }
     if (sc.trace) {
       const t = sc.trace; let pen = false;

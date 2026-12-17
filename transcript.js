@@ -2407,6 +2407,10 @@
       swap(el, (x) => row(label, x)); });
     const rule = seg("tRule"); if (rule) { const box = rule.closest(".slider"); rule.className = "opts"; $$("[data-v]", rule).forEach((b) => b.replaceChildren(h("span", {}, b.textContent.toLowerCase())));
       const r = row("divider", rule); r.dataset.tip = "divider\n\nA short rule between the title and the subtitle."; if (box) box.replaceWith(r); }
+    const grd = seg("tGround"); if (grd) { const box = grd.closest(".slider"), at = document.getElementById("tAt"); grd.className = "opts"; $$("[data-v]", grd).forEach((b) => { b.type = "button"; b.replaceChildren(h("span", {}, b.textContent.toLowerCase())); });
+      const r = row("ground", grd); r.hidden = box ? box.hidden : false; r.dataset.tip = "ground\n\nThe video's landscape with the title in it as the captions are, the same landscape wholly behind the title, or the plain colour.";
+      if (at) { at.className = "tile"; at.dataset.tip = "the sky's moment\n\nMove the playhead to the sky wanted, then press: the thumbnail's ground is the landscape at that moment."; r.appendChild(at); }
+      if (box) { box.replaceWith(r); r.id = "tGroundBox"; } }
     // quantities as effect cards, a grid per group, bound to the panel's own sliders (one gesture is one step)
     pt.dataset.tipSide = "left"; const grids = new Map();
     $$(".slider", pt).forEach((d) => {

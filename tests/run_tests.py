@@ -1947,6 +1947,45 @@ async def t_audio(p, base):
 
 
 
+async def t_ground(p, base):
+    """The thumbnail on a ground (the look's sun): a still of the video's landscape at one moment, the title lit in it."""
+    OPEN = "window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20"
+    STAT = """(() => { const c = document.querySelector('#cv'), g = c.getContext('2d'), w = c.width, h = c.height;
+        const px = (x, y) => [...g.getImageData(Math.round(x * w), Math.round(y * h), 1, 1).data].slice(0, 3);
+        const top = px(.05, .06), low = px(.05, .97), cols = new Set(); for (let i = 0; i < 40; i++) cols.add(px(.02 + i * .024, .5 + (i % 5) * .08).join());
+        let ink = 0; const d = g.getImageData(Math.round(w * .2), Math.round(h * .3), Math.round(w * .6), Math.round(h * .3)).data, bg = px(.05, .4);
+        for (let i = 0; i < d.length; i += 16) if (Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 150) ink++;
+        return { top, low, cols: cols.size, ink }; })()"""
+    for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, h, mob)
+        await pg.context.add_init_script(f"localStorage.setItem('vc2-pending:{H.AID}', JSON.stringify({{v: 1, audioId: '{H.AID}', base: 1, updatedAt: Date.now(), params: {{preset: 'Sunset', sun: 1, font: 'Grenze Gotisch'}}, fixes: {{}}, thumb: {{title: 'Miracles & Mere-ologies', subtitle: '', follow: true, look: {{}}, tSize: 200, subRatio: 0.42, rule: 0, edits: {{}}, thEdits: {{}}}}}}))")
+        await pg.goto(f"{base}/studio.html?id={H.AID}"); await pg.wait_for_function(OPEN, timeout=30000)
+        await pg.evaluate("document.querySelector('#txthumbb').click()"); await pg.wait_for_timeout(2600)
+        a = await pg.evaluate(STAT)
+        C(a["cols"] > 12 and a["top"] != a["low"] and a["ink"] > 30, f"ground {name}: on the Sunset look the thumbnail is the landscape (sky over grass) with the title in it", a)
+        await pg.screenshot(path=os.path.join(H.OUT, f"ground-{name}.png"))
+        vis = await pg.evaluate("(() => { const g = document.querySelector('#tGroundBox'), at = document.querySelector('#tAt'); return [!!g && !g.hidden, !!at && !at.hidden, at.textContent]; })()")
+        C(vis[0] and vis[1] and "playhead" in vis[2], f"ground {name}: the ground row and its moment show while the video has a ground", vis)
+        dur = await pg.evaluate("au.duration"); await pg.evaluate("au.currentTime = au.duration * 0.92"); await pg.wait_for_timeout(300)
+        await pg.evaluate("document.querySelector('#tAt').click()"); await pg.wait_for_timeout(1800)
+        b2 = await pg.evaluate(STAT); at = await pg.evaluate("window.__studio.TH.at")
+        C(abs(at - dur * 0.92) < 0.3 and b2["top"] != a["top"], f"ground {name}: the moment is taken from the playhead, and the sky is that hour's", [at, a["top"], b2["top"]])
+        await pg.screenshot(path=os.path.join(H.OUT, f"ground-{name}-late.png"))
+        await pg.evaluate("document.querySelector('#tGround [data-v=back]').click()"); await pg.wait_for_timeout(1500)
+        bk = await pg.evaluate("[window.__studio.TH.ground, VC.thumbParams(window.__studio.TH, window.__studio.P).P.sunDepth]")
+        C(bk == ["back", "front"] and (await pg.evaluate(STAT))["cols"] > 12, f"ground {name}: behind the title keeps the landscape and puts all of it behind the words", bk)
+        await pg.evaluate("document.querySelector('#tGround [data-v=plain]').click()"); await pg.wait_for_timeout(1500)
+        c2 = await pg.evaluate(STAT)
+        C(c2["cols"] <= 6 and c2["top"] == c2["low"], f"ground {name}: plain gives the palette's flat ground back", c2)
+        await pg.evaluate("document.querySelector('#txundo').click()"); await pg.wait_for_timeout(1500)
+        C((await pg.evaluate(STAT))["cols"] > 12, f"ground {name}: undo brings the landscape back")
+        blob = await pg.evaluate("""(async () => { const bl = await renderThumbBlob(), im = await createImageBitmap(bl), c = new OffscreenCanvas(im.width, im.height), g = c.getContext('2d'); g.drawImage(im, 0, 0);
+            const p = (x, y) => [...g.getImageData(Math.round(x * im.width), Math.round(y * im.height), 1, 1).data].slice(0, 3).join(); return [im.width, p(.05, .06) !== p(.05, .97)]; })()""")
+        C(blob[0] >= 1280 and blob[1], f"ground {name}: the saved image has the landscape too", blob)
+        await pg.evaluate("document.querySelector('#txswap').click()"); await pg.wait_for_timeout(1200)
+        C(not errs, f"ground {name}: no page errors, and the video's picture draws again after", errs[:3]); await b.close()
+
+
 async def t_track(p, base):
     """The added sound (track.js): a file under the voice, as a row of the timeline: uploaded, moved, trimmed, its volume line
     drawn; played by the rule the render uses (VC.sndAt); read back from Drive at the next open."""
@@ -2115,7 +2154,7 @@ async def t_log(p, base):
     await pg.screenshot(path=os.path.join(H.OUT, "log-phone.png"))
     C(not errs, "no page errors on the phone", errs[:3]); await b.close()
 
-GROUPS = {"track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+GROUPS = {"ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
 async def main(names):

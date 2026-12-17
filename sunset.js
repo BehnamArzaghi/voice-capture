@@ -1050,8 +1050,38 @@ void main(){
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
     return boxes;
   }
+  /* ---------- one still of the ground with other words in it (the thumbnail, engine.js drawThumb) ----------
+     The same two passes as a frame, at recording time t as a render has it (the field's clocks are t, no rings, no turn), into any
+     canvas of 600 px or more; smaller ones (the look chips) get the flat sky. The moving picture's own state is put back, and
+     its next frame draws the scene again. raw(ctx) draws the words with no ground and returns their boxes. */
+  function still(ctx, scene, t, raw) {
+    styleFrom(scene.P || {});
+    const cv = ctx.canvas;
+    if (cv.width < 600 || (!gl && !glInit())) return plain(ctx, scene, t, raw);
+    const keep = { lastT, lastNow, clock, wc, flight, turn, W, boxes: WORDS.boxes, rings: WORDS.rings, seen: WORDS.seen };
+    try {
+      const nW = Math.round(H * scene.W / scene.H);
+      if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
+      if (!Object.keys(CELS).length) bootCels();
+      turn = null; clock = t; wc = t * S.wind; flight = t; WORDS.rings = [];
+      sceneFrame(pictureHour(scene, t), 0, flight);
+      const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
+      if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
+      gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
+      const cel = S.letters === 'cel';
+      if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
+      const boxes = raw(cel ? CELX : gT, scene, t);
+      couple(boxes, scene, true);
+      wordsPass(tw, th, 0);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
+      return boxes;
+    } finally {
+      ({ lastT, lastNow, clock, wc, flight, turn } = keep); WORDS.boxes = keep.boxes; WORDS.rings = keep.rings; WORDS.seen = keep.seen;
+      if (W !== keep.W) { W = keep.W; LAYKEY = ''; } want.resize = true; want.scene = true; SKEY = '';
+    }
+  }
   const SUN = {
-    draw, stir, PHASES,
+    draw, still, stir, PHASES,
     u: 0,
     /* the meadow is alive: true when its next drawing is due (the studio draws a paused frame then) */
     due() { return !R || performance.now() / 1000 - lastScene >= Math.max(1, S.hold) / 24; },

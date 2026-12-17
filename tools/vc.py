@@ -2152,6 +2152,8 @@ async function vcThumb(data, TH, P, scale) {
   const m = new OffscreenCanvas(8, 8).getContext("2d");
   const meas = (t, fam, w, em) => { if (!t) return 0; m.font = `${w} ${em}px "${fam}"`; return m.measureText(t).width; };
   const sc = VC.buildThumb(data, TH, P, meas);
+  // on a ground with cel letters the title is drawn from the font's outlines: they load first, as for a video
+  if (window.GLYPHS && +sc.P.sun > 0 && sc.P.sunLetters === "cel") { try { await GLYPHS.ready({ P: sc.P }); } catch (e) {} }
   const c = new OffscreenCanvas(Math.round(sc.W * scale), Math.round(sc.H * scale)), x = c.getContext("2d");
   x.setTransform(scale, 0, 0, scale, 0, 0); VC.drawThumb(x, sc);
   const b = await c.convertToBlob({ type: "image/png" }), u = new Uint8Array(await b.arrayBuffer());
