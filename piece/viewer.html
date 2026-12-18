@@ -16,6 +16,8 @@
 <!-- A piece: one recording as a public page. Built by tools/piece.py from piece/viewer.html; do not edit a built copy.
      It reads only the files beside it (piece.json, voice.m4a, the engine as it was at the build, fonts/). No sign-in, nothing kept. -->
 <link data-arz-fonts data-ids="all"><!-- stands in for the design system's font sheet: the piece asks no outside host for anything -->
+<script>/* a piece keeps nothing in the browser and reads nothing kept there: its address is shared with the recorder for now */
+for (const k of ["localStorage", "sessionStorage"]) try { Object.defineProperty(window, k, { get() { return undefined; }, configurable: true }); } catch (e) {}</script>
 <script src="arzaghi.js"></script>
 <script>/* the piece keeps its own dark chrome whatever style the app has on this device; nothing is stored */
 document.documentElement.setAttribute("data-theme", "night"); document.documentElement.setAttribute("data-idiom", "game");</script>
@@ -50,36 +52,32 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
 #styleb[aria-pressed="true"] { opacity: 1; } @media (hover: hover) { #styleb:hover { opacity: 1; } }
 #stage.closed #styleb { opacity: 0; pointer-events: none; }
 #styleb:focus-visible { outline: 2px solid #f6efe4; outline-offset: 2px; }
-#style { position: absolute; left: 2.4%; top: calc(3.2% + 34px); z-index: 3; width: min(284px, 95%); max-height: calc(96% - 40px); overflow: auto; scrollbar-width: none; padding: 2px 8px 8px; display: grid; gap: 10px;
+#style { position: absolute; left: 2.4%; top: calc(3.2% + 34px); z-index: 3; width: min(284px, 95%); padding: 2px 8px 8px; display: grid; gap: 8px;
   text-shadow: 0 0 6px #000, 0 0 2px #000; opacity: 0; transform: translateX(-8px); pointer-events: none; visibility: hidden;
   transition: opacity var(--duration-word, 180ms) var(--i-ease, ease), transform var(--duration-word, 180ms) var(--i-ease, ease), visibility 0s linear var(--duration-word, 180ms); }
 #stage.styled #style { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
 #style .ds-meter { --accent: #f6efe4; --ink: #f6efe4; --muted: rgba(246,239,228,.8); --surface: transparent; grid-template-columns: 5em minmax(0, 150px); min-height: 22px; }
 #style .ds-meter .v { display: none; }
 #style .ds-meter .cells { height: 18px; padding: 5px 0; }
-.pballs, .pfonts, .prow { display: flex; gap: 12px; align-items: center; position: relative; }
+.pballs, .pfonts, .prow { display: flex; gap: 8px; align-items: center; position: relative; }
 /* what a control is, in the clear: beside it, only while the pointer or the keyboard is on it */
 .pinfo { position: absolute; left: calc(var(--bsz, 108px) + 12px); top: 50%; transform: translateY(-50%); width: 150px; display: grid; gap: 4px; font-size: 11px; line-height: 1.35; color: rgba(246,239,228,.86); pointer-events: none; }
 .pinfo b { font-weight: 400; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: rgba(246,239,228,.9); }
 .pinfo b, .pinfo span { opacity: 0; transition: opacity var(--duration-word, 180ms) var(--i-ease, ease); }
 .pinfo.keep b { opacity: 1; }
-.pball:hover + .pinfo b, .pball:hover + .pinfo span, .pball:focus-visible + .pinfo b, .pball:focus-visible + .pinfo span, #mwave:hover + .pinfo span, #mwave:hover + .pinfo b, #mwave:focus-visible + .pinfo span, #mwave:focus-visible + .pinfo b { opacity: 1; }
-#mwave { display: block; cursor: ew-resize; touch-action: none; outline: none; filter: drop-shadow(0 0 4px rgba(0,0,0,.6)); }
-#mwave:focus-visible { outline: 2px solid #f6efe4; outline-offset: 2px; }
-#stage.infield #mwave { opacity: 0; } #stage.infield #fname { color: transparent; text-shadow: none; }
-.pball { position: relative; cursor: grab; touch-action: none; outline: none; border-radius: 50%; filter: drop-shadow(0 0 5px rgba(0,0,0,.6)); }
+.pball:hover + .pinfo b, .pball:hover + .pinfo span, .pball:focus-visible + .pinfo b, .pball:focus-visible + .pinfo span { opacity: 1; }
+/* on the Sunset ground the words beside a control are painted in the field (FLATS); the page's own stay, unseen */
+#stage.infield .pinfo b, #stage.infield .pinfo span { color: transparent; text-shadow: none; }
+@media (hover: hover) { #stage:not(.infield) .pball:hover + .pinfo { outline: 1px solid rgba(246,239,228,.7); outline-offset: 7px; } }
+.pball { width: var(--bsz, 80px) !important; height: var(--bsz, 80px) !important; position: relative; cursor: grab; touch-action: none; outline: none; border-radius: 50%; filter: drop-shadow(0 0 5px rgba(0,0,0,.6)); }
 #stage.infield .pball canvas { opacity: 0; }
 .pball canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .pball:focus-visible { outline: 2px solid #f6efe4; outline-offset: 2px; }
 #stage.onwords { cursor: grab; } #stage.moving { cursor: grabbing; }
 #cv { touch-action: none; }
-.pwheels { display: flex; flex-direction: column; gap: 12px; }
+.pwheels { display: flex; flex-direction: column; gap: 8px; }
 /* an upright phone: the controls lie over the foot of the picture, so the words above stay in sight */
-@media (max-aspect-ratio: 3/4) { #style { top: auto; bottom: 2.5%; max-height: 80%; } }
-#style .row { display: flex; gap: 6px; align-items: center; }
-#style .row button { height: 26px; border: 0; padding: 0 8px 0 0; background: transparent; color: rgba(246,239,228,.6); font: inherit; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; text-shadow: inherit; }
-#style .row button[aria-pressed="true"] { color: #f6efe4; }
-#style .row button:disabled { opacity: .35; cursor: default; }
+@media (max-aspect-ratio: 3/4) { #style { top: auto; bottom: 2.5%; } }
 #stage { cursor: pointer; }
 #msg { position: absolute; left: 6%; right: 6%; top: 6%; color: rgba(246,239,228,.8); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { #open, #styleb, #style { transition: none; } }
@@ -170,7 +168,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
     const r = scene.W / scene.H, w = window.innerWidth, h = window.innerHeight; let cw = w, ch = w / r; if (ch > h) { ch = h; cw = h * r; }
     stage.style.width = Math.floor(cw) + "px"; stage.style.height = Math.floor(ch) + "px";
     const dpr = Math.min(2, window.devicePixelRatio || 1), pw = Math.min(r < 1 ? 1080 : 1920, Math.round(cw * dpr));
-    cv.width = pw; cv.height = Math.round(pw / r); dirty = true;
+    cv.width = pw; cv.height = Math.round(pw / r); dirty = true; try { sizeFit(); } catch (e) {}
   }
   window.addEventListener("resize", resize);
   phone.addEventListener("change", () => { if (scene) build(); });
@@ -185,9 +183,14 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
         if (BOX) { const f = BOXS ? 1 - Math.exp(-dt / 0.12) : 1; BOXS = BOXS ? BOXS.map((v, i) => v + (BOX[i] - v) * f) : BOX.slice(); }   // the box the pull works on eases from one caption's shape to the next
  }
       if (scene.vv && window.VV) VV.media.tick(scene, t, !au.paused);
-      const waiting = au.paused && !stage.classList.contains("closed"), now = performance.now() / 1000;   // paused: the play mark stands where the words would
+      /* a wait (PIECE.waits, times of the recording): playing reaches one and the talk stops there with its words still up, a small play mark under them; a click goes on */
+      if (!au.paused && frame.t0 != null) for (const w of PIECE.waits || []) if (frame.t0 < w && t >= w && t - w < 1.5) { HELD = w; au.pause(); break; }
+      frame.t0 = t;
+      const waiting = au.paused && !stage.classList.contains("closed") && HELD == null, now = performance.now() / 1000;   // paused: the play mark stands where the words would
       try { if (waiting && hasSun()) SUN.draw(ctx, scene, t, (g) => { PS.mark(g, scene, now); return []; });
         else if (!captions && hasSun()) SUN.draw(ctx, scene, t, () => []); else { boxes = VC.draw(ctx, scene, t); if (waiting) PS.mark(ctx, scene, now); }
+        if (HELD != null && au.paused) { const S = scene.S || scene.H * 0.08, ay = scene.H * (scene.P.position == null ? 0.5 : +scene.P.position), by = BOXS ? BOXS[3] : ay + S, k2 = 0.42; let y = by + S * 0.85; if (y > scene.H - S * 0.6) y = (BOXS ? BOXS[1] : ay - S) - S * 0.85;
+          ctx.save(); ctx.translate(scene.W / 2, y); ctx.scale(k2, k2); ctx.translate(-scene.W / 2, -ay); PS.mark(ctx, scene, now); ctx.restore(); }
         if (boxes && boxes.length) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const b of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); } const px = phraseX(t); if (px) { x0 = Math.min(x0, px[0]); x1 = Math.max(x1, px[1]); } BOX = [x0, y0, x1, y1];
  }
         ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -206,7 +209,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
      Sunset ground only: the words are a pass of their own there, redrawn through the mesh (SUN.warp) before they are lit.
      One step is a sixtieth of a second, whatever the screen's rate. TUG holds the seven values; the fourth ball ("pull") sets
      them, as whole feels round a wheel (PieceStyle.TUGS). */
-  let DRAG = null, BOX = null, BOXS = null, swallow = false;
+  let DRAG = null, BOX = null, BOXS = null, swallow = false, HELD = null;
   function phraseX(t) { let x0 = 1e9, x1 = -1e9;
     for (const sc of [scene].concat((scene.spans || []).map((q) => q.scene).filter(Boolean))) for (const ph of sc.phrases || []) { if (t < ph.on || t > ph.off) continue;
       for (const w of ph.words || []) if (isFinite(w.x) && isFinite(w.width)) { x0 = Math.min(x0, w.x); x1 = Math.max(x1, w.x + w.width); } }
@@ -294,7 +297,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
      as its letters are (stamped into blocks, sown with pits, inked like a cel, lit from within like an ember), by as much as it is
      turned that way; the motion ball moves as the words do, on the voice's loudness at this moment (ripple swells it, shimmer
      shakes it, glow warms it, linger leaves an after-image). */
-  const BALLS = () => [pad].concat(Object.values(wheels), tugBall ? [tugBall] : [], faces ? [faces] : []);
+  const BALLS = () => [pad].concat(Object.values(wheels), tugBall ? [tugBall] : [], faces ? [faces] : [], musicBall ? [musicBall] : []);
   /* the music's string and the face's name are in the field too (Behnam, 18 Dec 2026: "the same soft opaque texture as the knobs",
      "have the name of the font also be in the texture of the space") */
   const FNC = { node: null, canvas: document.createElement("canvas"), flat: true, key: "" };
@@ -302,7 +305,21 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
     if (key !== FNC.key) { FNC.key = key; FNC.node = fname; const c = FNC.canvas, cs = getComputedStyle(fname); c.width = Math.ceil(r.width * dpr); c.height = Math.ceil(r.height * dpr); const q = c.getContext("2d"); q.scale(dpr, dpr);
       q.font = `600 ${cs.fontSize} ${cs.fontFamily}`; try { q.letterSpacing = cs.letterSpacing; } catch (e) {} q.textBaseline = "middle"; q.fillStyle = "#fffaf0"; q.fillText(fname.textContent.toUpperCase(), 0, r.height / 2 + 0.5); }
     return FNC; }
-  const FLATS = () => { const a = []; if (wave) a.push(wave.thing); const f = fnameThing(); if (f) a.push(f); return a; };
+  /* what a control is, beside it while the pointer or the keyboard is on it: in the field as well, in a bordered box (Behnam,
+     18 Dec 2026: "have all the hover modals like the way the font name is in the world, give the hovers a border"). The box is
+     kept inside the picture, so nothing of it is cut off. */
+  const HOV = { canvas: document.createElement("canvas"), flat: true, key: "", rect: null, unit: 0, pi: null, node: { getBoundingClientRect: () => HOV.rect } };
+  function hoverThing() { const pi = sty.querySelector(".pball:hover + .pinfo, .pball:focus-visible + .pinfo"); HOV.pi = pi; if (!pi) return null;
+    const b = pi.firstChild, sp = pi.lastChild, r = pi.getBoundingClientRect(), s0 = stage.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), cs = getComputedStyle(sp), cb = getComputedStyle(b);
+    const fs = parseFloat(cs.fontSize) || 11, lh = fs * 1.38, px = 10, py = 9, wmax = Math.min(150, s0.right - r.left - px - 6), key = b.textContent + "|" + sp.textContent + "|" + dpr + "|" + Math.round(wmax), c = HOV.canvas;
+    if (key !== HOV.key) { HOV.key = key; let q = c.getContext("2d"); q.font = `500 ${fs}px ${cs.fontFamily}`; const lines = []; let ln = "";
+      for (const w of sp.textContent.split(/\s+/)) { const t = ln ? ln + " " + w : w; if (ln && q.measureText(t).width > wmax) { lines.push(ln); ln = w; } else ln = t; } if (ln) lines.push(ln);
+      const Wd = wmax + 2 * px, Ht = py * 2 + fs + 6 + lines.length * lh; HOV.w = Wd; HOV.h = Ht; c.width = Math.ceil(Wd * dpr); c.height = Math.ceil(Ht * dpr); q = c.getContext("2d"); q.scale(dpr, dpr);
+      q.beginPath(); if (q.roundRect) q.roundRect(0.75, 0.75, Wd - 1.5, Ht - 1.5, 6); else q.rect(0.75, 0.75, Wd - 1.5, Ht - 1.5); q.fillStyle = "rgba(24,14,40,.42)"; q.fill(); q.lineWidth = 1.2; q.strokeStyle = "#f6efe4"; q.stroke();
+      q.fillStyle = "#fffaf0"; q.textBaseline = "top"; q.font = `600 ${cb.fontSize} ${cb.fontFamily}`; try { q.letterSpacing = cb.letterSpacing; } catch (e) {} q.fillText(b.textContent.toUpperCase(), px, py);
+      try { q.letterSpacing = "0px"; } catch (e) {} q.font = `500 ${fs}px ${cs.fontFamily}`; lines.forEach((l, i) => q.fillText(l, px, py + fs + 6 + i * lh)); HOV.unit = lh * dpr * 0.6; }
+    const top = Math.max(s0.top + 4, Math.min(s0.bottom - HOV.h - 4, r.top + r.height / 2 - HOV.h / 2)); HOV.rect = { left: r.left - px, top, width: HOV.w, height: HOV.h }; return HOV; }
+  const FLATS = () => { const a = [], h = hoverThing(); if (h) a.push(h); const f = (!h || !fname || h.pi !== fname.parentNode) && fnameThing(); if (f) a.push(f); return a; };
   const loudNow = (t) => { const e = scene.env; if (!e || !e.loud || au.paused) return 0; const v = e.loud[Math.max(0, Math.min(e.loud.length - 1, Math.round(t * (e.hz || 50))))]; return Math.max(0, Math.min(1, +v || 0)); };
   /* every control wears both (Behnam, 18 Dec 2026: "have all three spheres effected by the full environmental changes"): made as
      the letters are, moved as the words move */
@@ -312,11 +329,11 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
     if (m && m.k >= 0.01) { const Wl = PS.WHEELS.letters; amt[modeOf(Wl.at[m.a])] = m.k * (1 - m.u); amt[modeOf(Wl.at[m.b])] = (amt[modeOf(Wl.at[m.b])] || 0) + m.k * m.u; }
     let C = src;
     if ((amt.stamped || 0) > 0.02 || (amt.sown || 0) > 0.02 || (amt.ember || 0) > 0.02) { C = b._c || (b._c = document.createElement("canvas")); C.width = n0; C.height = n1; const q = C.getContext("2d");
-      const st = amt.stamped || 0, cells = st > 0.02 ? Math.max(9, Math.round(n0 / (1 + st * ((flat ? n1 / 8 : n0 / 13) - 1)))) : n0;                 // stamped: in blocks
+      const st = amt.stamped || 0, cells = st > 0.02 ? Math.max(9, Math.round(n0 / (1 + st * ((flat ? (b.unit || n1) / 8 : n0 / 13) - 1)))) : n0;                 // stamped: in blocks
       if (cells < n0) { const D = b._d || (b._d = document.createElement("canvas")); D.width = cells; D.height = Math.max(1, Math.round(cells * n1 / n0)); D.getContext("2d").drawImage(src, 0, 0, D.width, D.height); q.imageSmoothingEnabled = false; q.drawImage(D, 0, 0, n0, n1); q.imageSmoothingEnabled = true; }
       else q.drawImage(src, 0, 0);
       if ((amt.sown || 0) > 0.02) { q.globalCompositeOperation = "destination-out"; let sd = Math.floor(now * 7) * 7919 + 13; const rnd = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);   // sown: pitted, sown again as the boil runs
-        if (flat) for (let i = 0; i < 14 * amt.sown * n0 / n1; i++) { q.beginPath(); q.arc(rnd() * n0, rnd() * n1, n1 * (0.03 + 0.05 * rnd()), 0, 6.283); q.fill(); }
+        if (flat) { const un = b.unit || n1; for (let i = 0; i < 14 * amt.sown * n0 * n1 / (un * un); i++) { q.beginPath(); q.arc(rnd() * n0, rnd() * n1, un * (0.03 + 0.05 * rnd()), 0, 6.283); q.fill(); } }
         else for (let i = 0; i < 70 * amt.sown; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * n0 * 0.5; q.beginPath(); q.arc(n0 / 2 + Math.cos(a) * r, n1 / 2 + Math.sin(a) * r, n0 * (0.012 + 0.03 * rnd()), 0, 6.283); q.fill(); } }
       if ((amt.ember || 0) > 0.02) { q.globalCompositeOperation = "source-atop"; const gr = q.createRadialGradient(n0 / 2, n1 / 2, 0, n0 / 2, n1 / 2, n0 / 2); gr.addColorStop(0, `rgba(255,236,190,${(0.4 * amt.ember).toFixed(3)})`); gr.addColorStop(1, `rgba(255,120,40,${(0.25 * amt.ember).toFixed(3)})`); q.fillStyle = gr; q.fillRect(0, 0, n0, n1); }   // ember: lit from within
       q.globalCompositeOperation = "source-over"; }
@@ -344,7 +361,8 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   const play = () => { au.play().catch(() => {}); if (PIECE.music) { muSync(true); mu.play().catch(() => {}); } }, toggle = () => (au.paused ? play() : au.pause());
   if (PIECE.music) { au.addEventListener("pause", () => mu.pause()); au.addEventListener("seeked", () => muSync(true)); au.addEventListener("play", () => { if (mu.paused) { muSync(true); mu.play().catch(() => {}); } });
     setInterval(() => { if (!au.paused) muSync(false); }, 2000); }
-  au.addEventListener("play", () => { stage.classList.remove("paused", "closed"); $("open").classList.add("out"); });
+  au.addEventListener("play", () => { HELD = null; stage.classList.remove("paused", "closed"); $("open").classList.add("out"); });
+  au.addEventListener("seeking", () => { HELD = null; frame.t0 = null; });
   au.addEventListener("pause", () => { stage.classList.add("paused"); });
   au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); styleSet(false); });
   au.addEventListener("seeked", () => { dirty = true; });
@@ -361,8 +379,11 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
     else if (e.key === "Escape") styleSet(false);
   });
 
-  /* ---------- style: the round pad (weather and matter), the faces, two wheels, "captions" and "as made" */
-  const sty = $("style"), meters = {}, wheels = {}, SMALL = window.matchMedia("(max-aspect-ratio: 3/4)").matches, BSZ = SMALL ? 72 : 108; let faces = null, tugBall = null;
+  /* ---------- style: the round pad (weather and matter), the faces, two wheels, the pull, the music */
+  const sty = $("style"), meters = {}, wheels = {}, SMALL = window.matchMedia("(max-aspect-ratio: 3/4)").matches, BSZ = 96; let faces = null, tugBall = null, musicBall = null;   // BSZ: the size a ball is drawn at; the page shows it at --bsz
+  for (const ev of ["pointerover", "pointerout", "focusin", "focusout"]) sty.addEventListener(ev, () => { dirty = true; });
+  /* the balls are as large as lets all of them stand in the picture with no scrolling (Behnam, 18 Dec 2026: "relatively smaller and dynamically sized to fit the window") */
+  function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? h * 0.8 - 12 : h * 0.93 - 48; document.documentElement.style.setProperty("--bsz", Math.max(34, Math.min(SMALL ? 64 : 80, Math.floor((avail - (n - 1) * 8) / n))) + "px"); dirty = true; }
   function styleSet(on) { if (!on && sty.contains(document.activeElement)) $("styleb").focus();   // a closed panel holds no focus
     stage.classList.toggle("styled", on); dirty = true; $("styleb").setAttribute("aria-pressed", String(on)); }
   $("styleb").onclick = () => styleSet(!stage.classList.contains("styled"));
@@ -373,7 +394,6 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
     onInput: (x, y) => { ST.dials.weather = x; ST.dials.matter = y; apply(); } });
   const info = (host, name, body, keep) => { const d = document.createElement("div"); d.className = "pinfo" + (keep ? " keep" : ""); const b = document.createElement("b"), sp = document.createElement("span"); b.textContent = name; sp.textContent = body; d.append(b, sp); host.appendChild(d); return b; };
   info(br, "\u2194 weather \u2195 matter", "Turn the ball. Right: from a clear, still evening to a night of wind and mist. Up: from a fine drawn line to coarse pixels under a print screen. A click gives it back as made.");
-  document.documentElement.style.setProperty("--bsz", BSZ + "px");
   const specW = () => { const W = (VC.FONTS[ST.font] || {}).w || [400, 400]; return Math.min(W[1], Math.max(W[0], +BASE.weight || 400)); };
   /* the word "style" stands over the column, in the face now chosen */
   const titleSync = () => { document.documentElement.style.setProperty("--cf", `"${ST.font}", Georgia, serif`); if (fname) fname.textContent = ST.font.toLowerCase(); };
@@ -416,62 +436,49 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
       onInput: (i) => { const f = FONTS[i]; ST.font = f; titleSync(); faceReady(f).then(() => { if (ST.font !== f) return; apply(); for (const w of Object.values(wheels)) w.redraw(); }); } });
     fname = info(fr, ST.font.toLowerCase(), "The letters' face, one on each side of the die. Turn it or let it tumble; the side that comes to rest facing you is chosen. A click gives the face as made.", true); fname.id = "fname";
   }
-  const row = document.createElement("div"); row.className = "row";
-  const capB = document.createElement("button"); capB.type = "button"; capB.id = "capb"; capB.textContent = "captions"; capB.setAttribute("aria-pressed", "true");
-  capB.setAttribute("data-tip", "captions\n\nThe words on the picture. Off leaves the ground and the voice.");
-  capB.onclick = () => { captions = !captions; capB.setAttribute("aria-pressed", String(captions)); dirty = true; };
-  const madeB = document.createElement("button"); madeB.type = "button"; madeB.id = "made"; madeB.textContent = "as made"; madeB.disabled = true;
-  madeB.setAttribute("data-tip", "as made\n\nEvery dial, wheel and face back where the piece was made.");
-  madeB.onclick = () => { ST = made(); pad.set(0.5, 0.5); meshRest(); if (tugBall) { tugBall.set(0, 0); Object.assign(TUG, TUGB); } for (const w of Object.values(wheels)) w.set(0, 0); fontSync(); apply(); };
-  function madeSync() { const m = made(); madeB.disabled = JSON.stringify(m) === JSON.stringify(ST); }
-  if (SUNNY) row.appendChild(capB);
-  row.appendChild(madeB); sty.appendChild(row);
-  /* the music: a string (Behnam, 18 Dec 2026: "a thin clean composite, vibrating, and variable sine wave ... to make louder you
-     pull the right node further out ... which also boosts/makes larger the visual wave, which will also be variably responsive to
-     the actual audio signal of specifically the background audio"). Its length is the music's level; pushed right in, the music
-     is off. The music is heard through a gain (so the level also works where a page cannot set an audio element's own, as on
-     an iPhone) and read by an analyser: the string takes its shape and its size from the sound itself. That route is taken only
-     when the file is served by the page's own address and the browser lets sound start; otherwise the element's own level is
-     set (which an iPhone ignores: there the string then only switches the music on and off) and the string moves by itself. */
+  /* everything back where the piece was made (no button: a click on each control gives its own back; tests use this) */
+  const reset = () => { ST = made(); pad.set(0.5, 0.5); meshRest(); if (tugBall) { tugBall.set(0, 0); Object.assign(TUG, TUGB); } for (const w of Object.values(wheels)) w.set(0, 0); fontSync(); apply(); };
+  function madeSync() {}
+  /* the music: a ball as well (Behnam, 18 Dec 2026: "have the music volume also be a sphere now but with a floating eighth note in
+     the middle, and have it function like the surface of a vibrating liquid where the dimensions are something like volume and
+     then filtering, and have the wave ripples deform into different visual harmonic patterns"). Up and down is the level: the
+     middle is as made, right down is off, up is louder (to 1.6 times). Left and right is a filter: left takes the highs off
+     (down to 300 Hz), right the lows (up to 2.5 kHz), the middle none. Its window is a liquid shaken by the music: standing
+     waves from several sides at once, as on a vibrated dish; how many sides and how fine follows the filter, how high the level
+     and the sound itself. The music is heard through Web Audio (filters, gain, analyser) when the file is served by the page's
+     own address and the browser lets sound start; otherwise only the level is set, on the element (which an iPhone ignores:
+     there the ball then only switches the music on and off), and the liquid moves by itself. */
   let wave = null;
   if (PIECE.music) {
-    const WW = Math.min(232, Math.round(BSZ * 2.1)), WH = 46, X0 = 11, XM = WW - 11, MIN = 18, dpr = Math.min(2, window.devicePixelRatio || 1), rw = rowIn(sty);
-    const wc = document.createElement("canvas"); wc.id = "mwave"; wc.width = WW * dpr; wc.height = WH * dpr; wc.style.width = WW + "px"; wc.style.height = WH + "px"; wc.tabIndex = 0; wc.setAttribute("role", "slider"); wc.setAttribute("aria-label", "music");
-    rw.appendChild(wc); info(rw, "music", "Pull the right end out for louder, in for quieter; right in is off.");
-    const wg = wc.getContext("2d"); wg.scale(dpr, dpr);
-    let peak = 0.004, stop = 0.01, vol = 1, actx = null, gain = null, an = null, buf = null, level = 0, routed = false, sameOrigin = null, wdrag = false;
-    const noRoute = /[?&]noroute=1/.test(location.search), AC = window.AudioContext || window.webkitAudioContext;
+    const rw = rowIn(sty), noRoute = /[?&]noroute=1/.test(location.search), AC = window.AudioContext || window.webkitAudioContext, still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let peak = 0.004, vol = 1, filt = 0, actx = null, gain = null, lp = null, hp = null, an = null, buf = null, level = 0, routed = false, sameOrigin = null;
     fetch(PIECE.music, { method: "HEAD" }).then((r) => { sameOrigin = r.type === "basic" && new URL(r.url).origin === location.origin; }).catch(() => { sameOrigin = false; });
+    const mixSync = () => { if (gain) { gain.gain.value = vol; lp.frequency.value = filt < 0 ? 20000 * Math.pow(300 / 20000, -filt) : 20000; hp.frequency.value = filt > 0 ? 20 * Math.pow(2500 / 20, filt) : 10; } else { try { mu.volume = Math.min(1, vol); } catch (e) {} } };
     const route = () => { if (routed || noRoute || !AC || !sameOrigin) return;
-      try { actx = actx || new AC(); actx.resume().then(() => { if (routed || actx.state !== "running") return; const src = actx.createMediaElementSource(mu); gain = actx.createGain(); an = actx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.6;
-        buf = new Uint8Array(an.fftSize); src.connect(gain); gain.connect(an); an.connect(actx.destination); gain.gain.value = vol; mu.volume = 1; routed = true; }).catch(() => {}); } catch (e) {} };
+      try { actx = actx || new AC(); actx.resume().then(() => { if (routed || actx.state !== "running") return; const src = actx.createMediaElementSource(mu); lp = actx.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 0.9; hp = actx.createBiquadFilter(); hp.type = "highpass"; hp.Q.value = 0.9;
+        gain = actx.createGain(); an = actx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.6; buf = new Uint8Array(an.fftSize); src.connect(lp); lp.connect(hp); hp.connect(gain); gain.connect(an); an.connect(actx.destination); mu.volume = 1; routed = true; mixSync(); }).catch(() => {}); } catch (e) {} };
     au.addEventListener("play", () => { route(); if (actx && actx.state === "suspended") actx.resume().catch(() => {}); });
-    const setVol = (v, quiet) => { vol = clampN(v, 0, 1); music = vol > 0.02; mu.muted = !music; if (gain) gain.gain.value = vol; else { try { mu.volume = vol; } catch (e) {} } wc.setAttribute("aria-valuenow", String(Math.round(vol * 100))); wc.setAttribute("aria-valuetext", music ? Math.round(vol * 100) + "%" : "off"); if (!quiet) drawWave(); };
-    function drawWave() { const now = performance.now() / 1000, xn = X0 + MIN + (XM - X0 - MIN) * vol, len = xn - X0, mid = WH / 2, playing = !au.paused && music;
-      let sig = null; if (an && playing) { an.getByteTimeDomainData(buf); let sum = 0, top = 0; for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; top = Math.max(top, Math.abs(d)); } const rms = Math.sqrt(sum / buf.length); peak = Math.max(peak * 0.9985, rms, 0.004); stop = Math.max(top, 0.008);   // the music is mixed low: the string measures it against its own recent loudest
-        level += (Math.min(1, rms / peak) * 0.85 - level) * 0.25; sig = buf; }
-      else level += ((playing ? 0.3 + 0.12 * Math.sin(now * 1.7) : 0) - level) * 0.08;
-      const A = (1.2 + 17 * vol * (0.18 + level)) * (music ? 1 : 0.25);
-      /* a string of the knobs' glass: a soft clouded body, a bright line along it; the two nodes hold the sky that fills the die's chosen side */
-      wg.clearRect(0, 0, WW, WH); wg.lineJoin = wg.lineCap = "round"; const path = new Path2D();
-      for (let px = 0; px <= len; px += 1.5) { const u = px / len, env = Math.sin(Math.PI * u), ph = px / 232;
-        let y = 0.5 * Math.sin(2 * Math.PI * (ph * 4.4 - now * 1.1)) + 0.3 * Math.sin(2 * Math.PI * (ph * 5.5 + now * 0.8)) + 0.2 * Math.sin(2 * Math.PI * (ph * 6.6 - now * 1.9));
-        if (sig) y = y * 0.45 + ((sig[Math.min(sig.length - 1, Math.floor(u * 420))] - 128) / 128) / stop * 0.75;       // the sound's own shape, evened to the string's size
-        path[px ? "lineTo" : "moveTo"](X0 + px, mid + clampN(y, -1.6, 1.6) * A * env); }
-      wg.globalAlpha = music ? 1 : 0.5; wg.lineWidth = 8; wg.strokeStyle = "rgba(236,228,250,.22)"; wg.stroke(path); wg.lineWidth = 4.5; wg.strokeStyle = "rgba(240,234,252,.3)"; wg.stroke(path);
-      wg.save(); wg.translate(0, -1.2); wg.lineWidth = 1.1; wg.strokeStyle = "rgba(255,255,255,.8)"; wg.stroke(path); wg.restore();
-      for (const [x, r] of [[X0, 5.5], [xn, 7.5]]) { wg.save(); wg.beginPath(); wg.arc(x, mid, r, 0, 6.283); wg.clip(); PS.sky(wg, x - r, mid - r, 2 * r, 2 * r); wg.restore(); wg.beginPath(); wg.arc(x, mid, r, 0, 6.283); wg.lineWidth = 1.5; wg.strokeStyle = "#f6efe4"; wg.stroke(); }
-      wg.globalAlpha = 1; dirty = true; }
-    const atX = (e) => { const r = wc.getBoundingClientRect(), x = (e.clientX - r.left) * WW / r.width; setVol((x - X0 - MIN) / (XM - X0 - MIN)); };
-    wc.addEventListener("pointerdown", (e) => { if (e.button) return; wdrag = true; wc.setPointerCapture(e.pointerId); wc.focus({ preventScroll: true }); atX(e); e.preventDefault(); e.stopPropagation(); });
-    wc.addEventListener("pointermove", (e) => { if (!wdrag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { wdrag = false; return; } atX(e); });
-    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) wc.addEventListener(ev, () => { wdrag = false; });
-    wc.addEventListener("click", (e) => e.stopPropagation());
-    wc.addEventListener("keydown", (e) => { const m = { ArrowLeft: -0.05, ArrowDown: -0.05, ArrowRight: 0.05, ArrowUp: 0.05 }[e.key]; if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setVol(1); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); setVol(vol + m); });
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    (function loop() { if (stage.classList.contains("styled") && !still) drawWave(); requestAnimationFrame(loop); })();
-    setVol(1);
-    wave = { node: wc, thing: { node: wc, canvas: wc, flat: true }, get level() { return vol; }, get loud() { return level; }, get routed() { return routed; }, set: (v) => setVol(v) };
+    const setMix = (x, y) => { vol = y <= 0.5 ? y * 2 : 1 + (y - 0.5) * 1.2; filt = Math.abs(x - 0.5) < 0.04 ? 0 : (x - 0.5) * 2; music = vol > 0.02; mu.muted = !music; mixSync(); };
+    const listen = (now) => { const playing = !au.paused && music;
+      if (an && playing) { an.getByteTimeDomainData(buf); let sum = 0; for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; } const rms = Math.sqrt(sum / buf.length); peak = Math.max(peak * 0.9985, rms, 0.004); level += (Math.min(1, rms / peak) * 0.85 - level) * 0.25; }   // the music is mixed low: measured against its own recent loudest
+      else level += ((playing ? 0.3 + 0.12 * Math.sin(now * 1.7) : 0) - level) * 0.08; };
+    const LN = 56, LQ = Object.assign(document.createElement("canvas"), { width: LN, height: LN }), lg = LQ.getContext("2d"), img = lg.createImageData(LN, LN);
+    function liquid(g, r, now) { const q = (filt + 1) / 2, Nf = 2 + q * 5, N0 = Math.floor(Nf), u = Nf - N0, kf = 5 + q * 15, om = 2 * Math.PI * (1.1 + q * 1.8), amp = music ? Math.min(1.5, vol) * (0.22 + level * 1.1) : 0.05, d = img.data;
+      const tab = (N) => { const a = []; for (let j = 0; j < N; j++) { const t = Math.PI * j / N + 0.3; a.push(Math.cos(t) * kf, Math.sin(t) * kf); } return a; }, A = tab(N0), B = tab(N0 + 1), beat = Math.cos(now * om), ring = now * om * 1.3;
+      for (let y = 0; y < LN; y++) for (let x = 0; x < LN; x++) { const px = (x + 0.5) / LN * 2 - 1, py = (y + 0.5) / LN * 2 - 1, rr = Math.hypot(px, py), i = (y * LN + x) * 4; let a = 0, b = 0;
+        for (let j = 0; j < A.length; j += 2) a += Math.cos(A[j] * px + A[j + 1] * py); for (let j = 0; j < B.length; j += 2) b += Math.cos(B[j] * px + B[j + 1] * py);
+        const h = ((a / N0 * (1 - u) + b / (N0 + 1) * u) * beat + 0.55 * Math.cos(kf * 1.3 * rr - ring) * Math.max(0, 1 - rr * 0.7)) * amp;   // standing waves from several sides, and rings out from the note
+        if (h > 0) { const al = Math.min(1, Math.pow(h * 1.5, 1.6)); d[i] = 255; d[i + 1] = 248; d[i + 2] = 236; d[i + 3] = al * 235; } else { d[i] = 26; d[i + 1] = 14; d[i + 2] = 48; d[i + 3] = Math.min(150, -h * 190); } }
+      lg.putImageData(img, 0, 0); winSky(g, r); g.imageSmoothingEnabled = true; g.drawImage(LQ, -r, -r, 2 * r, 2 * r); }
+    function note(g, r, now) { const s = r * 0.4, by = Math.sin(now * 1.8) * r * 0.05 - level * r * 0.07; g.save(); g.translate(-s * 0.3, by + s * 0.62); g.rotate(Math.sin(now * 1.1) * 0.07); g.shadowColor = "rgba(20,10,40,.75)"; g.shadowBlur = r * 0.16; g.fillStyle = g.strokeStyle = "#f6efe4"; g.globalAlpha = music ? 1 : 0.45;
+      g.beginPath(); g.ellipse(0, 0, s * 0.44, s * 0.31, -0.4, 0, 6.283); g.fill(); g.lineWidth = Math.max(1.6, s * 0.15); g.lineCap = "round"; g.beginPath(); g.moveTo(s * 0.37, -s * 0.08); g.lineTo(s * 0.37, -s * 1.4); g.stroke();
+      g.beginPath(); g.moveTo(s * 0.37, -s * 1.46); g.quadraticCurveTo(s * 1.05, -s * 1.1, s * 0.86, -s * 0.42); g.quadraticCurveTo(s * 0.84, -s * 0.86, s * 0.37, -s * 1.0); g.closePath(); g.fill(); g.restore(); }
+    musicBall = PS.ball(rw, { size: BSZ, value: [0.5, 0.5], al: 46, label: "music", text: () => (music ? `level ${Math.round(vol * 100)}%, filter ${filt < 0 ? "low" : filt > 0 ? "high" : "none"}` : "off"), onDraw: () => { dirty = true; },
+      window: (g, r) => { const now = performance.now() / 1000; liquid(g, r, still ? 0 : now); note(g, r, still ? 0 : now); }, onInput: (x, y) => setMix(x, y) });
+    musicBall.node.id = "mball";
+    info(rw, "\u2195 music \u2194 filter", "Turn the ball. Up is louder, down quieter, right down is off. Left takes the highs off, right the lows. A click gives it back as made.");
+    (function loop() { const now = performance.now() / 1000; listen(now); if (stage.classList.contains("styled") && !still && (!au.paused || level > 0.01)) musicBall.redraw(); requestAnimationFrame(loop); })();
+    wave = { node: musicBall.node, get level() { return vol; }, get filter() { return filt; }, get loud() { return level; }, get routed() { return routed; }, set: (x, y) => { musicBall.set(x, y); setMix(x, y); } };
   }
   titleSync();
   if (Arzaghi.tips) Arzaghi.tips(document);
@@ -481,7 +488,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   await fontsReady();
   build(); resize(); for (const w of Object.values(wheels)) w.redraw(); requestAnimationFrame(frame);
   $("gol").textContent = "play"; $("go").disabled = false;
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed"), wheels, pad, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>

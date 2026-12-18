@@ -203,13 +203,13 @@
      o.window(g, r, time, info) paints the window, centred on 0,0; info = { x, y } or { mix, shown }. o.canvas is what the page
      may draw into the field in place of showing it (o.onDraw tells it when the ball has changed). */
   function ball(host, o) {
-    const SIZE = o.size || 108, C = SIZE / 2, R = C - 4, dpr = Math.min(2, root.devicePixelRatio || 1), W = o.polar || null, VM = W ? 0.6 : 0.74, AL = rad(W ? 37 : 30);
+    const SIZE = o.size || 108, C = SIZE / 2, R = C - 4, dpr = Math.min(2, root.devicePixelRatio || 1), W = o.polar || null, VM = W ? 0.6 : 0.74, AL = rad(o.al || (W ? 37 : 30));
     const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches, REST = 1.9;
     const el = document.createElement("div"); el.className = "pball" + (o.goo ? " pgoo" : ""); el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", o.label || "weather and matter"); if (o.tip) el.setAttribute("data-tip", o.tip); el.style.width = el.style.height = SIZE + "px";
     /* a gooey ball (o.goo, a function giving the pull's values now): the ball is drawn on a canvas of its own (bc) and shown
        through a stretch on a wider one, so the pulled part has room past the rim */
     const GOO = o.goo || null, PAD = GOO ? 0.8 : 0, SIDE = Math.round(SIZE * (1 + 2 * PAD));
-    const cv = document.createElement("canvas"); cv.width = cv.height = SIDE * dpr; const bc = GOO ? document.createElement("canvas") : cv; if (GOO) { bc.width = bc.height = SIZE * dpr; Object.assign(cv.style, { inset: -Math.round(SIZE * PAD) + "px", width: SIDE + "px", height: SIDE + "px", pointerEvents: "none" }); }
+    const cv = document.createElement("canvas"); cv.width = cv.height = SIDE * dpr; const bc = GOO ? document.createElement("canvas") : cv; if (GOO) { bc.width = bc.height = SIZE * dpr; Object.assign(cv.style, { inset: "auto", left: -PAD * 100 + "%", top: -PAD * 100 + "%", width: (1 + 2 * PAD) * 100 + "%", height: (1 + 2 * PAD) * 100 + "%", pointerEvents: "none" }); }
     const g = bc.getContext("2d"); g.scale(dpr, dpr); g.__dpr = dpr; el.append(cv); host.append(el);
     const toDisc = (sx, sy) => { const l2 = Math.hypot(sx, sy), li = Math.max(Math.abs(sx), Math.abs(sy)), k = l2 ? li / l2 : 0; return [sx * k, sy * k]; };          // square -> disc
     const toSquare = (vx, vy) => { const l2 = Math.hypot(vx, vy), li = Math.max(Math.abs(vx), Math.abs(vy)), k = li ? l2 / li : 0; return [vx * k, vy * k]; };
@@ -247,7 +247,7 @@
       g.beginPath(); g.arc(0, 0, rw, 0, 2 * Math.PI); g.lineWidth = 2; g.strokeStyle = "#f6efe4"; g.stroke(); g.restore(); }
       g.beginPath(); g.arc(C, C, R - 5, rad(200), rad(250)); g.lineWidth = 2.5; g.lineCap = "round"; g.strokeStyle = "rgba(255,255,255,.75)"; g.stroke();   // the gloss stays with the light, not the ball
       g.beginPath(); g.arc(C, C, R - 0.5, 0, 2 * Math.PI); g.lineWidth = 1.5; g.strokeStyle = "rgba(255,255,255,.6)"; g.stroke();
-      const val = value(), txt = W ? (mix.k < 0.02 ? W.at[0].name : `${W.at[info.shown || mix.a].name} ${Math.round(mix.k * 100)}%`) : `weather ${Math.round(val[0] * 100)}%, matter ${Math.round(val[1] * 100)}%`;
+      const val = value(), txt = W ? (mix.k < 0.02 ? W.at[0].name : `${W.at[info.shown || mix.a].name} ${Math.round(mix.k * 100)}%`) : (o.text ? o.text(val) : `weather ${Math.round(val[0] * 100)}%, matter ${Math.round(val[1] * 100)}%`);
       el.setAttribute("aria-valuetext", txt); el.setAttribute("aria-valuenow", String(Math.round((W ? mix.k : val[0]) * 100)));
       if (GOO) gooPaint();
       if (o.onDraw) o.onDraw();
@@ -335,7 +335,7 @@
     el.addEventListener("focus", () => { hot = true; wake(); }); el.addEventListener("blur", () => { hot = false; });
     draw();
     return { node: el, canvas: cv, pad: PAD, get goo() { return { x: goo.x, y: goo.y, held: !!goo.hand, live: !!goo.raf }; }, pull(x, y) { gooPull(x, y); }, free() { gooFree(); }, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, get facing() { return facing; }, roll(vx, vy) { rollOn([vx, vy]); },
-      set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw() { draw(); } };
+      set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw(t) { draw(t); } };
   }
 
   /* ---------- the play mark: where the words sit, in the words' ink, drawn into the words' own pass so the field makes it

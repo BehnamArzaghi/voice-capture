@@ -105,7 +105,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False, wait_after=None):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -125,6 +125,8 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
         P["spans"] = [dict(sp, look=dict(sp["look"], sway=0, trace=0)) if isinstance(sp.get("look"), dict) else sp for sp in P["spans"]]
     raw = cap["data"]
     data = vc.with_fixes(raw, P)                      # the words as the studio shows them
+    # a public page carries no link into his Notion, and no definition that is not verified (those are never shown)
+    data["terms"] = [{k: v for k, v in t.items() if k != "url" and (t.get("v") or k not in ("def", "src"))} for t in data.get("terms") or []]
     deck, media = vc.stage_sources(P, raw)
     notes_out = []
     if media:
@@ -188,8 +190,18 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
             os.makedirs(os.path.dirname(os.path.join(dest, f)), exist_ok=True)
             shutil.copy(src, os.path.join(dest, f))
     look = {k: v for k, v in P.items() if k not in ("fixes", "snd")}
+    # places where the piece waits for a click (Behnam, 18 Dec 2026: "the one place in the preview that requires a click to
+    # continue the talk"): each --wait-after names the words a screen ends on; the page pauses under half a second after the last of them
+    waits = []
+    for text in wait_after or []:
+        key = lambda t: re.sub(r"[^a-z0-9]+", "", str(t).lower())
+        want, W = key(text), [w for w in data["words"] if key(w.get("w"))]
+        hit = [j for j in range(len(W)) for i in range(max(0, j - 40), j + 1) if "".join(key(w["w"]) for w in W[i:j + 1]) == want]
+        if len(hit) != 1 or hit[0] + 1 >= len(W):
+            sys.exit(f"--wait-after: {text!r} is heard {len(hit)} times in the words as shown; give words that end one screen only")
+        waits.append(round(min(W[hit[0]]["e"] + 0.45, max(W[hit[0]]["e"] + 0.15, W[hit[0] + 1]["s"] - 0.3)), 3))   # while the screen is still up
     piece = {"v": 1, "title": head, "subtitle": sub, "by": by, "recordedAt": cap.get("recordedAt"), "duration": round(total, 3),
-             "audio": "voice.m4a", "music": music, "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "data": data,
+             "audio": "voice.m4a", "music": music, "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "waits": sorted(waits), "data": data,
              "built": {"rev": cap.get("rev"), "base": E.get("base"), "denoise": level,
                        "code": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}}
     json.dump(piece, open(os.path.join(dest, "piece.json"), "w"), ensure_ascii=False, separators=(",", ":"))
@@ -220,6 +232,7 @@ def main():
     b.add_argument("--look", choices=("render", "studio"), default="studio", help="studio: the studio's current look (default); render: the look keys of the edits' render request, when there is one")
     b.add_argument("--sound-from-start", action="store_true", help="with --with-sound: the added sound is heard from the beginning, where the studio's volume line holds it silent at first")
     b.add_argument("--set", action="append", metavar="KEY=NUMBER", help="a value of this piece's default look that differs from the studio's (one of SETTABLE), e.g. --set glow=1")
+    b.add_argument("--wait-after", action="append", metavar="WORDS", help="the piece waits for a click once these words have been shown (the last words of one screen, heard once)")
     b.add_argument("--with-sound", action="store_true", help="carry the sound added under the voice in the studio, as a file of its own a visitor can turn off (only when its rights allow a public page)")
     a = ap.parse_args()
     if a.cmd == "build":
@@ -228,7 +241,7 @@ def main():
             k, _, v = kv.partition("=")
             if k not in SETTABLE: sys.exit(f"--set: {k} is not one of {', '.join(SETTABLE)}")
             sets[k] = float(v)
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate, a.wait_after)
 
 
 if __name__ == "__main__":
