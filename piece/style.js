@@ -226,6 +226,10 @@
         if (pz < 0) { pen = false; continue; } g[pen ? "lineTo" : "moveTo"](C + px * R, C - py * R); pen = true; } }
     function draw(time) {
       g.clearRect(0, 0, SIZE, SIZE);
+      /* a bare knob (o.bare(g, R, time)): no glass, no window, no rim; only its face, which leans toward the hand as a face does */
+      if (o.bare) { const v = [d[0] * VM, d[1] * VM], nz = Math.sqrt(Math.max(0, 1 - v[0] * v[0] - v[1] * v[1])), phi = Math.atan2(-v[1], v[0]);
+        g.save(); g.translate(C + v[0] * R * 0.35, C - v[1] * R * 0.35); g.rotate(phi); g.scale(0.6 + 0.4 * nz, 1); g.rotate(-phi); o.bare(g, R, time == null ? REST : time); g.restore();
+        el.setAttribute("aria-valuetext", o.text ? o.text() : ""); if (GOO) gooPaint(); if (o.onDraw) o.onDraw(); return; }
       const sph = g.createRadialGradient(C - R * 0.3, C - R * 0.36, R * 0.05, C, C, R);   // glass: light gathers at the highlight and again at the rim
       sph.addColorStop(0, "rgba(255,255,255,.5)"); sph.addColorStop(0.3, "rgba(236,228,250,.2)"); sph.addColorStop(0.8, "rgba(225,215,245,.16)"); sph.addColorStop(1, "rgba(255,255,255,.42)");
       g.fillStyle = sph; g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.fill();
@@ -404,6 +408,8 @@
     },
   };
   let sealC = null;
+  /* one play mark at the origin, radius R, in the face's kind and a colour (the knob that begins a piece) */
+  function markAt(g, R, fam, ink) { g.save(); g.fillStyle = g.strokeStyle = ink; g.lineJoin = "round"; MARK[markKind(fam)](g, R, ink); g.restore(); }
   function mark(g, scene, time) {
     const P = scene.P, S = scene.S || scene.H * 0.08, cx = scene.W / 2, cy = scene.H > scene.W ? scene.H * (0.15 + 0.5 * (P.position == null ? 0.5 : +P.position)) : scene.H * (P.position == null ? 0.5 : +P.position), live = P.after === "live" ? 1 : 0;
     const R = S * 1.15, k = 1 + 0.04 * Math.sin(time * 2.2) + 0.06 * (+P.ripple || 0) * live * Math.max(0, Math.sin(time * 5));
@@ -556,5 +562,5 @@
       g.beginPath(); g.moveTo(bx, by + k * 3); g.quadraticCurveTo(bx + s * h * 0.17, by - h * 0.02, lx, ly); g.quadraticCurveTo(bx + s * h * 0.06, by - h * 0.11, bx, by - k * 3); g.closePath(); g.fill(); g.stroke(); }
     g.restore();
   }
-  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, mark, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, frame, dandelion, seed, stalk };
+  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, mark, markAt, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, frame, dandelion, seed, stalk };
 })(window);

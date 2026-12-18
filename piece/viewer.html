@@ -46,7 +46,8 @@ body.ready #pc { opacity: 1; }
 #ocr { color: rgba(246,239,228,.6); font-size: 10.5px; } #ocr a { color: inherit; }
 #go { position: absolute !important; left: 50%; top: var(--goy, 62%); width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; background: transparent; color: transparent; font-size: 0; }
 #gob { position: absolute !important; left: 50%; top: var(--goy, 62%); --bsz: var(--gos, 88px); transform: translate(-50%, -50%); }
-#gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
+#gob:focus, #gob:focus-visible { outline: none; }
+html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
 #go:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
 /* style, in Technically Speaking's manner: one word at the picture's corner; the controls lie on the picture with no plate under them */
 #styleb { position: absolute; left: calc(var(--cx, 0px) + 2.4% + 8px); top: calc(var(--top, 0px) + 3.2%); z-index: 3; height: 38px; width: var(--bsz, 108px); padding: 0; text-align: center; border: 0; background: transparent; color: #f6efe4; opacity: .55; font: inherit; font-size: 11px; letter-spacing: .1em;
@@ -228,7 +229,8 @@ body.ready #pc { opacity: 1; }
  }
         ctx.setTransform(k, 0, 0, k, 0, 0);
         if (fxOn()) PS.overlay(ctx, scene, t, FX, boxes, !au.paused); } catch (e) { if (!frame.err) { frame.err = String(e); console.error(e); } }
-      dirty = MESH.live || !!KA.dir || GR.live || dndLive();
+      dirty = MESH.live || !!KA.dir || GR.live || dndLive() || PUFF.length > 0;
+      if (EXIT.t0 != null && now - EXIT.t0 > EXIT.dur + 0.1 && !closed) { EXIT.t0 = null; if (!MESH.held) meshRest(); }
     }
     requestAnimationFrame(frame);
   }
@@ -258,7 +260,7 @@ body.ready #pc { opacity: 1; }
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const i = r * cols + c; MESH.ox[i] = MESH.x[i] = c * MESH.sx; MESH.oy[i] = MESH.y[i] = r * MESH.sy; } }
   const meshOK = () => { if (!scene) return false; if (MESH.W !== scene.W || MESH.H !== scene.H) meshMake(); return true; };
   function meshRest() { const m = MESH; if (!m.cols) return; m.x.set(m.ox); m.y.set(m.oy); for (const key of ["vx", "vy", "gw", "px", "py"]) m[key].fill(0); m.live = false; m.held = false; m.acc = 0; }
-  function meshGrab(p) { const m = MESH, sg = Math.max(1, TUG.reach * Math.max(m.W, m.H)), q = 2 * sg * sg;
+  function meshGrab(p, kr) { const m = MESH, sg = Math.max(1, TUG.reach * Math.max(m.W, m.H) * (kr || 1)), q = 2 * sg * sg;
     for (let i = 0; i < m.x.length; i++) { const dx = m.x[i] - p[0], dy = m.y[i] - p[1]; m.gw[i] = Math.exp(-(dx * dx + dy * dy) / q); m.gx[i] = dx; m.gy[i] = dy; }
     m.ptr = p; m.held = true; m.live = true; }
   /* the slow return of the band before it (17 Dec 2026: "if you drag reeeeeeallly far they might only return 80% of the way back ... in the first 4-6 seconds, slowly, asymptotically returning proportional to the extend perturbed"): the share held back (creep) is given back over a time that grows with how far the pull was, 0.3 s for a small tug up to 0.3 + slow for one across most of the picture */
@@ -300,12 +302,13 @@ body.ready #pc { opacity: 1; }
   function warp(cnv, g) { warpMesh(cnv, g); if (LBL) { LBL = false; label(cnv, g); } }
   function warpMesh(cnv, g) { const m = MESH; if (!m.live || !scene) return;
     if (WT.width !== cnv.width || WT.height !== cnv.height) { WT.width = cnv.width; WT.height = cnv.height; } const w = WT.getContext("2d"); w.setTransform(1, 0, 0, 1, 0, 0); w.clearRect(0, 0, WT.width, WT.height);
-    const kx = cnv.width / m.W, ky = cnv.height / m.H, B = wordsBox(), S = scene.S || scene.H * 0.08, pd = S * 1.1, C = m.cols;
+    const kx = cnv.width / m.W, ky = cnv.height / m.H, B = (stage.classList.contains("closed") || exiting(performance.now() / 1000)) && TL.bb ? TL.bb : wordsBox(), S = scene.S || scene.H * 0.08, pd = S * 1.1, C = m.cols;
     const c0 = Math.max(0, Math.floor((B[0] - pd) / m.sx)), c1 = Math.min(C - 2, Math.floor((B[2] + pd) / m.sx)), r0 = Math.max(0, Math.floor((B[1] - pd) / m.sy)), r1 = Math.min(m.rows - 2, Math.floor((B[3] + pd) / m.sy));
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const i = r * C + c; tri(w, cnv, m, kx, ky, i, i + 1, i + C + 1); tri(w, cnv, m, kx, ky, i, i + C + 1, i + C); }
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "copy"; g.drawImage(WT, 0, 0); g.restore(); }
   const scenePt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * scene.W, (e.clientY - r.top) / r.height * scene.H]; };
   function onWords(e) {
+    if (hasSun() && stage.classList.contains("closed") && TL.boxes && !exiting(performance.now() / 1000)) { const p = scenePt(e), S = scene.S || scene.H * 0.08; return TL.boxes.some((b) => p[0] >= b.x - S * 0.3 && p[0] <= b.x + b.w + S * 0.3 && p[1] >= b.y - S * 0.2 && p[1] <= b.y + b.h + S * 0.2); }   // the title can be tugged too
     if (!hasSun() || stage.classList.contains("closed") || (!captions && !au.paused)) return false;
     let p = scenePt(e); if (MESH.live) { const i = meshNear(p); p = [p[0] - (MESH.x[i] - MESH.ox[i]), p[1] - (MESH.y[i] - MESH.oy[i])]; }       // where this spot of the words came from
     const S = scene.S || scene.H * 0.08, B0 = wordsBox(), q = au.paused || !BOXS ? 0.2 : 0.8;
@@ -372,7 +375,8 @@ body.ready #pc { opacity: 1; }
         else for (let i = 0; i < 70 * amt.sown; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * n0 * 0.5; q.beginPath(); q.arc(n0 / 2 + Math.cos(a) * r, n1 / 2 + Math.sin(a) * r, n0 * (0.012 + 0.03 * rnd()), 0, 6.283); q.fill(); } }
       if ((amt.ember || 0) > 0.02) { q.globalCompositeOperation = "source-atop"; const gr = q.createRadialGradient(n0 / 2, n1 / 2, 0, n0 / 2, n1 / 2, n0 / 2); gr.addColorStop(0, `rgba(255,236,190,${(0.4 * amt.ember).toFixed(3)})`); gr.addColorStop(1, `rgba(255,120,40,${(0.25 * amt.ember).toFixed(3)})`); q.fillStyle = gr; q.fillRect(0, 0, n0, n1); }   // ember: lit from within
       q.globalCompositeOperation = "source-over"; }
-    const live = P.after === "live" ? 1 : 0.35, L = loudNow(t), rip = (+P.ripple || 0) * live, shi = (+P.shimmer || 0) * live, glo = (+P.glow || 0), lin = (+P.linger || 0) * live;
+    let live = P.after === "live" ? 1 : 0.35, L = loudNow(t), rip = (+P.ripple || 0) * live, shi = (+P.shimmer || 0) * live, glo = (+P.glow || 0), lin = (+P.linger || 0) * live;
+    if (b === goBall && !CALM) { const a = now - JIG.t0; if (a >= 0 && a < 0.9) { const e = Math.exp(-a / 0.28); L = Math.max(L, e * (0.55 + 0.45 * Math.sin(a * 2 * Math.PI * 6))); rip = Math.max(rip, 0.9); shi = Math.max(shi, 0.7); glo = Math.max(glo, 0.8); dirty = true; } }   // a tap: the motion knob's swell and shimmer, by a pulse that dies away
     const k = 1 + 0.16 * rip * L + 0.02 * rip * Math.sin(now * 5 + x * 0.01), jx = shi * L * u0 * 0.035 * Math.sin(now * 47 + y), jy = shi * L * u0 * 0.035 * Math.sin(now * 53 + 1 + x), sw = w * k, sh = h * k;
     const put = (img, ox, oy, kk) => g.drawImage(img, cx - w * kk / 2 + ox, cy - h * kk / 2 + oy, w * kk, h * kk);
     if (lin > 0.02) { const gh = (b._gh = (b._gh || []).filter((q) => now - q[0] < 0.5).slice(-5)); gh.push([now, k, jx, jy]);                       // linger: an after-image
@@ -386,7 +390,8 @@ body.ready #pc { opacity: 1; }
   function things(g, sc, t) {
     const r0 = cv.getBoundingClientRect(), kx = scene.W / r0.width, ky = scene.H / r0.height, now = performance.now() / 1000;
     let n = grassDraw(g, kx, now); if (stage.classList.contains("styled")) for (const b of BALLS().concat(FLATS())) { const r = b.node.getBoundingClientRect(); if (!r.width) continue; const pd = (b.pad || 0) * r.width; paintBall(g, b, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t); n++; }
-    if (goBall && (stage.classList.contains("closed") || exiting(now))) { const r = goBall.node.getBoundingClientRect(); if (r.width) { g.save(); g.globalAlpha = exiting(now) ? EXIT.a : 1; paintBall(g, goBall, (r.left - r0.left) * kx, (r.top - r0.top) * ky, r.width * kx, r.height * ky, t); g.restore(); n++; } }
+    if (goBall && (stage.classList.contains("closed") || exiting(now))) { const r = goBall.node.getBoundingClientRect(); if (r.width) { const pd = (goBall.pad || 0) * r.width; g.save(); g.globalAlpha = exiting(now) ? EXIT.a : 1; paintBall(g, goBall, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t); g.restore(); n++; } }
+    n += puffDraw(g, kx, now);
     n += dndDraw(g, kx, now, t);
     return n > 0;
   }
@@ -404,39 +409,73 @@ body.ready #pc { opacity: 1; }
     for (let q = 0; q < 12 && (lines.length > 3 || lines.some((l) => measure(l, fam, wt, px) > maxW)); q++) { px *= 0.92; lines = wrapTo(PIECE.title, fam, wt, px, maxW); }
     const sub = PIECE.subtitle ? PIECE.subtitle.charAt(0).toUpperCase() + PIECE.subtitle.slice(1) : "", spx = Math.max(px * 0.36, scene.H * 0.03), subs = sub ? wrapTo(sub, fam, wt, spx, maxW) : [];
     return Object.assign(TL, { key, fam, wt, px, lines, spx, subs }); }
-  /* Spin to begin (Behnam, 18 Dec 2026: "instead of having the play button ... an object like one of the knobs that you can
-     spin that's in the place where the play button was, and maybe has the play button icon, but next to it maybe in small
-     parentheses ... it can, after a second, say, spin me to begin ... whatever direction and whatever velocity you spin the
-     knob, have that kind of whisk away or smear or transition the title text out"). The knob is a glass ball like the others
-     (goBall); let go after a turn, the talk begins and the title leaves the way it was spun, faster and farther for a faster
-     spin, each line a little after the one above, with a trail behind it. A press without a turn begins nothing: the ball
-     gives a small roll and the line of words shows at once. */
-  const EXIT = { t0: null, dur: 0, ux: 1, uy: 0, k: 0, a: 1 }, HINT = { t0: 0 }, c01 = (v) => Math.min(1, Math.max(0, v));
+  /* The knob that begins (Behnam, 18 Dec 2026: first "an object like one of the knobs that you can spin ... in the place where the
+     play button was ... after a second, say, spin me to begin"; then "the color around the play button, can it be the same type
+     of element as the title text, and can the play knob deform just like the squish/stretch knob itself does and have the
+     pull/drag of the knob effect the title text (but not the other way around ...), and can it not have the highlighted white
+     circle around it, and have a single click or tap have it slightly giggle, pulse, or vibrate, like a combination of the
+     animation for the music knob and the letter dynamics knob, and after a few clicks, if they don't try dragging, then give the
+     prompt to drag and release. And for the release of the knob, use the elastic physics to allow the elements to slingshot back
+     towards the center but as they do disintegrate into a puff of the dandelion hairs that then blow away and disappear ... and
+     have it remain the only and default play button").
+     goBall: the face's play mark alone, in the title's colour, made by the field as the knobs are (no glass, no rim), stretched
+     by the hand as the pull knob is (TUG). Dragging it takes hold of the title too, through the words' mesh; the title can be
+     tugged by itself and the knob stays as it is (it is not in the words' layer). A tap shakes it (swell, shimmer, a wobble of
+     the goo) and shows the line of words; three taps with no drag change the words to "(drag and release)". Let go after a
+     drag: the talk begins, the mesh springs the title back past its place on the pull's own settings, and the title and the
+     knob go to dandelion seeds that leave with that spring and are blown off by the evening's air. */
+  const EXIT = { t0: null, dur: 0.42, a: 1 }, HINT = { t0: 0, txt: "(spin me to begin)", taps: 0 }, JIG = { t0: -9 }, c01 = (v) => Math.min(1, Math.max(0, v));
   const exiting = (now) => EXIT.t0 != null && now - EXIT.t0 < EXIT.dur;
-  let goBall = null;
-  function enter(vx, vy) { if ($("go").disabled || !stage.classList.contains("closed") || exiting(performance.now() / 1000)) return; const sp = Math.hypot(vx, vy) || 1, k = c01((sp - 200) / 1800);
-    Object.assign(EXIT, { ux: vx / sp, uy: vy / sp, k, dur: CALM ? 0.01 : 1.1 - 0.55 * k, t0: performance.now() / 1000, a: 1 }); start(); dirty = true; }
-  function hintNow() { const now = performance.now() / 1000; HINT.t0 = Math.min(HINT.t0, now - 1.6); if (goBall && !goBall.rolling && !CALM) goBall.roll(1.5, 0.5); dirty = true; }
+  let goBall = null, PUFF = [], PUFFT = 0;   // PUFFT: when the seeds last moved (not PUFF.at, which every array already has)
+  const PUFFC = document.createElement("canvas");
+  /* the seeds: drawn from the title's letters and the knob as they stand, each leaving a moment after the release with the
+     spring's motion where it was, then slowed and carried off by a light wind */
+  function puff(pull) { const L = TL, W = scene.W, H = scene.H, sc = 0.25, c = PUFFC, now = performance.now() / 1000; c.width = Math.ceil(W * sc); c.height = Math.ceil(H * sc);
+    const q = c.getContext("2d", { willReadFrequently: true }); q.setTransform(sc, 0, 0, sc, 0, 0); q.clearRect(0, 0, W, H); q.fillStyle = "#fff"; q.textAlign = "center"; q.textBaseline = "middle";
+    for (const d of L.drawn || []) { q.font = `${L.wt} ${d.px}px "${L.fam}"`; q.fillText(d.t, d.x, d.y); }
+    const kb = [], hasKnob = L.knob; let pts = [];
+    try { const D = q.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < D.length; i += 4) if (D[i] > 110) { const j = (i - 3) / 4; pts.push([(j % c.width + Math.random()) / sc, (Math.floor(j / c.width) + Math.random()) / sc]); } } catch (e) { pts = []; }
+    if (hasKnob) for (let i = 0; i < 40; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * L.knob[2] * 0.6; kb.push([L.knob[0] + Math.cos(a) * r, L.knob[1] + Math.sin(a) * r]); }
+    const N = TOUCHY ? 150 : 240, src = []; for (let i = 0; i < N && pts.length; i++) src.push(pts[Math.floor(Math.random() * pts.length)]); src.push(...kb);
+    const pl = Math.hypot(pull[0], pull[1]), dir = pl > 1 ? [-pull[0] / pl, -pull[1] / pl] : [0, -1], sp0 = Math.min(2400, Math.max(420, pl * 3.2)), u = H / 1080, m = MESH;
+    PUFF = src.map((p, n) => { const r = Math.random(), a = (Math.random() - 0.5) * 1.1, ca = Math.cos(a), sa = Math.sin(a), bd = [dir[0] * ca - dir[1] * sa, dir[0] * sa + dir[1] * ca], ci = m.cols ? Math.round(p[1] / m.sy) * m.cols + Math.round(p[0] / m.sx) : -1;
+      return { sx: p[0], sy: p[1], ci, x: p[0], y: p[1], bx: bd[0] * sp0 * (0.35 + 0.8 * r), by: bd[1] * sp0 * (0.35 + 0.8 * r), dx: 0, dy: 0, t0: now + (n >= N ? 0.05 : 0.04 + Math.random() * 0.3), life: 1.5 + 1.3 * Math.random(), k: 0.9 + 0.9 * Math.random(), ph: Math.random() * 6.283, on: false }; });
+    dirty = true; }
+  function puffDraw(g, kx, now) { if (!PUFF.length) return 0; const dt = Math.min(0.05, now - (PUFFT || now)), m = MESH, u = scene.H / 1080; PUFFT = now; let n = 0;
+    for (const s of PUFF) { if (now < s.t0) continue;
+      if (!s.on) { s.on = true; if (m.live && s.ci >= 0 && s.ci < m.x.length) { s.x = s.sx + m.x[s.ci] - m.ox[s.ci]; s.y = s.sy + m.y[s.ci] - m.oy[s.ci]; s.bx += m.vx[s.ci] * 60 * 1.3; s.by += m.vy[s.ci] * 60 * 1.3; } }
+      const f = Math.exp(-dt / 0.5); s.bx *= f; s.by *= f;
+      s.dx += ((70 + 45 * Math.sin(now * 0.9 + s.ph)) * u - s.dx) * dt * 1.3; s.dy += ((-55 + 25 * Math.sin(now * 1.3 + s.ph * 2)) * u - s.dy) * dt * 1.3;
+      s.x += (s.bx + s.dx) * dt; s.y += (s.by + s.dy) * dt;
+      const age = now - s.t0, al = Math.min(1, age / 0.08) * Math.pow(Math.max(0, 1 - age / s.life), 1.2);
+      if (al > 0.003) { PS.seed(g, s.x, s.y, kx * s.k, clampN((s.bx + s.dx) * 0.0016 / u, -1.1, 1.1), al); n++; } }
+    PUFF = PUFF.filter((s) => now - s.t0 < s.life); if (!PUFF.length) PUFFT = 0; return n; }
+  /* let go after a drag (or a key): the talk begins and the title goes to seed */
+  function begin(pull) { const now = performance.now() / 1000; if ($("go").disabled || !stage.classList.contains("closed") || exiting(now)) return;
+    start(); if (CALM) { meshRest(); return; } puff(pull); meshRelease(); EXIT.t0 = now; dirty = true; }
+  function jiggle() { JIG.t0 = performance.now() / 1000; HINT.taps++; if (HINT.taps >= 3) HINT.txt = "(drag and release)"; hintNow();
+    if (goBall && !CALM) { const a = Math.random() * 6.283; goBall.pull(Math.cos(a) * 9, Math.sin(a) * 9); setTimeout(() => goBall && goBall.free(), 70); } dirty = true; }
+  function hintNow() { const now = performance.now() / 1000; HINT.t0 = Math.min(HINT.t0, now - 1.6); dirty = true; }
   function titleDraw(g, now) { const L = titleLay(), W = scene.W, H = scene.H, pal = scene.pal || {}, ink = pal.ink || "#f6efe4", S = scene.S || H * 0.08, R = S * 1.15 * 0.5, lh = L.px * 1.06, sh = L.spx * 1.3;
-    const th = L.lines.length * lh + (L.subs.length ? L.px * 0.3 + L.subs.length * sh : 0) + L.px * 0.55 + R * 2.6, mv = CALM ? 0 : 1; let y = H * 0.43 - th / 2, row = 0; const boxes = [];
-    const ex = exiting(now) ? (now - EXIT.t0) / EXIT.dur : 0, far = (0.5 + 0.9 * EXIT.k) * Math.max(W, H);
-    /* one line of the title: as it stands, or on its way out with its trail */
-    const put = (txt, x, yy) => { if (!ex) { g.fillText(txt, x, yy); return [0, 0]; } const u = c01(ex * 1.3 - row * 0.08), e = u * u, ox = EXIT.ux * far * e, oy = EXIT.uy * far * e, al = Math.pow(1 - u, 1.2); row++;
-      for (let j = 5; j >= 0; j--) { const q = 1 - j * 0.14 * Math.min(1, u * 3); g.globalAlpha = al * (j ? 0.2 * (1 - j / 6) : 1); g.fillText(txt, x + ox * q, yy + oy * q); } g.globalAlpha = 1; return [ox, oy]; };
-    g.save(); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = pal.accent || ink;
+    const th = L.lines.length * lh + (L.subs.length ? L.px * 0.3 + L.subs.length * sh : 0) + L.px * 0.55 + R * 2.6, mv = CALM ? 0 : 1; let y = H * 0.43 - th / 2; const boxes = [], drawn = [];
+    const fade = exiting(now) ? 1 - c01((now - EXIT.t0) / EXIT.dur) : 1; EXIT.a = fade;
+    g.save(); g.globalAlpha = fade; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = pal.accent || ink;
     L.lines.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + i * 0.9) * L.px * 0.045, dx = mv * Math.sin(now * 0.47 + i * 1.7) * L.px * 0.03, w = measure(l, L.fam, L.wt, L.px); g.font = `${L.wt} ${L.px}px "${L.fam}"`;
-      const o = put(l, W / 2 + dx, y + lh / 2 + dy); if (!ex) boxes.push({ x: W / 2 - w / 2 + o[0], y: y + lh * 0.1 + o[1], w, h: lh * 0.8 }); y += lh; });
+      g.fillText(l, W / 2 + dx, y + lh / 2 + dy); drawn.push({ t: l, x: W / 2 + dx, y: y + lh / 2 + dy, px: L.px }); boxes.push({ x: W / 2 - w / 2, y: y + lh * 0.1, w, h: lh * 0.8 }); y += lh; });
     if (L.subs.length) { y += L.px * 0.3; g.font = `${L.wt} ${L.spx}px "${L.fam}"`;
-      L.subs.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + 2.4 + i * 0.9) * L.spx * 0.07, w = measure(l, L.fam, L.wt, L.spx); const o = put(l, W / 2, y + sh / 2 + dy); if (!ex) boxes.push({ x: W / 2 - w / 2, y: y + sh * 0.1, w, h: sh * 0.8 }); y += sh; }); }
+      L.subs.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + 2.4 + i * 0.9) * L.spx * 0.07, w = measure(l, L.fam, L.wt, L.spx); g.fillText(l, W / 2, y + sh / 2 + dy); drawn.push({ t: l, x: W / 2, y: y + sh / 2 + dy, px: L.spx }); boxes.push({ x: W / 2 - w / 2, y: y + sh * 0.1, w, h: sh * 0.8 }); y += sh; }); }
     y += L.px * 0.55 + R * 1.3;
-    const kpx = stage.clientWidth / W, gosn = Math.max(64, Math.round(R * 2.9 * kpx)), br = gosn / 2 / kpx;      // the ball's radius in the picture
-    /* the words beside the ball, a second after the page is ready; under it where the window is tall */
-    const ha = c01((now - HINT.t0 - 1) / 0.7); if (ha > 0 && !$("go").disabled) { const hp = Math.max(L.spx * 0.6, H * 0.019), tall = H > W; g.font = `${L.wt} ${hp}px "${L.fam}"`; g.textAlign = tall ? "center" : "left"; const a0 = ha * 0.85;
-      g.save(); g.globalAlpha = a0; if (ex) { const u = c01(ex * 1.3 - row * 0.08), e = u * u; g.globalAlpha = a0 * Math.pow(1 - u, 1.2); g.translate(EXIT.ux * far * e, EXIT.uy * far * e); }
-      g.fillText("(spin me to begin)", tall ? W / 2 : W / 2 + br + hp * 0.9, tall ? y + br + hp * 1.15 : y + mv * Math.sin(now * 0.8 + 4) * hp * 0.08); g.restore(); }
+    const kpx = stage.clientWidth / W, gosn = Math.max(64, Math.round(R * 2.9 * kpx)), br = gosn / 2 / kpx;      // the knob's radius in the picture
+    /* the words beside the knob, a second after the page is ready; under it where the window is tall */
+    const ha = c01((now - HINT.t0 - 1) / 0.7); let hb = null;
+    if (ha > 0 && !$("go").disabled) { const hp = Math.max(L.spx * 0.66, H * 0.022), tall = H > W, hx = tall ? W / 2 : W / 2 + br + hp * 0.9, hy = tall ? y + br + hp * 1.15 : y + mv * Math.sin(now * 0.8 + 4) * hp * 0.08;
+      g.font = `${L.wt} ${hp}px "${L.fam}"`; g.textAlign = tall ? "center" : "left"; g.globalAlpha = ha * fade; g.fillText(HINT.txt, hx, hy);
+      const hw = measure(HINT.txt, L.fam, L.wt, hp); hb = tall ? [hx - hw / 2, hy - hp, hx + hw / 2, hy + hp] : [hx, hy - hp, hx + hw, hy + hp]; }
     g.restore();
-    { const u = c01(ex * 1.3 - row * 0.08), e = u * u; EXIT.a = ex ? Math.pow(1 - u, 1.2) : 1; if (goBall) { const tr = ex ? `translate(-50%, -50%) translate(${(EXIT.ux * far * e * kpx).toFixed(1)}px, ${(EXIT.uy * far * e * kpx).toFixed(1)}px)` : ""; if (goBall.node.style.transform !== tr) goBall.node.style.transform = tr; if (!hasSun()) goBall.node.style.opacity = ex ? EXIT.a.toFixed(2) : ""; } }
-    const goy = (y / H * 100).toFixed(1) + "%", gos = gosn + "px"; if (TL.goy !== goy || TL.gos !== gos) { TL.goy = goy; TL.gos = gos; stage.style.setProperty("--goy", goy); stage.style.setProperty("--gos", gos); }
+    let x0 = W, y0 = H, x1 = 0, y1 = 0; for (const b of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    if (hb) { x0 = Math.min(x0, hb[0]); y0 = Math.min(y0, hb[1]); x1 = Math.max(x1, hb[2]); y1 = Math.max(y1, hb[3]); }
+    TL.bb = [x0, y0, x1, y1]; TL.boxes = boxes; TL.drawn = drawn; TL.knob = [W / 2, y, br];
+    const goy = (y / H * 100).toFixed(1) + "%", gos = gosn + "px"; if (TL.goy !== goy || TL.gos !== gos) { TL.goy = goy; TL.gos = gos; stage.style.setProperty("--goy", goy); stage.style.setProperty("--gos", gos); if (goBall) goBall.redraw(); }
     return boxes; }
 
   /* ---------- the word "style", made as the captions are (18 Dec 2026: "rendered in the exact same way as the captions are, with a
@@ -605,16 +644,18 @@ body.ready #pc { opacity: 1; }
   au.addEventListener("play", () => { HELD = null; stage.classList.remove("paused", "closed"); $("open").classList.add("out"); });
   au.addEventListener("seeking", () => { HELD = null; frame.t0 = null; });
   au.addEventListener("pause", () => { stage.classList.add("paused"); });
-  au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); EXIT.t0 = null; HINT.t0 = performance.now() / 1000; styleSet(false, true); });
+  au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); EXIT.t0 = null; meshRest(); HINT.t0 = performance.now() / 1000; HINT.taps = 0; HINT.txt = "(spin me to begin)"; styleSet(false, true); });
   au.addEventListener("seeked", () => { dirty = true; });
   const start = () => { if ($("go").disabled) return; if (au.ended) au.currentTime = 0; play(); };
-  stage.addEventListener("click", (e) => { if (e.target.closest("#style, #styleb, a")) return; if (swallow) { swallow = false; return; } if (stage.classList.contains("closed")) { if (e.target.closest("#go")) start(); else hintNow(); } else toggle(); });
+  stage.addEventListener("click", (e) => { if (e.target.closest("#style, #styleb, a")) return; if (swallow) { swallow = false; return; } if (stage.classList.contains("closed")) { if (e.target.closest("#go")) begin([0, 160]); else hintNow(); } else toggle(); });
   stage.addEventListener("pointermove", (e) => { if (hasSun()) { const r = cv.getBoundingClientRect(); if (r.width) SUN.stir((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); } });
   const step = (s) => { if (au.duration) { au.currentTime = Math.min(au.duration - 0.05, Math.max(0, au.currentTime + s)); dirty = true; } };
+  document.addEventListener("keydown", (e) => { if (e.key === "Tab") document.documentElement.classList.add("kbd"); }, true);
+  document.addEventListener("pointerdown", () => document.documentElement.classList.remove("kbd"), true);
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const inCtl = e.target.closest && e.target.closest(".ds-meter, .pball");
-    if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); if (stage.classList.contains("closed")) start(); else toggle(); }
+    if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); if (stage.classList.contains("closed")) begin([0, 160]); else toggle(); }
     else if (!inCtl && e.key === "ArrowRight") { e.preventDefault(); step(5); } else if (!inCtl && e.key === "ArrowLeft") { e.preventDefault(); step(-5); }
     else if ((e.key === "s" || e.key === "S") && !stage.classList.contains("closed")) styleSet(!styleOn());
     else if (e.key === "Escape") styleSet(false);
@@ -739,20 +780,23 @@ body.ready #pc { opacity: 1; }
 
   await fontsReady();
   build(); resize(); for (const w of Object.values(wheels)) w.redraw(); requestAnimationFrame(frame);
-  goBall = PS.ball($("open"), { size: 108, value: [0.5, 0.5], label: "spin to begin", text: () => "spin to begin", onDraw: () => { dirty = true; }, onInput: () => {},
-    window: (g, r) => { g.fillStyle = "rgba(24,14,40,.5)"; g.fillRect(-r, -r, 2 * r, 2 * r); g.beginPath(); g.moveTo(-r * 0.3, -r * 0.5); g.lineTo(r * 0.56, 0); g.lineTo(-r * 0.3, r * 0.5); g.closePath(); g.fillStyle = "#fffaf0"; g.fill(); } });
+  goBall = PS.ball($("open"), { size: 108, value: [0.5, 0.5], label: "drag and release to begin", text: () => "drag and release to begin", goo: () => TUG, onDraw: () => { dirty = true; }, onInput: () => {},
+    bare: (g, R) => PS.markAt(g, R * 0.6, ST.font, (scene && scene.pal && (scene.pal.accent || scene.pal.ink)) || "#f6efe4") });
   { const gn = goBall.node; let gd = null; gn.id = "gob"; gn.setAttribute("role", "button");
-    gn.addEventListener("pointerdown", (e) => { if (e.button) return; gd = { x: e.clientX, y: e.clientY, log: [[e.clientX, e.clientY, performance.now()]] }; });
-    gn.addEventListener("pointermove", (e) => { if (!gd) return; gd.log.push([e.clientX, e.clientY, performance.now()]); if (gd.log.length > 8) gd.log.shift(); });
-    gn.addEventListener("pointerup", (e) => { const q = gd; gd = null; if (!q) return; const dx = e.clientX - q.x, dy = e.clientY - q.y, far = Math.hypot(dx, dy); if (far < 14) { hintNow(); return; }
-      const b = q.log[q.log.length - 1], a = q.log.find((k) => b[2] - k[2] <= 160) || q.log[0], dt = (b[2] - a[2]) / 1000; let vx = dx / far * 300, vy = dy / far * 300;
-      if (dt > 0.012 && performance.now() - b[2] < 140) { const wx = (b[0] - a[0]) / dt, wy = (b[1] - a[1]) / dt; if (Math.hypot(wx, wy) > 300) { vx = wx; vy = wy; } } enter(vx, vy); });
-    gn.addEventListener("pointercancel", () => { gd = null; });
-    gn.addEventListener("keydown", (e) => { const m = { Enter: [1, 0], " ": [1, 0], ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); enter(m[0] * 900, m[1] * 900); }); }
+    const sp = (e) => { const r = cv.getBoundingClientRect(); return [scene.W / (r.width || 1), scene.H / (r.height || 1)]; };
+    gn.addEventListener("pointerdown", (e) => { if (e.button || !scene) return; gd = { x: e.clientX, y: e.clientY, moved: false, k: sp(e) }; });
+    gn.addEventListener("pointermove", (e) => { if (!gd) return; const dx = e.clientX - gd.x, dy = e.clientY - gd.y;
+      if (!gd.moved && Math.hypot(dx, dy) < 8) return; if (!gd.moved) { gd.moved = true; HINT.taps = 0; if (hasSun() && meshOK() && TL.knob) { gd.p0 = [TL.knob[0], TL.knob[1]]; meshGrab(gd.p0, 1.3); } }
+      if (gd.p0) { MESH.ptr = [gd.p0[0] + dx * gd.k[0], gd.p0[1] + dy * gd.k[1]]; dirty = true; } });
+    gn.addEventListener("pointerup", (e) => { const q = gd; gd = null; if (!q) return; const dx = e.clientX - q.x, dy = e.clientY - q.y;
+      if (!q.moved || Math.hypot(dx, dy) < 14) { if (q.p0) meshRelease(); jiggle(); return; }
+      begin([dx * q.k[0], dy * q.k[1]]); });
+    gn.addEventListener("pointercancel", () => { if (gd && gd.p0) meshRelease(); gd = null; });
+    gn.addEventListener("keydown", (e) => { const m = { Enter: [0, 160], " ": [0, 160], ArrowRight: [-160, 0], ArrowLeft: [160, 0], ArrowUp: [0, 160], ArrowDown: [0, -160] }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); begin(m); }); }
   HINT.t0 = performance.now() / 1000; $("gol").textContent = "play"; $("go").disabled = false;
   /* shown only now, whole: the faces are in, the words are laid out and the field has drawn (18 Dec 2026: "ensure the loading page doesn't glitch through multiple formats, but appears/loads intentionally, maybe a slow fade-in, or waiting until fully ready") */
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
-  window.__piece = { vis: VIS, enter, exit: EXIT, get go() { return goBall; }, get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, flip: LBA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
+  window.__piece = { vis: VIS, begin, jiggle, titleBoxes: () => TL.boxes || [], hint: HINT, puff: () => PUFF, exit: EXIT, get go() { return goBall; }, get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, flip: LBA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>
