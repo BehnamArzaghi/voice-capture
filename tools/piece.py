@@ -105,7 +105,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -141,6 +141,10 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     PS = dict(P, snd=None)     # the added sound is a file of its own beside the voice, so a visitor can turn it off
     if audio:
         level = "given"
+        # a piece's voice comes from the master, never a listening copy (Behnam, 18 Dec 2026): those are 24 kHz and cleaned for the phone
+        rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", audio], capture_output=True, text=True).stdout.strip()
+        if rate.isdigit() and int(rate) < 44100 and not low_ok:
+            sys.exit(f"nothing built: {os.path.basename(audio)} is {rate} Hz, a listening copy by the look of it. Give the master (master.flac), or pass --allow-low-rate if this is the best there is.")
     else:
         audio, level = notes.render_audio(d, params, cap)
     total, cuts = piece_sound(d, PS, data, audio, os.path.join(dest, "voice.m4a"))
@@ -210,6 +214,7 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     b = sp.add_parser("build"); b.add_argument("dir"); b.add_argument("edits", nargs="?")
     b.add_argument("--slug", required=True); b.add_argument("--out", required=True); b.add_argument("--title"); b.add_argument("--by", default="Behnam Arzaghi")
+    b.add_argument("--allow-low-rate", action="store_true", help="build although --audio is under 44.1 kHz")
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
     b.add_argument("--fonts", help="the other faces a visitor can choose, comma-separated (default: every face, ALT_FONTS first)")
     b.add_argument("--look", choices=("render", "studio"), default="studio", help="studio: the studio's current look (default); render: the look keys of the edits' render request, when there is one")
@@ -223,7 +228,7 @@ def main():
             k, _, v = kv.partition("=")
             if k not in SETTABLE: sys.exit(f"--set: {k} is not one of {', '.join(SETTABLE)}")
             sets[k] = float(v)
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,11 @@ def main():
     r4 = json.load(open(piece.build(WORK, f"{WORK}/edits4.json", "test-walk-g", BUILT, sets={"glow": 1})["folder"] + "/piece.json"))
     ok(r4["look"]["sway"] == 0 and r4["look"]["glow"] == 1, "sway is held at zero in a piece; --set gives the piece's default its own glow", [r4["look"].get("sway"), r4["look"].get("glow")])
     r3 = json.load(open(piece.build(WORK, f"{WORK}/edits2.json", "test-walk-s", BUILT)["folder"] + "/piece.json"))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{WORK}/master.flac", "-ar", "24000", f"{WORK}/low.m4a"], check=True)
+    try: piece.build(WORK, f"{WORK}/edits.json", "test-walk-low", BUILT, audio=f"{WORK}/low.m4a"); refused = False
+    except SystemExit as e: refused = "listening copy" in str(e)
+    ok(refused and not os.path.exists(f"{BUILT}/test-walk-low/piece.json"), "a 24 kHz voice file is refused: a piece is built from the master")
+    ok(piece.build(WORK, f"{WORK}/edits.json", "test-walk-low", BUILT, audio=f"{WORK}/low.m4a", low_ok=True)["folder"], "unless the low rate is allowed by name")
     ok(r3["look"].get("sunNight") == edits["params"].get("sunNight"), "by default the look is the studio's current one, whatever a render request holds", [r3["look"].get("sunNight")])
     ok(r2["look"]["sunNight"] == 0.9 and r2["look"]["cuts"] == edits["params"]["cuts"], "--look render: the look is the render request's; the cuts stay the studio's", [r2["look"].get("sunNight"), r2["look"].get("cuts")])
     cut = sum(b - a for a, b in edits["params"]["cuts"])

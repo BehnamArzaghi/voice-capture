@@ -90,3 +90,7 @@ His words: "can a quick clicking on any of them near the center always return th
 - The build offers every face in `vc.FONT_FILES` (19, about 7 MB of font files; `--fonts "A,B"` names fewer). The page waits only for the look's own faces; the others load behind, and a face chosen before its file has come is applied when it has.
 - In the ground the balls sit behind the nearest seed heads at 60 % of the mask, so a control stays readable.
 - Going over (18 Dec 2026, his words: "the front colored circular portion fully disappears around the back before it reappears on the other side"): past the rim a wheel's face keeps turning on the sphere, down over the limb, round the back out of sight, and up over the far limb. The turn runs at 1.7 times the speed it went in with, at least 5 radians a second (about a second at most), and is not slowed, so the face never stalls behind; the two settings cross-fade over the whole turn. `ball.facing` is the face's depth (below 0: behind).
+
+## Launch notes (18 Dec 2026)
+- His words: "that would just be hidden because they'd be using the little side buttons. That's fine." Where the browser does not let a page set an audio element's level (iPhone and iPad Safari), the music meter is left out; the music switch stays. The page asks the browser (`canLevel`), it does not read its name; `?nolevel=1` shows that state anywhere.
+- A piece's voice is the master. `--audio` under 44.1 kHz is refused (a listening copy is 24 kHz) unless `--allow-low-rate` is passed. Without `--audio` the build already reads `master.flac`.
