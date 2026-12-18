@@ -248,8 +248,12 @@ def main():
                 pg.evaluate("(() => { const p = window.__piece; p.piece.waits = [p.recT() + 0.6]; document.getElementById('au').play(); })()")
                 pg.wait_for_function("window.__piece.held != null", timeout=20000)
                 ok(pg.evaluate("document.getElementById('au').paused") and not pg.evaluate("window.__piece.waiting()"), f"{name}: at a wait the talk stops and its words stay up")
+                pg.wait_for_timeout(700); mw = pg.evaluate("(() => { const m = document.getElementById('mu'), a = document.getElementById('au'); return [!!window.__piece.piece.music, m.paused, m.currentTime - a.currentTime]; })()")
+                ok((not mw[0]) or (not mw[1] and mw[2] > 0.2), f"{name}: the added sound plays on through the wait", mw)
                 pg.evaluate("document.getElementById('au').play()"); pg.wait_for_timeout(400)
                 ok(pg.evaluate("window.__piece.held") is None and not pg.evaluate("document.getElementById('au').paused"), f"{name}: playing again goes on past the wait")
+                mo = pg.evaluate("(() => { const m = document.getElementById('mu'), a = document.getElementById('au'); return [!!window.__piece.piece.music, window.__piece.moff, m.paused, m.currentTime - a.currentTime]; })()")
+                ok((not mo[0]) or (mo[1] > 0.2 and not mo[2] and abs(mo[3] - mo[1]) < 0.4), f"{name}: and is not pulled back when the talk goes on", mo)
                 pg.evaluate("window.__piece.piece.waits = []; document.getElementById('au').pause()")
             # the controls leave upward, the last first, and come down again one after another
             pg.keyboard.press("Escape"); pg.wait_for_timeout(60)
@@ -269,6 +273,8 @@ def main():
             if pg.evaluate("document.getElementById('stage').classList.contains('infield')"):
                 lf = pg.evaluate("(() => { const p = window.__piece, a = document.getElementById('au'), x = 0.07 + 0.86 * a.currentTime / a.duration, v = (q) => { const r = window.SUN.lift(q); return typeof r === 'number' ? r : r ? r.a : 0; }; return [v(x), v(x + 0.2), v(x - 0.2), typeof window.SUN.lift, p.grass.live !== undefined]; })()")
                 ok(lf[0] > 0.4 and lf[1] < 0.02 and lf[2] < 0.02 and lf[3] == "function", f"{name}: on the Sunset ground the field's own grass stands out where the talk is, and only there", lf)
+                wv = pg.evaluate("(() => { const p = window.__piece, a = document.getElementById('au'), x = 0.07 + 0.86 * a.currentTime / a.duration, W = p.wave2, k = Object.assign({}, W), v = (q) => { const r = window.SUN.lift(q); return r ? r : { a: 0 }; }; W.width = 0.1; W.height = 0.3; const wide = v(x + 0.1); W.width = k.width; W.tail = 1; const back = v(x - 0.1).a, fore = v(x + 0.1).a; Object.assign(W, k); return [wide.a, wide.h, back, fore, !!document.getElementById('tune')]; })()")
+                ok(wv[0] > 0.15 and wv[1] == 0.3 and wv[2] > 0.2 and wv[3] < 0.02 and not wv[4], f"{name}: the wave's width, height and tail are settings; an ordinary build shows no sliders for them", wv)
             rc = pg.evaluate("(() => { const r = document.getElementById('cv').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
             if not mobile:
                 yz = rc[1] + rc[3] * 0.94; pg.mouse.move(rc[0] + rc[2] * 0.3, rc[1] + rc[3] * 0.5); pg.mouse.move(rc[0] + rc[2] * 0.3, yz, steps=2); pg.wait_for_timeout(120)

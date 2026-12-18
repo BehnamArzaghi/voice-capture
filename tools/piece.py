@@ -105,7 +105,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False, wait_after=None, music_db=0.0, says=None):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False, wait_after=None, music_db=0.0, says=None, tune=False):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -214,7 +214,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
             sys.exit(f"--wait-after: {text!r} is heard {len(hit)} times in the words as shown; give words that end one screen only")
         waits.append(round(min(W[hit[0]]["e"] + 0.45, max(W[hit[0]]["e"] + 0.15, W[hit[0] + 1]["s"] - 0.3)), 3))   # while the screen is still up
     piece = {"v": 1, "title": head, "subtitle": sub, "by": by, "recordedAt": cap.get("recordedAt"), "duration": round(total, 3),
-             "audio": "voice.m4a", "music": music, "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "waits": sorted(waits), "musicDb": float(music_db or 0), "data": data,
+             "audio": "voice.m4a", "music": music, "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "waits": sorted(waits), "musicDb": float(music_db or 0), "tune": 1 if tune else 0, "data": data,
              "built": {"rev": cap.get("rev"), "base": E.get("base"), "denoise": level,
                        "code": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}}
     json.dump(piece, open(os.path.join(dest, "piece.json"), "w"), ensure_ascii=False, separators=(",", ":"))
@@ -246,6 +246,7 @@ def main():
     b.add_argument("--sound-from-start", action="store_true", help="with --with-sound: the added sound is heard from the beginning, where the studio's volume line holds it silent at first")
     b.add_argument("--set", action="append", metavar="KEY=NUMBER", help="a value of this piece's default look that differs from the studio's (one of SETTABLE), e.g. --set glow=1")
     b.add_argument("--wait-after", action="append", metavar="WORDS", help="the piece waits for a click once these words have been shown (the last words of one screen, heard once)")
+    b.add_argument("--tune", action="store_true", help="show the temporary sliders for the grass wave (a trial build, never a public one)")
     b.add_argument("--music-db", type=float, default=0.0, metavar="DB", help="with --with-sound: the level the added sound starts at on the page, against its level in the video (e.g. -3)")
     b.add_argument("--say", action="append", metavar="SHOWN=SAID", help="a caption put right on this page only: the words as shown, =, the words as said (the same number of words, shown once)")
     b.add_argument("--with-sound", action="store_true", help="carry the sound added under the voice in the studio, as a file of its own a visitor can turn off (only when its rights allow a public page)")
@@ -256,7 +257,7 @@ def main():
             k, _, v = kv.partition("=")
             if k not in SETTABLE: sys.exit(f"--set: {k} is not one of {', '.join(SETTABLE)}")
             sets[k] = float(v)
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate, a.wait_after, a.music_db, a.say)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate, a.wait_after, a.music_db, a.say, a.tune)
 
 
 if __name__ == "__main__":

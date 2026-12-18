@@ -709,18 +709,18 @@ void main(){
       gA.fillStyle = rgba(K.j, a); gA.fill(p); gD.fillStyle = rgba([.16, .3, .46], a); gD.fill(p); }
     BOIL = b0;
     /* a page may make some of the grass stand out (SUN.lift(x, layer): x across the picture 0..1; it answers how much, 0..1, or
-       { a, c } with a colour of its own; the studio sets none): those blades and stalks stand a little taller and take the
+       { a, c, h, g, m } with a colour of its own and its own height, glow and share of that colour; the studio sets none): those blades and stalks stand a little taller and take the
        sun's colour, as a row of a crowd does in a wave. They stay the field's own grass: same drawing, same wind, same grain */
     const lf = typeof SUN.lift === 'function' ? SUN.lift : null;
     const grass = (ly) => { const hz = [.52, .26, 0][ly], amp = [.5, .8, 1][ly], glow = sl * (1 - hz * .3) + hz * .2, lw = [.6, .85, 1][ly];
       for (const b of LAY.grass[ly]) {
-        let la = 0, lc = null; if (lf) { try { const q = lf(b.x / W, ly); if (q) { la = clamp((typeof q === 'number' ? q : +q.a || 0) * lw); lc = q.c || null; } } catch (e) {} }
+        let la = 0, lc = null, lh = .12, lg = .45, lm = .55; if (lf) { try { const q = lf(b.x / W, ly); if (q) { la = clamp((typeof q === 'number' ? q : +q.a || 0) * lw); lc = q.c || null; if (q.h != null) lh = +q.h || 0; if (q.g != null) lg = +q.g || 0; if (q.m != null) lm = clamp(+q.m || 0); } } catch (e) {} }
         const hot = la > .004 ? (lc || mix(K.f, [1, 1, 1], .35)) : null;
         const sw = (b.k === 's' ? .05 : .075) * R_ * amp * ((gustAt(b.x, t) - .35) * 1.6 + .35 * Math.sin(t * b.fl * 2.1 + b.ph));
         const dx = b.x - wpx, dy = b.y - b.h * .6 - wpy, push = WIND.v[0] * 5 * Math.exp(-(dx * dx + dy * dy) / (230 * 230)) + wordLean(b.x, b.y - b.h * .6);
-        const hzc = (c) => css(mix(hot ? mix(c, hot, la * .55) : c, K.j, hz)), k = b.h / (b.k === 's' ? 300 : 200);
+        const hzc = (c) => css(mix(hot ? mix(c, hot, la * lm) : c, K.j, hz)), k = b.h / (b.k === 's' ? 300 : 200);
         const swap = b.k === 's' ? { stalk: hzc(matRGB('stalk')), seed: hzc(matRGB('seed')), 'grass-dry': hzc(matRGB('grass-dry')) } : { grass: hzc(matRGB(b.mat)) };
-        const put = () => X(b.x, b.y, b.lean + sw + push, (b.k === 's' ? k : b.wk * (.6 + .22 * k)) * (b.flip ? -1 : 1), k * (1 + .12 * la), () => drawCel(b.name, { glow: glow + la * .45, swap, kc: 'r' }));
+        const put = () => X(b.x, b.y, b.lean + sw + push, (b.k === 's' ? k : b.wk * (.6 + .22 * k)) * (b.flip ? -1 : 1), k * (1 + lh * la), () => drawCel(b.name, { glow: glow + la * lg, swap, kc: 'r' }));
         put();
         if (ly === 2 && b.k === 's') { const a = gA, d = gD; gA = gF; gD = gNull; try { put(); } finally { gA = a; gD = d; } }   // the nearest seed heads also mark where they stand in front of the words
       } src(); };
