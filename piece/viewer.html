@@ -136,7 +136,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   const P0 = PIECE.look, BASE = VC.params(P0), PS = window.PieceStyle, SUNNY = +BASE.sun > 0;
   const FONTS = (PIECE.fonts && PIECE.fonts.length ? PIECE.fonts : [BASE.font]).filter((f) => VC.FONTS[f]);
   const made = () => ({ dials: { weather: 0.5, matter: 0.5 }, wheels: { letters: [0, 0], motion: [0, 0] }, font: BASE.font });
-  let ST = made(), FX = { trails: 0, print: 0, stars: 0 };
+  let ST = made(), FX = { trails: 0, print: 0 };
   /* a phone held upright gets the tall picture (9:16), as reels are; turned on its side, or on a computer, the picture as made */
   const phone = window.matchMedia("(pointer: coarse) and (max-width: 820px) and (orientation: portrait)");
   const aspect = () => (new URLSearchParams(location.search).get("aspect") || (phone.matches ? "9:16" : ""));
@@ -179,7 +179,7 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
   const cuts = () => (scene && scene.P.cuts) || [];
   const recT = () => VC.srcTime(au.currentTime, cuts());       // the sound has its cuts left out: its time is the video's
   const hasSun = () => !!(scene && +scene.P.sun && window.SUN);
-  const fxOn = () => FX.trails > 0.01 || FX.print > 0.01 || FX.stars > 0.01;
+  const fxOn = () => FX.trails > 0.01 || FX.print > 0.01;
   function frame() {
     if (scene && (!au.paused || dirty || (hasSun() && SUN.due()) || (!hasSun() && !stage.classList.contains("closed")))) {
       const k = cv.width / scene.W, t = recT(); ctx.setTransform(k, 0, 0, k, 0, 0); let boxes = null;

@@ -26,7 +26,7 @@
   const DIALS = [
     { key: "weather", tip: "From a clear, still evening to a night of wind and mist that drags the light.",
       lo: { sunNight: 0, sunMist: 0.2, sunWind: 0, sunLife: 0.5, sunLit: 1.3, sunFlow: 0.15 },
-      hi: { sunNight: 1, sunMist: 2.5, sunWind: 2, sunLife: 2.2, sunLit: 0.7, sunFlow: 1, fx: { trails: 1, stars: 1 } } },
+      hi: { sunNight: 1, sunMist: 2.5, sunWind: 2, sunLife: 2.2, sunLit: 0.7, sunFlow: 1, fx: { trails: 1 } } },
     { key: "matter", tip: "From a fine drawn line to coarse pixels under a two-ink print screen.",
       lo: { sunTex: 0, sunWordTex: 0 },
       hi: { sunTex: 1, sunWordTex: 0.7, fx: { print: 1 } } }];
@@ -67,7 +67,7 @@
     return o; }   // a choice (a word, not a number) is taken once the pull is this strong
 
   function compose(P0, st) {
-    const VC = root.VC, base = VC.params(P0), P = JSON.parse(JSON.stringify(P0)), fx = { trails: 0, print: 0, stars: 0 }, sun = +base.sun > 0;
+    const VC = root.VC, base = VC.params(P0), P = JSON.parse(JSON.stringify(P0)), fx = { trails: 0, print: 0 }, sun = +base.sun > 0;
     const val = (k) => (P[k] != null ? P[k] : base[k]);
     const put = (k, v) => { if (!sun && k.slice(0, 3) === "sun") return; P[k] = typeof v === "number" && RANGE[k] ? +clamp(v, RANGE[k][0], RANGE[k][1]).toFixed(3) : v; };
     for (const [id, w] of Object.entries(WHEELS)) {
@@ -384,19 +384,7 @@
       b.globalCompositeOperation = "lighten"; b.drawImage(cv, 0, 0);
       ctx.globalCompositeOperation = "lighten"; ctx.globalAlpha = 0.5 * fx.trails; ctx.drawImage(trailC, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     } else trailC = null;
-    /* stars: the words just spoken joined by hairlines, a star on each, fading as they age */
-    if (fx.stars > 0.01 && boxes && boxes.length) {
-      const words = fx.words || [], seen = new Set();
-      for (const b of boxes) { const w = words[b.i]; if (!w || w.s > t || seen.has(b.i)) continue; seen.add(b.i);
-        const hit = starLog.find((s) => s.i === b.i); const p = { i: b.i, x: (b.x + b.w / 2) * k, y: (b.y + b.h * 0.08) * k, s: w.s }; if (hit) Object.assign(hit, p); else starLog.push(p); }
-      starLog = starLog.filter((s) => seen.has(s.i) && t - s.s < 6 && t >= s.s).sort((a, b) => a.s - b.s).slice(-9);
-      ctx.globalCompositeOperation = "lighter"; ctx.lineWidth = Math.max(1, 1.2 * u);
-      for (let i = 0; i < starLog.length; i++) { const s = starLog[i], age = clamp(1 - (t - s.s) / 6) * fx.stars, grow = clamp((t - s.s) / 0.35);
-        if (i) { const p = starLog[i - 1]; ctx.strokeStyle = `rgba(255,236,200,${(0.5 * age).toFixed(3)})`; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + (s.x - p.x) * grow, p.y + (s.y - p.y) * grow); ctx.stroke(); }
-        const r = (4 + 7 * grow) * u * (0.6 + 0.4 * age); ctx.fillStyle = `rgba(255,244,214,${age.toFixed(3)})`; ctx.beginPath();
-        for (let q = 0; q < 8; q++) { const a = q * Math.PI / 4, rr = q % 2 ? r * 0.28 : r; ctx[q ? "lineTo" : "moveTo"](s.x + Math.sin(a) * rr, s.y - Math.cos(a) * rr); } ctx.closePath(); ctx.fill(); }
-      ctx.globalCompositeOperation = "source-over";
-    } else if (fx.stars <= 0.01) starLog = [];
+/* no constellation: the hairlines between the words just spoken are taken out (Behnam, 18 Dec 2026: "fully remove the constellation variable ... the way we did the melodic line") */
     /* print: two inks and a dot screen, as a risograph lays them */
     if (fx.print > 0.01) {
       ctx.globalCompositeOperation = "color"; ctx.globalAlpha = 0.45 * fx.print; const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#2b3f8f"); gr.addColorStop(1, "#e2552f"); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);

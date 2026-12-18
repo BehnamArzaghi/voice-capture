@@ -160,7 +160,7 @@ def main():
             ok(not pg.is_disabled("#made"), f"{name}: 'as made' wakes once the ball has turned")
             pg.keyboard.press("Shift+ArrowUp"); pg.keyboard.press("Shift+ArrowUp"); pg.wait_for_timeout(600)
             ok(pg.evaluate(f"{S}.sunNight") == 1 and pg.evaluate(f"{S}.sunTex") == 1, f"{name}: turned up as well, both ends are reached together")
-            ok(pg.evaluate("(() => { const f = window.__piece.fx; return f.print === 1 && f.ribbon === undefined && f.stars === 1; })()") and pg.evaluate(f"{S}.trace") == 0 and pg.evaluate("window.__piece.frameErr()") == "", f"{name}: every overlay draws without an error")
+            ok(pg.evaluate("(() => { const f = window.__piece.fx; return f.print === 1 && f.ribbon === undefined && f.stars === undefined; })()") and pg.evaluate(f"{S}.trace") == 0 and pg.evaluate("window.__piece.frameErr()") == "", f"{name}: every overlay draws without an error")
             pg.screenshot(path=f"{OUT}/piece-{name}-far.png")
             bb = m.bounding_box(); pg.evaluate("window.__piece.pad.set(0.5, 0.5)")
             pg.mouse.move(bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2); pg.mouse.down(); pg.mouse.move(bb["x"] + bb["width"] * 0.3, bb["y"] + bb["height"] * 0.3, steps=5); pg.wait_for_timeout(260); pg.mouse.up(); pg.wait_for_timeout(200)
