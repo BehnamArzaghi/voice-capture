@@ -73,8 +73,10 @@ body.ready #pc { opacity: 1; }
 #stage.onwords { cursor: grab; } #stage.moving { cursor: grabbing; }
 #cv { touch-action: none; }
 .pwheels { display: flex; flex-direction: column; gap: 8px; }
-/* an upright phone: the controls lie over the foot of the picture, so the words above stay in sight */
-@media (max-aspect-ratio: 3/4) { #style { top: auto; bottom: 2.5%; } }
+/* an upright phone: the controls lie in one row along the top, under "style" (18 Dec 2026: "have them roll out left to right, staying at the top of the screen ... a little smaller, please format to fit the screen") */
+@media (max-aspect-ratio: 3/4) { #style { left: 0; right: 0; width: auto; padding: 2px 2.4% 8px; display: flex; flex-direction: row; flex-wrap: nowrap; gap: 6px; align-items: flex-start; }
+  #style .pwheels { flex-direction: row; gap: 6px; } #style .pballs, #style .pfonts, #style .prow { gap: 6px; }
+  .pinfo { left: 0; top: calc(var(--bsz, 56px) + 12px); transform: none; } }
 #stage { cursor: pointer; }
 /* on a computer the pointer is a dandelion painted in the field (DND); the arrow is put away */
 @media (hover: hover) and (pointer: fine) { #stage.infield.dnd, #stage.infield.dnd * { cursor: none !important; } }
@@ -136,7 +138,7 @@ body.ready #pc { opacity: 1; }
   const aspect = () => (new URLSearchParams(location.search).get("aspect") || (phone.matches ? "9:16" : ""));
   const LIVE_KEYS = ["sunNight", "sunTex", "sunFlow", "sunWind", "sunMist", "sunLife", "sunLit", "sunContrast", "sunWordTex", "sunCouple", "sunDepth"];
   let scene = null, dirty = true, captions = true, sig = "", bt = 0;
-  function lookNow() { const r = PS.compose(P0, Object.assign({ aspect: aspect() }, ST)); r.fx.words = PIECE.data.words; FX = r.fx; return r.P; }
+  function lookNow() { const r = PS.compose(P0, Object.assign({ aspect: aspect() }, ST)); r.fx.words = PIECE.data.words; FX = r.fx; r.P.safe = "centre"; return r.P; }   // 18 Dec 2026, on his phone: "the captions are a little off axis, slightly left-aligned, can you center them"
   const sigOf = (P) => JSON.stringify(Object.keys(P).filter((k) => !LIVE_KEYS.includes(k) && typeof P[k] !== "object").map((k) => [k, P[k]]));
   const faceReady = (f) => Promise.all([200, 400, 500, 600, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`)).concat((VC.FONTS[f] || {}).italic ? [document.fonts.load(`italic 400 40px "${f}"`)] : [])).catch(() => {});
   async function fontsReady() {
@@ -315,14 +317,14 @@ body.ready #pc { opacity: 1; }
   function hoverThing() { let pi = sty.querySelector(".pball:hover + .pinfo, .pball:focus-visible + .pinfo"); if (!pi && fname && faces && (faces.held || faces.turning)) pi = fname.parentNode;   /* 18 Dec 2026: "remove the floating font name, only have font name show via the modal hover while click+dragging" */
     HOV.pi = pi; if (!pi) return null;
     const b = pi.firstChild, sp = pi.lastChild, r = pi.getBoundingClientRect(), s0 = stage.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), cs = getComputedStyle(sp), cb = getComputedStyle(b);
-    const fs = parseFloat(cs.fontSize) || 11, lh = fs * 1.38, px = 10, py = 9, wmax = Math.min(150, s0.right - r.left - px - 6), key = b.textContent + "|" + sp.textContent + "|" + dpr + "|" + Math.round(wmax), c = HOV.canvas;
+    const fs = parseFloat(cs.fontSize) || 11, lh = fs * 1.38, px = 10, py = 9, wmax = SMALL ? 150 : Math.min(150, s0.right - r.left - px - 6), key = b.textContent + "|" + sp.textContent + "|" + dpr + "|" + Math.round(wmax), c = HOV.canvas;
     if (key !== HOV.key) { HOV.key = key; let q = c.getContext("2d"); q.font = `500 ${fs}px ${cs.fontFamily}`; const lines = []; let ln = "";
       for (const w of sp.textContent.split(/\s+/)) { const t = ln ? ln + " " + w : w; if (ln && q.measureText(t).width > wmax) { lines.push(ln); ln = w; } else ln = t; } if (ln) lines.push(ln);
       const Wd = wmax + 2 * px, Ht = py * 2 + fs + 6 + lines.length * lh; HOV.w = Wd; HOV.h = Ht; c.width = Math.ceil(Wd * dpr); c.height = Math.ceil(Ht * dpr); q = c.getContext("2d"); q.scale(dpr, dpr);
       q.beginPath(); if (q.roundRect) q.roundRect(0.75, 0.75, Wd - 1.5, Ht - 1.5, 6); else q.rect(0.75, 0.75, Wd - 1.5, Ht - 1.5); q.fillStyle = "rgba(24,14,40,.42)"; q.fill(); q.lineWidth = 1.2; q.strokeStyle = "#f6efe4"; q.stroke();
       q.fillStyle = "#fffaf0"; q.textBaseline = "top"; q.font = `600 ${cb.fontSize} ${cb.fontFamily}`; try { q.letterSpacing = cb.letterSpacing; } catch (e) {} q.fillText(b.textContent.toUpperCase(), px, py);
       try { q.letterSpacing = "0px"; } catch (e) {} q.font = `500 ${fs}px ${cs.fontFamily}`; lines.forEach((l, i) => q.fillText(l, px, py + fs + 6 + i * lh)); HOV.unit = lh * dpr * 0.6; }
-    const top = Math.max(s0.top + 4, Math.min(s0.bottom - HOV.h - 4, r.top + r.height / 2 - HOV.h / 2)); HOV.rect = { left: r.left - px, top, width: HOV.w, height: HOV.h }; return HOV; }
+    const top = Math.max(s0.top + 4, Math.min(s0.bottom - HOV.h - 4, r.top + r.height / 2 - HOV.h / 2)); HOV.rect = SMALL ? { left: Math.max(s0.left + 4, Math.min(s0.right - HOV.w - 4, r.left - px)), top: r.top - py, width: HOV.w, height: HOV.h } : { left: r.left - px, top, width: HOV.w, height: HOV.h }; return HOV; }
   const FLATS = () => { const a = [], h = hoverThing(); if (h) a.push(h); return a; };
   const loudNow = (t) => { const e = scene.env; if (!e || !e.loud || au.paused) return 0; const v = e.loud[Math.max(0, Math.min(e.loud.length - 1, Math.round(t * (e.hz || 50))))]; return Math.max(0, Math.min(1, +v || 0)); };
   /* every control wears both (Behnam, 18 Dec 2026: "have all three spheres effected by the full environmental changes"): made as
@@ -486,12 +488,17 @@ body.ready #pc { opacity: 1; }
      change/increase/decrease an overall composite intensity of all these Grass Wave parameters (but keep max width to .03, min
      strength at .9, min height .5, min glow .55, and max speed .5. The other current slider mins/maxes can stay)"): each runs
      from its low to its high as the hand rises; let go, the wave eases back to the preset */
+  if (window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(max-aspect-ratio: 3/4)").matches) { WAVE.strength = Math.min(1, WAVE.strength + 0.3); WAVE.glow += 0.3; }   // "on mobile the grass as timing indicator might just need to be brighter/more glowing overall, can you boost/shift the base strength and glow by .3?"
   const WAVE_LO = { width: 0.005, tail: 0, strength: 0.9, height: 0.5, glow: 0.55, tint: 0, ripple: 0, speed: 0 }, WAVE_HI = { width: 0.03, tail: 1, strength: 1, height: 0.6, glow: 1.5, tint: 1, ripple: 0.5, speed: 0.5 }, WV = Object.assign({}, WAVE);
   function waveNow() { const g = SEEK.g || 0, u = SEEK.u || 0; for (const k in WAVE) WV[k] = WAVE[k] + (WAVE_LO[k] + (WAVE_HI[k] - WAVE_LO[k]) * u - WAVE[k]) * g; return WV; }
-  function lift(xf) { if (!scene || stage.classList.contains("closed")) return 0; const V = waveNow(), p = progNow(), now = performance.now() / 1000, h = SEEK.a * (1 - (SEEK.g || 0)), x = xf - (GR.x0 + GR.xw * p), sg = (V.width + 0.012 * h) * (x < 0 ? 1 + V.tail * 5 : 1), d = x / sg;
-    let a = Math.exp(-d * d) * Math.min(1, V.strength + 0.2 * h) * (CALM ? 1 : 1 - V.ripple + V.ripple * Math.sin(now * V.speed - xf * 46)), c = null;
-    for (const m of GR.marks) { const e = (xf - (GR.x0 + GR.xw * m.p)) / 0.012, b = Math.exp(-e * e) * 0.8 * m.h; if (b > a) { a = b; c = [1, 0.5, 0.12]; } }
-    return a < 0.004 ? 0 : { a, c, h: V.height, g: V.glow, m: V.tint }; }
+  function lift(xf) { if (!scene || stage.classList.contains("closed")) return 0;
+    /* no place keeps a light of its own any more; the talk's place keeps the lit, orange look into dusk and night, when the
+       sun's own colour has gone dark (18 Dec 2026: "there's a point on the grass scroll that stays lit into the dark/dusk. Can
+       instead the current location retain this highlighted texture?") */
+    let u = 0; try { u = SUN.hourAt(scene, recT()); } catch (e) {} const nt = clampN((u - 0.3) / 0.4, 0, 1), w = nt * nt * (3 - 2 * nt);
+    const V = waveNow(), p = progNow(), now = performance.now() / 1000, h = SEEK.a * (1 - (SEEK.g || 0)), x = xf - (GR.x0 + GR.xw * p), w0 = V.width + (Math.max(V.width, 0.012) - V.width) * w, sg = (w0 + 0.012 * h) * (x < 0 ? 1 + V.tail * 5 : 1), d = x / sg;
+    const amp = Math.min(1, V.strength + 0.2 * h) * (CALM ? 1 : 1 - V.ripple + V.ripple * Math.sin(now * V.speed - xf * 46)), a = Math.exp(-d * d) * (amp + (Math.max(amp, 0.8) - amp) * w);   // by night it is as wide and as bright as the old mark was
+    return a < 0.004 ? 0 : { a, c: [1, 0.5, 0.12], w, h: V.height, g: V.glow, m: V.tint }; }
   const seekAt = (e) => { const r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; };
   const inZone = (e) => { if (!scene || stage.classList.contains("closed") || (e.target.closest && e.target.closest("#style, #styleb, a"))) return false; const q = seekAt(e); return q.fy >= GR.zone && q.fy <= 1 && q.fx >= 0 && q.fx <= 1; };
   const seekTo = (p, hard) => { const now = performance.now(); if (!hard && now - SEEK.at < 140) return; SEEK.at = now; const D = durNow(); if (au.duration) { au.currentTime = Math.min(D - 0.05, Math.max(0, p * D)); dirty = true; } };
@@ -512,9 +519,10 @@ body.ready #pc { opacity: 1; }
   const KA = { t0: 0, dir: 0 }, NOANIM = /[?&]noanim=1/.test(location.search);
   const rowsOf = () => Array.from($("style").querySelectorAll(".pballs, .prow, .pfonts"));
   const bounce = (u) => (u <= 0 ? 0 : u < 0.5 ? (u / 0.5) ** 2 : u < 0.8 ? 1 - 0.56 * ((u - 0.5) / 0.3) * (1 - (u - 0.5) / 0.3) : u < 1 ? 1 - 0.18 * ((u - 0.8) / 0.2) * (1 - (u - 0.8) / 0.2) : 1);
-  function knobStep(now) { if (!KA.dir) return; const rows = rowsOf(), n = rows.length, top = $("style").offsetTop; let done = true;
-    rows.forEach((r, i) => { const D = top + r.offsetTop + r.offsetHeight + 24, u = KA.dir > 0 ? (now - KA.t0 - i * 0.075) / 0.55 : 1 - (now - KA.t0 - (n - 1 - i) * 0.055) / 0.45, b = bounce(Math.min(1, u));
-      if (KA.dir > 0 ? u < 1 : u > 0) done = false; r.style.transform = b >= 1 ? "" : `translateY(${(-D * (1 - b)).toFixed(1)}px)`; });
+  function knobStep(now) { if (!KA.dir) return; const rows = rowsOf(), n = rows.length, top = $("style").offsetTop, s0 = $("style").getBoundingClientRect().left - stage.getBoundingClientRect().left; let done = true;
+    rows.forEach((r, i) => { const j = SMALL ? n - 1 - i : i;   // in a row the farthest goes first, so none passes another
+      const D = SMALL ? s0 + r.offsetLeft + r.offsetWidth + 24 : top + r.offsetTop + r.offsetHeight + 24, u = KA.dir > 0 ? (now - KA.t0 - j * 0.075) / 0.55 : 1 - (now - KA.t0 - (n - 1 - j) * 0.055) / 0.45, b = bounce(Math.min(1, u));
+      if (KA.dir > 0 ? u < 1 : u > 0) done = false; r.style.transform = b >= 1 ? "" : SMALL ? `translateX(${(-D * (1 - b)).toFixed(1)}px)` : `translateY(${(-D * (1 - b)).toFixed(1)}px)`; });
     dirty = true;
     if (done) { const d = KA.dir; KA.dir = 0; if (d < 0) { stage.classList.remove("styled"); rows.forEach((r) => { r.style.transform = ""; }); } } }
   const styleOn = () => $("styleb").getAttribute("aria-pressed") === "true";
@@ -551,7 +559,7 @@ body.ready #pc { opacity: 1; }
   const sty = $("style"), meters = {}, wheels = {}, SMALL = window.matchMedia("(max-aspect-ratio: 3/4)").matches, BSZ = 96; let faces = null, tugBall = null, musicBall = null;   // BSZ: the size a ball is drawn at; the page shows it at --bsz
   for (const ev of ["pointerover", "pointerout", "focusin", "focusout"]) sty.addEventListener(ev, () => { dirty = true; });
   /* the balls are as large as lets all of them stand in the picture with no scrolling (Behnam, 18 Dec 2026: "relatively smaller and dynamically sized to fit the window") */
-  function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? h * 0.8 - 12 : h * 0.93 - 60; document.documentElement.style.setProperty("--bsz", Math.max(34, Math.min(SMALL ? 64 : 80, Math.floor((avail - (n - 1) * 8) / n))) + "px"); dirty = true; }
+  function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? stage.clientWidth * 0.952 : h * 0.93 - 60, gap = SMALL ? 6 : 8; document.documentElement.style.setProperty("--bsz", Math.max(SMALL ? 30 : 34, Math.min(SMALL ? 60 : 80, Math.floor((avail - (n - 1) * gap) / n))) + "px"); dirty = true; }
   function styleSet(on, quick) { if (!on && sty.contains(document.activeElement)) $("styleb").focus();   // a closed panel holds no focus
     const was = styleOn(); $("styleb").setAttribute("aria-pressed", String(on)); dirty = true;
     if (quick || CALM || NOANIM || on === was) { KA.dir = 0; rowsOf().forEach((r) => { r.style.transform = ""; }); stage.classList.toggle("styled", on); return; }

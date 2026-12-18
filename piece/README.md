@@ -154,3 +154,11 @@ His words: the stalks "look too outside of the texture of the rest of the grass"
 - Held and dragged at the foot, sideways scrubs and the hand's height sets one intensity for all eight (`WAVE_LO` to `WAVE_HI`; his bounds: width at most 0.03, strength at least 0.9, height at least 0.5, glow at least 0.55, speed at most 0.5). Readings chosen here: the foot of the picture is the least and half way up the most; let go, the wave eases back to the preset.
 - "when you hit the title moment, keep the ambient sounds and music going": at a wait only the voice stops. The added sound is not pulled back afterwards; it stays ahead by the wait's length (`MOFF`) until a seek.
 - "remove the floating font name": the face's name shows only in the hover box, which also stays up while the die is held or tumbling.
+
+## The phone: a row of controls along the top, centred captions, a brighter wave (18 Dec 2026)
+
+- His words, from the phone: "have them roll out left to right, staying at the top of the screen ... a little smaller, please format to fit the screen". On an upright phone (`SMALL`) the controls stand in one row under "style", sized to the window's width, and roll in from the left, the farthest first. A control's words show under the row.
+- "the captions are a little off axis, slightly left-aligned": the engine's tall box leaves a rail on the right for a video app's buttons. A piece sets `P.safe = "centre"` (new, in `engine.js`, carried into stretches), which centres that box; the studio and renders are as before.
+- "boost/shift the base strength and glow by .3" on a phone: `WAVE.strength` 0.81, `WAVE.glow` 0.99 with a coarse pointer or a tall window.
+- "there's a point on the grass scroll that stays lit into the dark/dusk. Can instead the current location retain this highlighted texture?": no place keeps a light of its own (the orange mark at a wait is gone). `SUN.lift` may answer `w`, the share of its own colour against the sun's; as the hour passes into dusk the talk's place takes the mark's orange, its width (at least 0.012) and its strength (at least 0.8).
+- Asked, not built: a tall view drawn from further back. The ground is a world 900 units tall whose width follows the picture's shape; everything in it is placed by rule from the seed, so a wider slice with more sky above is possible, as a change to `sunset.js`.

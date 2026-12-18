@@ -608,6 +608,7 @@
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
+    if (P.safe !== undefined) out.safe = P.safe;
     out._seg = k;
     return out;
   }
@@ -644,6 +645,7 @@
     // safe box: YouTube Shorts UI keeps clear of right rail and bottom band on 9:16
     const box = vertical ? { x0: 60, x1: 888, y0: 288, y1: 1248 } : { x0: W * (1 - P.width) / 2, x1: W * (1 + P.width) / 2, y0: H * 0.08, y1: H * 0.9 };
     if (vertical) { const cx = (box.x0 + box.x1) / 2, hw = ((box.x1 - box.x0) / 2) * clamp(P.width / 0.76, 0.6, 1); box.x0 = cx - hw; box.x1 = cx + hw; }
+    if (vertical && P.safe === "centre") { const hw = (box.x1 - box.x0) / 2; box.x0 = W / 2 - hw; box.x1 = W / 2 + hw; }   // a page with no rail beside the picture (a public piece) centres the tall box
     if (P.region) Object.assign(box, P.region);  // a stage hands the captions its own box (a caption plate)
     // a box set by hand on the picture: the lines keep inside it, and its height says how many lines it holds
     const fr = !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
