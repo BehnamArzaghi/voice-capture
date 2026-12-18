@@ -109,7 +109,7 @@ def main():
             pg.wait_for_timeout(500); pg.screenshot(path=f"{OUT}/piece-{name}-open.png")
             # the subtitle and the knob's line of words each lie on a plate like a knob's note; the private sliders show only when asked for
             pg.wait_for_function("window.__piece.plates().length === 2", timeout=6000)
-            pl = pg.evaluate("window.__piece.plates()"); ok(len(pl) == 2 and all(p[2] > 40 and p[3] > 8 for p in pl) and pg.evaluate("!document.querySelector('[data-tune]')") and pg.evaluate("window.__piece.tune.fill") > 0, f"{name}: the subtitle and the hint each have a plate, and no sliders show", pl)
+            pl = pg.evaluate("window.__piece.plates()"); ok(len(pl) == 2 and all(p[2] > 40 and p[3] > 8 for p in pl) and pg.evaluate("typeof window.__piece.style.frame") == "function" and pg.evaluate("!document.querySelector('[data-tune]')") and pg.evaluate("window.__piece.tune.fill") > 0, f"{name}: the subtitle and the hint each have a plate, and no sliders show", pl)
             ok(all(u.startswith(base) or u.startswith("data:") or u.startswith("blob:") for u in reqs), f"{name}: every request stays in the piece's folder", [u for u in reqs if not u.startswith(base)][:3])
             box = pg.evaluate("(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.width, r.height, innerWidth, innerHeight]; })()")
             ok(((box[0] >= box[2] - 1 and box[1] >= box[3] - 1 and (abs(box[0] - box[2]) < 2 or abs(box[1] - box[3]) < 2)) if mobile else (box[0] <= box[2] + 1 and box[1] <= box[3] + 1)) and abs(box[0] / box[1] - (9 / 16 if mobile else 16 / 9)) < 0.02, f"{name}: the picture fits the window at its shape (tall on a phone held upright)", box)
@@ -147,7 +147,7 @@ def main():
             pk = pg.evaluate("""(() => { const p = window.__piece, a = p.pk.at, n = (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) k++; return k / (c.width * c.height); };
                 return [a ? [a.x, a.y, a.s] : null, p.pk.inWords, n(p.play.glass), n(p.play.win), typeof p.style.mark, typeof p.style.markKind, typeof p.style.playMark]; })()""")
             ok(pk[0] and pk[1] and pk[0][2] > 20 and pk[2] > 0.08 and pk[3] > 0.02 and pg.evaluate("window.__piece.waiting()") and pg.evaluate("window.__piece.frameErr()") == "", f"{name}: paused, the play knob stands where the words would", pk)
-            ok(pk[4] == "undefined" and pk[5] == "undefined" and pk[6] == "function", f"{name}: one play knob everywhere, the marks per face retired", pk[4:])
+            ok(pk[4] == "undefined" and pk[6] == "function", f"{name}: one play knob everywhere, the marks per face retired", pk[4:])   # markKind is back, for the frame of the opening's plates only
             # the knob that opens the rest is an eye in the place of "style": it looks toward the hand near it, and over it blinks to the word and back
             ok(pg.evaluate("(() => { const e = window.__piece.eye; return !!e && document.getElementById('styleb').contains(e.node) && getComputedStyle(e.node).pointerEvents === 'none'; })()"), f"{name}: an eye knob lies in the style button")
             if not mobile:

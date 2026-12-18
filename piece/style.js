@@ -382,7 +382,10 @@
       else { const ix = (o.lx || 0) * r * 0.3, iy = -(o.ly || 0) * r * 0.22, ri = r * 0.46;
         /* flat shapes, as a drawn eye has (Behnam, 18 Dec 2026, 4:44 PM: "slightly less... lifelike? A little bit more in a simplified,
            animated style"): one white, one iris colour, a large pupil, one round glint; no gradients, no lid shadow */
-        g.fillStyle = "#fbf4ee"; g.fillRect(-r, -r, 2 * r, 2 * r);
+        /* the white is glass, as the knobs are (same day, 5:18 PM: "can the white of the eye actually be the same semi translucent/opaque
+           as the rest of the knobs?"): the lids' colour is taken out of the opening and a thin white laid in */
+        g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000"; g.fillRect(-r, -r, 2 * r, 2 * r); g.globalCompositeOperation = "source-over";
+        g.fillStyle = "rgba(251,244,238,.3)"; g.fillRect(-r, -r, 2 * r, 2 * r);
         g.fillStyle = mixHex(SKY[1], SKY[2], 0.3); g.beginPath(); g.arc(ix, iy, ri, 0, 2 * Math.PI); g.fill();
         g.strokeStyle = "#1c1024"; g.lineWidth = Math.max(1.2, r * 0.07); g.stroke();
         g.fillStyle = "#1c1024"; g.beginPath(); g.arc(ix, iy, ri * (o.pupil || 0.52), 0, 2 * Math.PI); g.fill();
@@ -390,6 +393,27 @@
       g.restore(); }
     g.save(); g.lineCap = "round"; g.strokeStyle = "#fff4e4"; const h = Math.max(ah, 0.01);
     g.lineWidth = Math.max(1.4, r * 0.1); g.lineJoin = "round"; g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, -2 * h, aw, 0); g.quadraticCurveTo(0, 2 * h, -aw, 0); g.closePath(); g.stroke(); g.restore();   // one even line round the eye
+  }
+
+  /* the frame the word "style" once stood in, one per kind of face (serif, pixel, gothic, seal), back for the opening's plates
+     (Behnam, 18 Dec 2026, 5:17 PM: "can you use the border styling of the old \"styles\", just for this opening?"). unit: the
+     measure its strokes follow (else the frame's height); under: a seal is filled with this and outlined, not cut */
+  const MARKS = { "Grenze Gotisch": "gothic", "Jacquard 24": "seal", "Pixelify Sans": "pixel", "Doto": "pixel", "Handjet": "pixel", "Workbench": "pixel", "Silkscreen": "pixel", "Press Start 2P": "pixel", "VT323": "pixel" };
+  function markKind(fam) { return MARKS[fam] || (/gotisch|fraktur|blackletter|unifraktur/i.test(fam || "") ? "gothic" : /pixel|mono|bit/i.test(fam || "") ? "pixel" : "serif"); }
+  function diamond(g, x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill(); }
+  function frame(g, kind, x, y, w, h, ink, unit, under) {
+    g.save(); g.fillStyle = g.strokeStyle = ink; g.lineJoin = "miter"; const u = unit || h; let cut = false;
+    if (kind === "pixel") { const c0 = Math.max(1, u * 0.1), nx = Math.max(6, Math.round(w / c0)), ny = Math.max(4, Math.round(h / c0)), cx = w / nx, cy = h / ny, px = (i, j) => g.fillRect(x + i * cx - 0.3, y + j * cy - 0.3, cx + 0.6, cy + 0.6);
+      for (let i = 1; i < nx - 1; i++) { px(i, 0); px(i, ny - 1); } for (let j = 1; j < ny - 1; j++) { px(0, j); px(nx - 1, j); } }
+    else if (kind === "gothic") { g.lineWidth = u * 0.06; g.strokeRect(x, y, w, h); g.lineWidth = u * 0.028; const d = u * 0.13; g.strokeRect(x + d, y + d, w - 2 * d, h - 2 * d);
+      for (const [a, b] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) diamond(g, a, b, u * 0.13); for (const [a, b] of [[x + w / 2, y], [x + w / 2, y + h], [x, y + h / 2], [x + w, y + h / 2]]) diamond(g, a, b, u * 0.075); }
+    else if (kind === "seal") { g.beginPath(); const n = 72, per = 2 * (w + h);
+      for (let q = 0; q <= n; q++) { let d = q / n * per, px, py; if (d < w) { px = x + d; py = y; } else if (d < w + h) { px = x + w; py = y + d - w; } else if (d < 2 * w + h) { px = x + w - (d - w - h); py = y + h; } else { px = x; py = y + h - (d - 2 * w - h); }
+        const o = u * (0.07 + 0.05 * Math.sin(q * 1.9 + 1) + 0.03 * Math.sin(q * 0.7)), ax = px - (x + w / 2), ay = py - (y + h / 2), l = Math.hypot(ax, ay) || 1; g[q ? "lineTo" : "moveTo"](px + ax / l * o, py + ay / l * o); }
+      g.closePath(); if (under) { g.fillStyle = under; g.fill(); g.lineWidth = u * 0.055; g.stroke(); } else { g.fill(); cut = true; } }
+    else { g.lineWidth = u * 0.055; g.strokeRect(x, y, w, h); const b = u * 0.2, t = u * 0.075;
+      for (const sx of [0, 1]) for (const sy of [0, 1]) g.fillRect(x + sx * w - b, y + sy * h - t / 2, 2 * b, t); }
+    g.restore(); return cut;
   }
 
   /* ---------- overlays: drawn over the finished frame, in the canvas's own pixels */
@@ -517,5 +541,5 @@
       g.beginPath(); g.moveTo(bx, by + k * 3); g.quadraticCurveTo(bx + s * h * 0.17, by - h * 0.02, lx, ly); g.quadraticCurveTo(bx + s * h * 0.06, by - h * 0.11, bx, by - k * 3); g.closePath(); g.fill(); g.stroke(); }
     g.restore();
   }
-  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, playMark, eye, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, skySet, skyGet: () => SKY.slice(), dandelion, seed, stalk };
+  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, playMark, eye, frame, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, skySet, skyGet: () => SKY.slice(), dandelion, seed, stalk };
 })(window);

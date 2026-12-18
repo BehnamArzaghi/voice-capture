@@ -457,11 +457,15 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      note's dark glass, pale edge and pale ink, the title's own face, painted in the words' pass so the field still makes and
      moves them. TUNE holds what he may want to set by hand ("give me a simple sliders (not for public interface, just to use)
      to adjust any relevant parameters around border, opacity, size, etc"): the sliders show only with ?tune=1 and keep nothing. */
-  const TUNE = { fill: 0.42, border: 1.2, edge: 1, radius: 6, pad: 0.5, ink: 1, sub: 1, hint: 1 };
+  const TUNE = { fill: 0.46, border: 1.8, edge: 0.47, radius: 0, pad: 0.43, ink: 1, sub: 0.89, hint: 1.07 };   // his values from the sliders, 18 Dec 2026, 5:17 PM ("this looks good")
   const TUNES = [["fill", "plate opacity", 0, 1, 0.01], ["border", "border width", 0, 5, 0.1], ["edge", "border opacity", 0, 1, 0.01], ["radius", "corner", 0, 30, 0.5], ["pad", "padding", 0, 1.5, 0.01], ["ink", "text opacity", 0.2, 1, 0.01], ["sub", "subtitle size", 0.5, 2, 0.01], ["hint", "hint size", 0.5, 2.5, 0.01]];
   function plate(g, x0, y0, x1, y1, px, a, u) { const p = TUNE.pad * px; if (TUNE.fill <= 0 && TUNE.border <= 0) return; g.save(); g.globalAlpha = a; g.beginPath();
     if (g.roundRect) g.roundRect(x0 - p * 1.25, y0 - p, x1 - x0 + p * 2.5, y1 - y0 + 2 * p, TUNE.radius * u); else g.rect(x0 - p * 1.25, y0 - p, x1 - x0 + p * 2.5, y1 - y0 + 2 * p);
-    if (TUNE.fill > 0) { g.fillStyle = `rgba(24,14,40,${TUNE.fill})`; g.fill(); } if (TUNE.border > 0 && TUNE.edge > 0) { g.lineWidth = TUNE.border * u; g.strokeStyle = `rgba(246,239,228,${TUNE.edge})`; g.stroke(); } g.restore(); }
+    const kind = PS.markKind(ST.font), dark = `rgba(24,14,40,${TUNE.fill})`, X = x0 - p * 1.25, Y = y0 - p, Wd = x1 - x0 + p * 2.5, Ht = y1 - y0 + 2 * p;
+    if (TUNE.fill > 0 && kind !== "seal") { g.fillStyle = dark; g.fill(); }
+    /* the edge: the frame the word "style" had, of the face's own kind; the border slider sets how heavy it is */
+    if (TUNE.border > 0 && TUNE.edge > 0) PS.frame(g, kind, X, Y, Wd, Ht, `rgba(246,239,228,${TUNE.edge})`, px * 1.5 * TUNE.border / 1.8, dark); else if (kind === "seal" && TUNE.fill > 0) { g.fillStyle = dark; g.fill(); }
+    g.restore(); }
   function wrapTo(text, fam, wt, px, maxW) { const lines = []; let ln = ""; for (const w of String(text).split(/\s+/)) { const t2 = ln ? ln + " " + w : w; if (ln && measure(t2, fam, wt, px) > maxW) { lines.push(ln); ln = w; } else ln = t2; } if (ln) lines.push(ln); return lines; }
   function titleLay() { const fam = ST.font, wt = specW(), key = [scene.W, scene.H, fam, wt, VIS.f.toFixed(3), TUNE.sub].join("|"); if (TL.key === key) return TL;
     const maxW = scene.W * 0.84 * VIS.f; let px = Math.min(scene.H * 0.135, scene.W * 0.16), lines = wrapTo(PIECE.title, fam, wt, px, maxW);
