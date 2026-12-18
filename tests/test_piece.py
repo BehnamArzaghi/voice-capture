@@ -145,8 +145,19 @@ def main():
             pg.click("#styleb"); pg.wait_for_timeout(350)
             ok(pg.locator("#style .pinfo").count() >= 3 and pg.evaluate("[...document.querySelectorAll('#style .pinfo span')].every((n) => getComputedStyle(n).opacity === '0')") and pg.evaluate("document.querySelectorAll('#style [data-tip].pball').length") == 0, f"{name}: what a control is stands beside it in the clear, unseen until the pointer is on it; no dark tip box")
             ok("Fraunces" in pg.evaluate("getComputedStyle(document.getElementById('styleb')).fontFamily"), f"{name}: the word style is set in the face chosen", pg.evaluate("getComputedStyle(document.getElementById('styleb')).fontFamily"))
-            ok(pg.evaluate("document.getElementById('stage').classList.contains('styled')") and pg.locator("#style .pball:not(.pdie)").count() == 3 and pg.locator("#style .ds-meter").count() == 0, f"{name}: style opens with three balls and no dials")
+            ok(pg.evaluate("document.getElementById('stage').classList.contains('styled')") and pg.locator("#style .pball:not(.pdie):not(.pgoo)").count() == 3 and pg.locator("#style .ds-meter").count() == 0, f"{name}: style opens with three balls and no dials")
             ok(pg.locator("#style .pdie").count() == 1 and pg.evaluate("window.__piece.piece.fonts.length") > 4 and pg.evaluate("document.getElementById('fname').textContent") == "fraunces", f"{name}: the faces are on one die of twenty sides, the face as made toward the eye") ; ok(pg.evaluate("window.__piece.faces.sides") == 20, f"{name}: twenty sides")
+            # the pull: a fourth ball, of goo, on the Sunset ground. Its direction sets the tug's values; drawn out, its shape goes with the hand and comes back, the direction stays
+            if pg.evaluate("!!window.__piece.pull"):
+                gb = pg.locator("#style .pgoo").bounding_box(); gx, gy = gb["x"] + gb["width"] / 2, gb["y"] + gb["height"] / 2
+                pg.mouse.move(gx, gy); pg.mouse.down(); pg.mouse.move(gx + 12, gy - 6, steps=3); pg.mouse.move(gx + 60, gy - 30, steps=4); pg.wait_for_timeout(900)
+                held = pg.evaluate("[window.__piece.pull.goo, window.__piece.tug.stiffness, window.__piece.state.tug, window.__piece.things()]")
+                ok(held[0]["held"] and held[0]["x"] > 6 and held[0]["y"] < 0 and held[2][0] > 0.2 and held[1] != 0.065 and held[3] >= 5, f"{name}: the pull ball is drawn out after the hand and sets the tug's values", held)
+                pg.mouse.up(); pg.wait_for_function("!window.__piece.pull.goo.live", timeout=60000)
+                after = pg.evaluate("[window.__piece.pull.goo, window.__piece.state.tug]")
+                ok(abs(after[0]["x"]) < 0.5 and abs(after[0]["y"]) < 0.5 and after[1][0] > 0.2, f"{name}: let go, the ball is round again and still points where it was turned", after)
+                pg.mouse.click(gx, gy); pg.wait_for_timeout(700)
+                ok(pg.evaluate("window.__piece.state.tug") == [0, 0] and pg.evaluate("window.__piece.tug.stiffness") == 0.065, f"{name}: a click gives the pull back as made")
             ok(pg.locator("input[type=range]").count() == 0, f"{name}: no native slider")
             ok(pg.evaluate("document.getElementById('au').paused"), f"{name}: a press on the controls does not play")
             fit = pg.evaluate("(() => { const a = document.getElementById('style').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(); return [a.left - s.left, s.right - a.right, a.top - s.top, s.bottom - a.bottom]; })()")
@@ -203,7 +214,7 @@ def main():
                 pg.wait_for_timeout(900); half = pg.evaluate(f"[{S}.sunLetters, {S}.sunCouple]"); full = pg.evaluate("window.__piece.style.WHEELS.letters.at[2].set.sunCouple")
                 ok(half[0] == before[4] and abs(half[1] - (0.8 * pg.evaluate("window.__piece.piece.look.sunCouple ?? 0") + 0.2 * full)) < 0.02, f"{name}: pulled only a little that way, the piece takes a fifth of the setting and keeps its own kind of letters", [half, pg.evaluate('window.__piece.state'), pg.evaluate('window.__piece.piece.look.sunCouple'), full, before[4]])
                 for _ in range(8): pg.keyboard.press("ArrowUp")
-            mi = pg.locator("#style .pball:not(.pdie)").count() - 1
+            mi = pg.locator("#style .pball:not(.pdie):not(.pgoo)").count() - 1
             pg.locator("#style .pball").nth(mi).focus(); pg.keyboard.press("ArrowRight"); pg.keyboard.press("Shift+ArrowRight")
             pg.wait_for_timeout(500)
             ok(pg.evaluate(f"{S}.sway") == 0, f"{name}: no dial or wheel brings sway in")

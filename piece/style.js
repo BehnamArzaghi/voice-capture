@@ -53,6 +53,17 @@
       { name: "chorus", set: Object.assign({ unit: "syllable", entrance: "fade", after: "live", enterMs: 260, ghost: 0.1 }, en("chorus")) },
       { name: "breathe", set: Object.assign({ unit: "word", entrance: "blur", after: "breathe", enterMs: 520, ghost: 0.25 }, en("still")) }] } };
 
+  /* the pull: how the words answer a tug, as whole feels round a wheel of its own (Behnam, 18 Dec 2026: "map all the tugs
+     dimension onto a 4th sphere ... combine or make composites to reduce dimension"). Each is a setting of the mesh's seven
+     values; the middle is the piece as made. Not a look: compose never reads it. */
+  const TUGS = { label: "pull", tip: "pull\n\nTurn the ball: which way chooses how the words answer a tug, how far is how much. The ball itself stretches and comes back that way.", at: [
+    { name: "as made" },
+    { name: "rubber", set: { stiffness: 0.14, damping: 0.8, reach: 0.1, ripple: 0.03, squish: 0.3, creep: 0.1, slow: 0.6 } },
+    { name: "jelly", set: { stiffness: 0.05, damping: 0.95, reach: 0.16, ripple: 0.11, squish: 0.15, creep: 0.1, slow: 1 } },
+    { name: "water", set: { stiffness: 0.03, damping: 0.93, reach: 0.3, ripple: 0.15, squish: 0.05, creep: 0.3, slow: 2 } },
+    { name: "honey", set: { stiffness: 0.02, damping: 0.74, reach: 0.2, ripple: 0.06, squish: 0.1, creep: 0.9, slow: 9 } },
+    { name: "clay", set: { stiffness: 0.09, damping: 0.72, reach: 0.07, ripple: 0.01, squish: 0.34, creep: 0.95, slow: 12 } }] };
+
   /* where a wheel's ball points (Behnam, 17 Dec 2026: "how far in a direction one pulls denotes intensity, while the rotational
      orientation still decides as before toward which (or which intermediate, blended combination of two) styles"): v is a vector
      in the unit disc. Its direction, clockwise from the top, runs through the settings after "as made"; between two it blends
@@ -194,8 +205,12 @@
   function ball(host, o) {
     const SIZE = o.size || 108, C = SIZE / 2, R = C - 4, dpr = Math.min(2, root.devicePixelRatio || 1), W = o.polar || null, VM = W ? 0.6 : 0.74, AL = rad(W ? 37 : 30);
     const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches, REST = 1.9;
-    const el = document.createElement("div"); el.className = "pball"; el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", o.label || "weather and matter"); if (o.tip) el.setAttribute("data-tip", o.tip); el.style.width = el.style.height = SIZE + "px";
-    const cv = document.createElement("canvas"); cv.width = cv.height = SIZE * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.__dpr = dpr; el.append(cv); host.append(el);
+    const el = document.createElement("div"); el.className = "pball" + (o.goo ? " pgoo" : ""); el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", o.label || "weather and matter"); if (o.tip) el.setAttribute("data-tip", o.tip); el.style.width = el.style.height = SIZE + "px";
+    /* a gooey ball (o.goo, a function giving the pull's values now): the ball is drawn on a canvas of its own (bc) and shown
+       through a stretch on a wider one, so the pulled part has room past the rim */
+    const GOO = o.goo || null, PAD = GOO ? 0.8 : 0, SIDE = Math.round(SIZE * (1 + 2 * PAD));
+    const cv = document.createElement("canvas"); cv.width = cv.height = SIDE * dpr; const bc = GOO ? document.createElement("canvas") : cv; if (GOO) { bc.width = bc.height = SIZE * dpr; Object.assign(cv.style, { inset: -Math.round(SIZE * PAD) + "px", width: SIDE + "px", height: SIDE + "px", pointerEvents: "none" }); }
+    const g = bc.getContext("2d"); g.scale(dpr, dpr); g.__dpr = dpr; el.append(cv); host.append(el);
     const toDisc = (sx, sy) => { const l2 = Math.hypot(sx, sy), li = Math.max(Math.abs(sx), Math.abs(sy)), k = l2 ? li / l2 : 0; return [sx * k, sy * k]; };          // square -> disc
     const toSquare = (vx, vy) => { const l2 = Math.hypot(vx, vy), li = Math.max(Math.abs(vx), Math.abs(vy)), k = li ? l2 / li : 0; return [vx * k, vy * k]; };
     const unit = (d) => { const l = Math.hypot(d[0], d[1]); return l > 1 ? [d[0] / l, d[1] / l] : [d[0], d[1]]; };
@@ -234,8 +249,36 @@
       g.beginPath(); g.arc(C, C, R - 0.5, 0, 2 * Math.PI); g.lineWidth = 1.5; g.strokeStyle = "rgba(255,255,255,.6)"; g.stroke();
       const val = value(), txt = W ? (mix.k < 0.02 ? W.at[0].name : `${W.at[info.shown || mix.a].name} ${Math.round(mix.k * 100)}%`) : `weather ${Math.round(val[0] * 100)}%, matter ${Math.round(val[1] * 100)}%`;
       el.setAttribute("aria-valuetext", txt); el.setAttribute("aria-valuenow", String(Math.round((W ? mix.k : val[0]) * 100)));
+      if (GOO) gooPaint();
       if (o.onDraw) o.onDraw();
     }
+    /* The goo (Behnam, 18 Dec 2026: "a 'gooey' knob so it deforms and stretches when pulled in a direction deforming in the
+       style of the direction pulled, maintaining the direction its pointing toward but returning back to its sphere shape using
+       the same settings that that direction indicates"). The hand draws the ball's near side out after it; let go, the shape
+       comes back on the very spring the words would: stiffness and damping ring it, creep and slow give the last of it back
+       slowly, reach says how much of the ball goes with the hand, squish how thin the drawn part gets, ripple how it wobbles. */
+    const A = GOO ? document.createElement("canvas") : null, hc = GOO ? cv.getContext("2d") : null, goo = { x: 0, y: 0, vx: 0, vy: 0, px: 0, py: 0, hand: null, tau: 0.3, raf: 0, acc: 0, last: 0 };
+    if (A) A.width = A.height = SIZE * dpr;
+    function gooPaint() { const N = SIZE * dpr, S = cv.width, h = hc; h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, S, S);
+      const L = Math.hypot(goo.x, goo.y); if (L < 0.4) { h.drawImage(bc, (S - N) / 2, (S - N) / 2); return; }
+      const T = GOO(), a = Math.atan2(goo.y, goo.x), ag = A.getContext("2d"); ag.setTransform(1, 0, 0, 1, 0, 0); ag.clearRect(0, 0, N, N); ag.translate(N / 2, N / 2); ag.rotate(-a); ag.drawImage(bc, -N / 2, -N / 2);   // the pull lies along x
+      const p = lerp(4.2, 1.3, clamp((T.reach - 0.03) / 0.32)), q = lerp(0.12, 0.75, clamp(T.squish / 0.35)), Ld = L * dpr, sp = Math.hypot(goo.vx, goo.vy);
+      const wob = Math.min(R * dpr * 0.22, sp * dpr * clamp(T.ripple / 0.15) * 1.6), ph = performance.now() / 1000 * 16, map = (u) => u * N / 2 + Ld * Math.pow((u + 1) / 2, p), st = Math.max(1, Math.round(dpr));
+      h.translate(S / 2, S / 2); h.rotate(a);
+      for (let i = 0; i < N; i += st) { const u0 = i / N * 2 - 1, x0 = map(u0), x1 = map((i + st) / N * 2 - 1), uu = (u0 + 1) / 2, ky = Math.pow(1 + Ld / (N / 2) * p / 2 * Math.pow(uu, p - 1), -q), oy = wob * Math.sin(uu * 5 - ph) * uu;   // each slice goes out by its share, thinner the more it is drawn
+        h.drawImage(A, i, 0, st, N, x0, -N / 2 * ky + oy, x1 - x0 + 0.75, N * ky); }
+      h.setTransform(1, 0, 0, 1, 0, 0); }
+    function gooTick() { const T = GOO(), s0 = T.stiffness;
+      if (goo.hand) { const hk = Math.max(0.35, s0 * 7), dm = Math.min(T.damping, 0.72); goo.vx = (goo.vx + (goo.hand[0] - goo.x) * hk) * dm; goo.vy = (goo.vy + (goo.hand[1] - goo.y) * hk) * dm; }
+      else { goo.vx = (goo.vx + (goo.px - goo.x) * s0) * T.damping; goo.vy = (goo.vy + (goo.py - goo.y) * s0) * T.damping; }
+      goo.x += goo.vx; goo.y += goo.vy; }
+    function gooRun(now) { goo.raf = 0; const dt = Math.min(0.1, (now - goo.last) / 1000); goo.last = now; goo.acc += dt; let n = 0; while (goo.acc >= 1 / 60 && n < 6) { gooTick(); goo.acc -= 1 / 60; n++; } if (n === 6) goo.acc = 0;
+      if (!goo.hand) { const f = Math.exp(-dt / goo.tau); goo.px *= f; goo.py *= f;
+        if (Math.hypot(goo.x, goo.y) < 0.3 && Math.hypot(goo.vx, goo.vy) < 0.05 && Math.hypot(goo.px, goo.py) < 0.3) { goo.x = goo.y = goo.vx = goo.vy = goo.px = goo.py = 0; gooPaint(); if (o.onDraw) o.onDraw(); return; } }
+      gooPaint(); if (o.onDraw) o.onDraw(); goo.raf = requestAnimationFrame(gooRun); }
+    const gooWake = () => { if (!goo.raf) { goo.last = performance.now(); goo.raf = requestAnimationFrame(gooRun); } };
+    function gooPull(x, y) { if (!GOO || still) return; const T = GOO(), mx = R * lerp(1.45, 0.75, clamp((T.stiffness - 0.01) / 0.19)), l = Math.hypot(x, y) || 1e-6, k = mx * Math.tanh(l / mx) / l; goo.hand = [x * k, y * k]; gooWake(); }
+    function gooFree() { if (!GOO || !goo.hand) return; const T = GOO(), cr = clamp(T.creep, 0, 0.95); goo.hand = null; goo.px = goo.x * cr; goo.py = goo.y * cr; goo.tau = 0.3 + Math.max(0, T.slow) * clamp(Math.hypot(goo.x, goo.y) / (1.2 * R)); gooWake(); }
     /* a window that moves (the motion wheel's word) does so only while attention is on the ball, or just after a turn */
     function loop(ts) { anim = 0; const on = o.live && !still && (hot || drag || ts < wakeUntil); draw(on ? ts / 1000 : REST); if (on) anim = requestAnimationFrame(loop); }
     const wake = () => { if (!o.live) return; wakeUntil = performance.now() + 3400; if (!anim) anim = requestAnimationFrame(loop); };
@@ -269,15 +312,16 @@
     function goHome() { stopRoll(); const a = d.slice(), t0 = performance.now();
       const step = (now) => { const u = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - u, 3); d = [a[0] + (home[0] - a[0]) * e, a[1] + (home[1] - a[1]) * e]; draw(); wake(); o.onInput(...value()); roll = u < 1 ? requestAnimationFrame(step) : 0; };
       roll = requestAnimationFrame(step); }
-    el.addEventListener("pointerdown", (e) => { if (e.button) return; stopRoll(); const p = ptr(e); drag = { p, d: d.slice(), moved: false, log: [[p, performance.now()]] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; stopRoll(); const p = ptr(e); drag = { p, d: d.slice(), moved: false, log: [[p, performance.now()]], c: [e.clientX, e.clientY] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
     el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; return; }
       const p = ptr(e); if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 0.04) return; drag.moved = true; drag.log.push([p, performance.now()]); if (drag.log.length > 6) drag.log.shift();
-      setDisc([drag.d[0] + p[0] - drag.p[0], drag.d[1] + p[1] - drag.p[1]], true); });
-    el.addEventListener("pointerup", () => { const q = drag; drag = null; if (!q) return; if (!q.moved) { goHome(); return; }
+      setDisc([drag.d[0] + p[0] - drag.p[0], drag.d[1] + p[1] - drag.p[1]], true);
+      if (GOO) { const k = SIZE / el.getBoundingClientRect().width; gooPull((e.clientX - drag.c[0]) * k, (e.clientY - drag.c[1]) * k); } });
+    el.addEventListener("pointerup", () => { const q = drag; drag = null; if (!q) return; if (!q.moved) { goHome(); return; } if (GOO) { gooFree(); return; }   // goo does not roll: it comes back
       const now = performance.now(), b = q.log[q.log.length - 1], a = q.log.find((k) => b[1] - k[1] <= 160) || b, dt = (b[1] - a[1]) / 1000;
       if (still || now - b[1] > 140 || dt < 0.012) return; let v = [(b[0][0] - a[0][0]) / dt, (b[0][1] - a[0][1]) / dt]; const sp = Math.hypot(v[0], v[1]);
       if (sp < 0.9) return; if (sp > 7) v = [v[0] / sp * 7, v[1] / sp * 7]; rollOn(v); });
-    for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { drag = null; });
+    for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { drag = null; gooFree(); });
     el.addEventListener("click", (e) => e.stopPropagation());
     el.addEventListener("keydown", (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key];
       if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); stopRoll(); setDisc(home, true); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); stopRoll();
@@ -290,7 +334,7 @@
     el.addEventListener("pointerenter", () => { hot = true; wake(); }); el.addEventListener("pointerleave", () => { hot = false; });
     el.addEventListener("focus", () => { hot = true; wake(); }); el.addEventListener("blur", () => { hot = false; });
     draw();
-    return { node: el, canvas: cv, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, get facing() { return facing; }, roll(vx, vy) { rollOn([vx, vy]); },
+    return { node: el, canvas: cv, pad: PAD, get goo() { return { x: goo.x, y: goo.y, held: !!goo.hand, live: !!goo.raf }; }, pull(x, y) { gooPull(x, y); }, free() { gooFree(); }, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, get facing() { return facing; }, roll(vx, vy) { rollOn([vx, vy]); },
       set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw() { draw(); } };
   }
 
@@ -465,5 +509,5 @@
       set(i) { cancelAnimationFrame(anim); anim = 0; want = faceOf(i); M = square(want); target = M.slice(); last = i; draw(); }, step(n) { go(want + n); }, redraw() { draw(); } };
   }
 
-  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
+  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, mark, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
 })(window);

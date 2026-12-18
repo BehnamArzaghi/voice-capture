@@ -105,7 +105,7 @@ def cover(P, data, at, dest):
     return dest
 
 
-def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False, tune=False):
+def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, audio=None, with_sound=False, fonts=None, look="studio", sets=None, sound_from_start=False, low_ok=False):
     if not SLUG.match(slug):
         sys.exit("slug: lower-case letters, digits and hyphens")
     cap = json.load(open(f"{d}/captions.json"))
@@ -192,8 +192,6 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
              "audio": "voice.m4a", "music": music, "cover": "cover.jpg", "faces": faces, "fonts": [made_font] + alts, "credits": credits, "look": look, "data": data,
              "built": {"rev": cap.get("rev"), "base": E.get("base"), "denoise": level,
                        "code": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}}
-    if tune:
-        piece["tune"] = True
     json.dump(piece, open(os.path.join(dest, "piece.json"), "w"), ensure_ascii=False, separators=(",", ":"))
     mins = max(1, round(total / 60))
     desc = (sub[:1].upper() + sub[1:] + ". " if sub else "") + f"A voice note by {by}, {mins} min."
@@ -216,7 +214,6 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     b = sp.add_parser("build"); b.add_argument("dir"); b.add_argument("edits", nargs="?")
     b.add_argument("--slug", required=True); b.add_argument("--out", required=True); b.add_argument("--title"); b.add_argument("--by", default="Behnam Arzaghi")
-    b.add_argument("--tune", action="store_true", help="a private build: shows sliders for the tug's six values (never for a public page)")
     b.add_argument("--allow-low-rate", action="store_true", help="build although --audio is under 44.1 kHz")
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
     b.add_argument("--fonts", help="the other faces a visitor can choose, comma-separated (default: every face, ALT_FONTS first)")
@@ -231,7 +228,7 @@ def main():
             k, _, v = kv.partition("=")
             if k not in SETTABLE: sys.exit(f"--set: {k} is not one of {', '.join(SETTABLE)}")
             sets[k] = float(v)
-        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate, a.tune)
+        build(a.dir, a.edits, a.slug, a.out, a.title, a.by, a.cover_at, a.audio, a.with_sound, [f.strip() for f in a.fonts.split(",")] if a.fonts else None, a.look, sets, a.sound_from_start, a.allow_low_rate)
 
 
 if __name__ == "__main__":
