@@ -54,10 +54,14 @@ A review of a month of correction turns found them on amount, location, register
 
 ## Test before every push
 ```bash
-python3 tests/test_tools.py        # pipeline checks, about a minute
-python3 tests/run_tests.py         # all browser tests, about 9 minutes in Claude's cloud workspace; screenshots in tests/shots/
+python3 tests/test_tools.py        # pipeline checks, about half a minute
+python3 tests/test_engine.py       # the caption engine's rules in Node, no browser, about a second
+python3 tests/run_tests.py         # all browser tests, four groups at a time: about 3 minutes in Claude's cloud workspace; screenshots in tests/shots/
 python3 tests/run_tests.py sunset ground  # only the named groups (the list is GROUPS at the end of run_tests.py)
+python3 tests/run_tests.py -j 1    # one group after another (about 10 minutes), each check printed as it runs; -j N or VC_TEST_JOBS sets how many at a time
 ```
+- Where a check goes: what `engine.js` decides from the words, the look and a measure alone (phrasing, the box, timing rules) is checked in `tests/test_engine.py`, which loads the engine in Node. A browser group keeps only what needs a page: the controls, the picture, saving. A new engine rule gets its check there first.
+- Side by side, each group runs in its own process with its own page server and stand-in Drive. More than four at a time on four cores made a timing check fail (18 Dec 2026: 8 failed once, 6 and 4 passed). If a check fails only side by side, run its group alone before reading it as a fault.
 - How much to run (Behnam's decision, 17 Dec 2026): a small adjustment (one feature's behaviour or range, in the files of that feature) runs the pipeline checks and only the browser groups it touches, about a minute; the report names the groups. A new feature, a change to shared code (`engine.js`, `studio.html`, `shared.js`, `app.js`, the design system) or to a data contract, or a change across several features runs everything.
 - The tests serve the repo locally and stand in for Google Drive with local files. They need Playwright for Python and a Chrome or Chromium: `python3 tools/notes.py setup` installs them, or `pip install playwright && playwright install chromium`.
 - Look at the screenshots for anything visual. Check both a phone viewport (390×844) and a desktop one (1440×900).
