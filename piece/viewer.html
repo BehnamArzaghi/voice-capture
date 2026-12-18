@@ -62,7 +62,6 @@ body.ready #pc { opacity: 1; }
 .pinfo { position: absolute; left: calc(var(--bsz, 108px) + 12px); top: 50%; transform: translateY(-50%); width: 150px; display: grid; gap: 4px; font-size: 11px; line-height: 1.35; color: rgba(246,239,228,.86); pointer-events: none; }
 .pinfo b { font-weight: 400; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: rgba(246,239,228,.9); }
 .pinfo b, .pinfo span { opacity: 0; transition: opacity var(--duration-word, 180ms) var(--i-ease, ease); }
-.pinfo.keep b { opacity: 1; }
 .pball:hover + .pinfo b, .pball:hover + .pinfo span, .pball:focus-visible + .pinfo b, .pball:focus-visible + .pinfo span { opacity: 1; }
 /* on the Sunset ground the words beside a control are painted in the field (FLATS); the page's own stay, unseen */
 #stage.infield .pinfo b, #stage.infield .pinfo span { color: transparent; text-shadow: none; }
@@ -81,12 +80,6 @@ body.ready #pc { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { #stage.infield.dnd, #stage.infield.dnd * { cursor: none !important; } }
 #msg { position: absolute; left: 6%; right: 6%; top: 6%; color: rgba(246,239,228,.8); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { #open, #styleb, #style { transition: none; } }
-  #tune { position: fixed; right: 10px; top: 10px; z-index: 30; width: 250px; padding: 8px 10px; background: rgba(12,10,8,.72); color: #f3ead8; font: 11px/1.3 ui-monospace, Menlo, monospace; border: 1px solid rgba(255,255,255,.25); cursor: default; }
-  #tune b { display: block; margin-bottom: 4px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-  #tune label { display: grid; grid-template-columns: 58px 1fr 40px; gap: 6px; align-items: center; }
-  #tune input { width: 100%; margin: 2px 0; } #tune i { font-style: normal; text-align: right; }
-  #tune textarea { width: 100%; margin-top: 6px; background: transparent; color: inherit; font: inherit; border: 1px solid rgba(255,255,255,.2); resize: none; }
-  @media (max-width: 600px) { #tune { width: 200px; } }
 </style>
 </head>
 <body>
@@ -319,7 +312,8 @@ body.ready #pc { opacity: 1; }
      18 Dec 2026: "have all the hover modals like the way the font name is in the world, give the hovers a border"). The box is
      kept inside the picture, so nothing of it is cut off. */
   const HOV = { canvas: document.createElement("canvas"), flat: true, key: "", rect: null, unit: 0, pi: null, node: { getBoundingClientRect: () => HOV.rect } };
-  function hoverThing() { const pi = sty.querySelector(".pball:hover + .pinfo, .pball:focus-visible + .pinfo"); HOV.pi = pi; if (!pi) return null;
+  function hoverThing() { let pi = sty.querySelector(".pball:hover + .pinfo, .pball:focus-visible + .pinfo"); if (!pi && fname && faces && (faces.held || faces.turning)) pi = fname.parentNode;   /* 18 Dec 2026: "remove the floating font name, only have font name show via the modal hover while click+dragging" */
+    HOV.pi = pi; if (!pi) return null;
     const b = pi.firstChild, sp = pi.lastChild, r = pi.getBoundingClientRect(), s0 = stage.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), cs = getComputedStyle(sp), cb = getComputedStyle(b);
     const fs = parseFloat(cs.fontSize) || 11, lh = fs * 1.38, px = 10, py = 9, wmax = Math.min(150, s0.right - r.left - px - 6), key = b.textContent + "|" + sp.textContent + "|" + dpr + "|" + Math.round(wmax), c = HOV.canvas;
     if (key !== HOV.key) { HOV.key = key; let q = c.getContext("2d"); q.font = `500 ${fs}px ${cs.fontFamily}`; const lines = []; let ln = "";
@@ -329,7 +323,7 @@ body.ready #pc { opacity: 1; }
       q.fillStyle = "#fffaf0"; q.textBaseline = "top"; q.font = `600 ${cb.fontSize} ${cb.fontFamily}`; try { q.letterSpacing = cb.letterSpacing; } catch (e) {} q.fillText(b.textContent.toUpperCase(), px, py);
       try { q.letterSpacing = "0px"; } catch (e) {} q.font = `500 ${fs}px ${cs.fontFamily}`; lines.forEach((l, i) => q.fillText(l, px, py + fs + 6 + i * lh)); HOV.unit = lh * dpr * 0.6; }
     const top = Math.max(s0.top + 4, Math.min(s0.bottom - HOV.h - 4, r.top + r.height / 2 - HOV.h / 2)); HOV.rect = { left: r.left - px, top, width: HOV.w, height: HOV.h }; return HOV; }
-  const FLATS = () => { const a = [], h = hoverThing(); if (h) a.push(h); const f = (!h || !fname || h.pi !== fname.parentNode) && fnameThing(); if (f) a.push(f); return a; };
+  const FLATS = () => { const a = [], h = hoverThing(); if (h) a.push(h); return a; };
   const loudNow = (t) => { const e = scene.env; if (!e || !e.loud || au.paused) return 0; const v = e.loud[Math.max(0, Math.min(e.loud.length - 1, Math.round(t * (e.hz || 50))))]; return Math.max(0, Math.min(1, +v || 0)); };
   /* every control wears both (Behnam, 18 Dec 2026: "have all three spheres effected by the full environmental changes"): made as
      the letters are, moved as the words move */
@@ -463,7 +457,7 @@ body.ready #pc { opacity: 1; }
      And one more, for the hand ("when you bring the cursor down, the stalk should make itself visible, and you should be able
      to click+drag it to a new location lef/right"): with the pointer near the foot, a taller stalk stands where the talk is;
      dragged left or right it takes the talk with it, and the others grow or sink to follow. */
-  const GR = { n: 11, h: null, sd: [], marks: [], live: false, at: 0, x0: 0.07, xw: 0.86, zone: 0.86 }, SEEK = { near: false, a: 0, drag: false, p: 0, moved: false, id: null, at: 0 };
+  const GR = { n: 11, h: null, sd: [], marks: [], live: false, at: 0, x0: 0.07, xw: 0.86, zone: 0.86 }, SEEK = { near: false, a: 0, drag: false, p: 0, moved: false, id: null, at: 0, g: 0, u: 0, ut: 0 };
   const durNow = () => au.duration || PIECE.duration || 1, progNow = () => (SEEK.drag && SEEK.moved ? SEEK.p : clampN(au.currentTime / durNow(), 0, 1));
   function grassDraw(g, k, now) { if (!scene || stage.classList.contains("closed")) { GR.live = false; return 0; } const N = GR.n, p = progNow(), draw = !hasSun();   // on the Sunset ground the field's own grass shows the place (lift); these glass stalks are for a plain ground
     if (!GR.h) { GR.h = new Float32Array(N); let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); for (let i = 0; i < N; i++) GR.sd.push([rnd(), rnd(), rnd(), rnd()]);
@@ -474,6 +468,7 @@ body.ready #pc { opacity: 1; }
     for (const m of GR.marks) { const tg = p >= m.p - 1e-4 ? 1 : 0; m.h += (tg - m.h) * (1 - Math.exp(-dt / 0.5)); if (Math.abs(tg - m.h) > 0.004) live = true;
       if (draw && m.h > 0.02) PS.stalk(g, x0 + xw * m.p, y0, Hm * 1.12 * m.h, k, { lean: 0.08, sway: mv * Math.sin(now * 0.9 + 4) * Hm * 0.05, side: 1, fat: 0.7, fill: "rgba(255,150,56,.9)", line: "rgba(255,216,160,.95)", glow: "rgba(255,140,40,.95)" }); }
     const tn = SEEK.near || SEEK.drag ? 1 : 0; SEEK.a += (tn - SEEK.a) * (1 - Math.exp(-dt / 0.16)); if (Math.abs(tn - SEEK.a) > 0.004) live = true;
+    const gn = SEEK.drag && SEEK.moved ? 1 : 0; SEEK.g += (gn - SEEK.g) * (1 - Math.exp(-dt / (gn ? 0.18 : 0.6))); SEEK.u += (SEEK.ut - SEEK.u) * (1 - Math.exp(-dt / 0.12)); if (Math.abs(gn - SEEK.g) > 0.004 || (gn && Math.abs(SEEK.ut - SEEK.u) > 0.004)) live = true; else if (!gn) SEEK.g = 0;
     if (draw && SEEK.a > 0.02) PS.stalk(g, x0 + xw * p, y0, Hm * 1.55 * SEEK.a, k, { lean: 0, sway: mv * Math.sin(now * 1.3) * Hm * 0.04, side: -1, fat: 1, fill: "rgba(255,250,240,.6)", line: "rgba(255,255,250,.98)", glow: SEEK.drag ? "rgba(255,250,240,.8)" : null });
     GR.live = live; return draw ? N : 0; }
   /* where the talk is, in the field's own grass (18 Dec 2026, of the glass stalks: "they look too outside of the texture of the rest
@@ -484,31 +479,29 @@ body.ready #pc { opacity: 1; }
      field that stand at the talk's place across the picture stand a little taller and take the sun's colour; the crest is a few
      blades wide and breathes; with the pointer at the foot it is a little wider and brighter, and a drag there moves the talk.
      The blades at a place the piece waits at keep an orange light once the talk has reached it. */
-  /* the wave's figures, on sliders in a --tune build (18 Dec 2026: "a set of basic sliders, like we did with the stretchy drag
-     of the font, for how the video playback location is being visualized in the grass"); the values he settles on go here */
-  const WAVE = { width: 0.026, tail: 0, strength: 0.62, height: 0.12, glow: 0.45, tint: 0.55, ripple: 0.14, speed: 2.2 };
-  function lift(xf) { if (!scene || stage.classList.contains("closed")) return 0; const p = progNow(), now = performance.now() / 1000, h = SEEK.a, x = xf - (GR.x0 + GR.xw * p), sg = (WAVE.width + 0.012 * h) * (x < 0 ? 1 + WAVE.tail * 5 : 1), d = x / sg;
-    let a = Math.exp(-d * d) * Math.min(1, WAVE.strength + 0.2 * h) * (CALM ? 1 : 1 - WAVE.ripple + WAVE.ripple * Math.sin(now * WAVE.speed - xf * 46)), c = null;
+  /* the wave's figures (18 Dec 2026: "a set of basic sliders, like we did with the stretchy drag
+     of the font, for how the video playback location is being visualized in the grass"; the sliders were a trial build and are gone) */
+  const WAVE = { width: 0.005, tail: 0.63, strength: 0.51, height: 0.6, glow: 0.69, tint: 0.81, ripple: 0.5, speed: 0.2 };   // his preset for ordinary playing (18 Dec 2026, 11:32 AM)
+  /* held and dragged, the hand's height sets one intensity for all eight (his words: "the vertical up-and-down axes
+     change/increase/decrease an overall composite intensity of all these Grass Wave parameters (but keep max width to .03, min
+     strength at .9, min height .5, min glow .55, and max speed .5. The other current slider mins/maxes can stay)"): each runs
+     from its low to its high as the hand rises; let go, the wave eases back to the preset */
+  const WAVE_LO = { width: 0.005, tail: 0, strength: 0.9, height: 0.5, glow: 0.55, tint: 0, ripple: 0, speed: 0 }, WAVE_HI = { width: 0.03, tail: 1, strength: 1, height: 0.6, glow: 1.5, tint: 1, ripple: 0.5, speed: 0.5 }, WV = Object.assign({}, WAVE);
+  function waveNow() { const g = SEEK.g || 0, u = SEEK.u || 0; for (const k in WAVE) WV[k] = WAVE[k] + (WAVE_LO[k] + (WAVE_HI[k] - WAVE_LO[k]) * u - WAVE[k]) * g; return WV; }
+  function lift(xf) { if (!scene || stage.classList.contains("closed")) return 0; const V = waveNow(), p = progNow(), now = performance.now() / 1000, h = SEEK.a * (1 - (SEEK.g || 0)), x = xf - (GR.x0 + GR.xw * p), sg = (V.width + 0.012 * h) * (x < 0 ? 1 + V.tail * 5 : 1), d = x / sg;
+    let a = Math.exp(-d * d) * Math.min(1, V.strength + 0.2 * h) * (CALM ? 1 : 1 - V.ripple + V.ripple * Math.sin(now * V.speed - xf * 46)), c = null;
     for (const m of GR.marks) { const e = (xf - (GR.x0 + GR.xw * m.p)) / 0.012, b = Math.exp(-e * e) * 0.8 * m.h; if (b > a) { a = b; c = [1, 0.5, 0.12]; } }
-    return a < 0.004 ? 0 : { a, c, h: WAVE.height, g: WAVE.glow, m: WAVE.tint }; }
-  const TUNE = !!PIECE.tune || /[?&]tune=1/.test(location.search);
-  if (TUNE && SUNNY) { const box = document.createElement("div"); box.id = "tune";
-    const rows = [["width", 0.005, 0.15, 0.001, "how many blades"], ["tail", 0, 1, 0.01, "a wake behind the place"], ["strength", 0, 1, 0.01, "how much, overall"], ["height", 0, 0.6, 0.01, "how much taller"], ["glow", 0, 1.5, 0.01, "how much brighter"], ["tint", 0, 1, 0.01, "how much of the sun's colour"], ["ripple", 0, 0.5, 0.01, "how deep it breathes"], ["speed", 0, 8, 0.1, "how fast it breathes"]];
-    const out = document.createElement("textarea"); out.readOnly = true; out.rows = 4; const say = () => { out.value = rows.map((r) => r[0] + " " + (+WAVE[r[0]].toFixed(3))).join(", "); };
-    const hd = document.createElement("b"); hd.textContent = "grass wave"; box.appendChild(hd);
-    for (const r of rows) { const l = document.createElement("label"), n = document.createElement("span"), v = document.createElement("i"), ip = document.createElement("input"); n.textContent = r[0]; l.title = r[4]; ip.type = "range"; ip.min = r[1]; ip.max = r[2]; ip.step = r[3]; ip.value = WAVE[r[0]]; ip.dataset.k = r[0]; v.textContent = WAVE[r[0]];
-      ip.addEventListener("input", () => { WAVE[r[0]] = +ip.value; v.textContent = ip.value; say(); dirty = true; }); l.append(n, ip, v); box.appendChild(l); }
-    box.appendChild(out); say(); for (const ev of ["pointerdown", "pointermove", "pointerup", "click", "keydown"]) box.addEventListener(ev, (e) => e.stopPropagation()); document.body.appendChild(box); }
+    return a < 0.004 ? 0 : { a, c, h: V.height, g: V.glow, m: V.tint }; }
   const seekAt = (e) => { const r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; };
   const inZone = (e) => { if (!scene || stage.classList.contains("closed") || (e.target.closest && e.target.closest("#style, #styleb, a"))) return false; const q = seekAt(e); return q.fy >= GR.zone && q.fy <= 1 && q.fx >= 0 && q.fx <= 1; };
   const seekTo = (p, hard) => { const now = performance.now(); if (!hard && now - SEEK.at < 140) return; SEEK.at = now; const D = durNow(); if (au.duration) { au.currentTime = Math.min(D - 0.05, Math.max(0, p * D)); dirty = true; } };
   stage.addEventListener("pointermove", (e) => { if (SEEK.drag) return; const z = e.pointerType !== "touch" && inZone(e); if (z !== SEEK.near) { SEEK.near = z; dirty = true; } });
   stage.addEventListener("pointerleave", () => { if (SEEK.near) { SEEK.near = false; dirty = true; } });
   stage.addEventListener("pointerdown", (e) => { if (e.button || !inZone(e)) return; const q = seekAt(e), p = progNow(), px = GR.x0 + GR.xw * p, grab = Math.abs(q.fx - px) * cv.getBoundingClientRect().width < 44;
-    SEEK.drag = true; SEEK.moved = false; SEEK.id = e.pointerId; SEEK.cx = e.clientX; SEEK.off = grab ? px - q.fx : 0; SEEK.p = p; dirty = true; }, true);   // held near the stalk it comes along from where it stands; pressed elsewhere it comes to the hand
+    SEEK.drag = true; SEEK.moved = false; SEEK.id = e.pointerId; SEEK.cx = e.clientX; SEEK.cy = e.clientY; SEEK.ut = clampN((1 - q.fy) / 0.5, 0, 1); SEEK.off = grab ? px - q.fx : 0; SEEK.p = p; dirty = true; }, true);   // held near the stalk it comes along from where it stands; pressed elsewhere it comes to the hand
   window.addEventListener("pointermove", (e) => { if (!SEEK.drag || e.pointerId !== SEEK.id) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { seekEnd(); return; }
-    if (!SEEK.moved && Math.abs(e.clientX - SEEK.cx) < 6) return; if (!SEEK.moved) { SEEK.moved = true; try { stage.setPointerCapture(e.pointerId); } catch (x) {} }
-    SEEK.p = clampN((seekAt(e).fx + SEEK.off - GR.x0) / GR.xw, 0, 1); seekTo(SEEK.p); dirty = true; });
+    if (!SEEK.moved && Math.hypot(e.clientX - SEEK.cx, e.clientY - SEEK.cy) < 6) return; if (!SEEK.moved) { SEEK.moved = true; try { stage.setPointerCapture(e.pointerId); } catch (x) {} }
+    const sq = seekAt(e); SEEK.ut = clampN((1 - sq.fy) / 0.5, 0, 1); SEEK.p = clampN((sq.fx + SEEK.off - GR.x0) / GR.xw, 0, 1); seekTo(SEEK.p); dirty = true; });
   function seekEnd() { if (!SEEK.drag) return; if (SEEK.moved) { seekTo(SEEK.p, true); swallow = true; setTimeout(() => { swallow = false; }, 60); } SEEK.drag = false; SEEK.moved = false; dirty = true; }
   for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, seekEnd);
 
@@ -669,7 +662,7 @@ body.ready #pc { opacity: 1; }
   $("gol").textContent = "play"; $("go").disabled = false;
   /* shown only now, whole: the faces are in, the words are laid out and the field has drawn (18 Dec 2026: "ensure the loading page doesn't glitch through multiple formats, but appears/loads intentionally, maybe a slow fade-in, or waiting until fully ready") */
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, get moff() { return MOFF; }, seek: SEEK, knobs: KA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>

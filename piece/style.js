@@ -505,7 +505,7 @@
       if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); go(faceOf(o.home || 0)); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); go(want + m); });
     el.addEventListener("click", (e) => e.stopPropagation());
     draw();
-    return { node: el, canvas: cv, die: true, sides: F.length, get index() { return front % N; }, get turning() { return !!anim; }, spin(wx, wy) { w = [wx, wy, 0]; target = null; run(); },
+    return { node: el, canvas: cv, die: true, sides: F.length, get index() { return front % N; }, get turning() { return !!anim; }, get held() { return !!drag; }, spin(wx, wy) { w = [wx, wy, 0]; target = null; run(); },
       set(i) { cancelAnimationFrame(anim); anim = 0; want = faceOf(i); M = square(want); target = M.slice(); last = i; draw(); }, step(n) { go(want + n); }, redraw() { draw(); } };
   }
 

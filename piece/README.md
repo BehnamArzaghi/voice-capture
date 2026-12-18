@@ -147,3 +147,10 @@ His words: the stalks "look too outside of the texture of the rest of the grass"
 - The dandelion uses the field's cursor-wind figures (full at 1.4 picture heights a second, rising in 0.3 s, falling in 0.9 s). Hairs bend each by their own amount; the stem's foot swings against the head. It is drawn at 0.8 of its earlier size, into a small canvas that takes the matter dial's pixel size and is then placed through the same path as the glass balls, so the letters and motion wheels act on it.
 - Over a style sphere the hairs that fall inside it are pushed out along its surface, as a brush splays on a ball.
 - Readings chosen here: the crest's width (about 6 % of the foot) and strength; the brush acts only on the spheres, not on the "style" label.
+
+## The wave's preset, intensity by the hand's height, the sound through a wait (18 Dec 2026)
+
+- His preset for ordinary playing, found on a trial panel of eight sliders (since removed): "width 0.005, tail 0.63, strength 0.51, height 0.6, glow 0.69, tint 0.81, ripple 0.5, speed 0.2" (`WAVE` in `viewer.html`). `SUN.lift` may answer `h`, `g`, `m` (height, glow, share of the sun's colour) beside `a` and `c`.
+- Held and dragged at the foot, sideways scrubs and the hand's height sets one intensity for all eight (`WAVE_LO` to `WAVE_HI`; his bounds: width at most 0.03, strength at least 0.9, height at least 0.5, glow at least 0.55, speed at most 0.5). Readings chosen here: the foot of the picture is the least and half way up the most; let go, the wave eases back to the preset.
+- "when you hit the title moment, keep the ambient sounds and music going": at a wait only the voice stops. The added sound is not pulled back afterwards; it stays ahead by the wait's length (`MOFF`) until a seek.
+- "remove the floating font name": the face's name shows only in the hover box, which also stays up while the die is held or tumbling.
