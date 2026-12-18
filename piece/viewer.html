@@ -396,13 +396,22 @@ body.ready #pc { opacity: 1; }
      the words are in it (SUN.warp is the moment), in the face and the ink of the captions, inside a border after the face's
      play mark. The page's button lies over it, unseen. */
   let LBL = false;
-  function label(cnv, g) { if (!scene || stage.classList.contains("closed")) return; const b = $("styleb"), r = b.getBoundingClientRect(), r0 = cv.getBoundingClientRect(); if (!r.width || !r0.width) return;
-    const kx = scene.W / r0.width, x = (r.left - r0.left) * kx, y = (r.top - r0.top) * kx, w = r.width * kx, h = r.height * kx, fam = ST.font, wt = specW(), pal = scene.pal || {}, ink = pal.ink || "#f6efe4";
+  /* on a phone the card turns over on its way between "style" and the minus mark (18 Dec 2026: "Give it a fun, fluid, dynamic
+     transition first, maybe like a flipping card"): it travels to its new place and size on a small arc with a little
+     overshoot, seen edge-on half way, the other face after that */
+  const LBA = { t0: 0, r: null, was: false, on: false };
+  function label(cnv, g) { if (!scene || stage.classList.contains("closed")) return; const b = $("styleb"), r1 = b.getBoundingClientRect(), r0 = cv.getBoundingClientRect(); if (!r1.width || !r0.width) return;
+    let r = r1, flip = 1, mini = SMALL && styleOn(), lift = 0;
+    if (LBA.on) { const u = LBA.fix != null ? LBA.fix : (performance.now() / 1000 - LBA.t0) / 0.7; if (u >= 1) LBA.on = false; else { const e = u * u * (3 - 2 * u) + 0.09 * Math.sin(Math.PI * u) * Math.sin(Math.PI * 2 * u) * -1, L = (a, c) => a + (c - a) * e;   // eased, running a little past and settling
+        r = { left: L(LBA.r.left, r1.left), top: L(LBA.r.top, r1.top), width: Math.max(4, L(LBA.r.width, r1.width)), height: Math.max(4, L(LBA.r.height, r1.height)) };
+        flip = Math.max(0.03, Math.abs(Math.cos(Math.PI * u))); if (u < 0.5) mini = LBA.was; lift = -Math.sin(Math.PI * u) * 6; dirty = true; } }   // the arc dips into the picture, so the small mark never leaves the top
+    const kx = scene.W / r0.width, x = (r.left - r0.left) * kx, y = (r.top - r0.top - lift) * kx, w = r.width * kx, h = r.height * kx, fam = ST.font, wt = specW(), pal = scene.pal || {}, ink = pal.ink || "#f6efe4";
     let px = h * 0.64; const tw = measure("style", fam, wt, px); if (tw > w * 0.8) px *= w * 0.8 / tw;
     g.save(); g.setTransform(cnv.width / scene.W, 0, 0, cnv.height / scene.H, 0, 0); g.globalAlpha = styleOn() ? 1 : 0.82; g.globalCompositeOperation = "source-over";
+    if (flip < 1) { g.translate(x + w / 2, 0); g.scale(flip, 1); g.translate(-(x + w / 2), 0); }
     const cut = PS.frame(g, PS.markKind(fam), x, y, w, h, ink); if (cut) g.globalCompositeOperation = "destination-out";
     g.fillStyle = ink;
-    if (SMALL && styleOn()) g.fillRect(x + w * 0.27, y + h / 2 - h * 0.055, w * 0.46, h * 0.11);   // minimised: the same border, a minus in it
+    if (mini) g.fillRect(x + w * 0.27, y + h / 2 - h * 0.055, w * 0.46, h * 0.11);   // minimised: the same border, a minus in it
     else { g.textAlign = "center"; g.textBaseline = "middle"; g.font = `${wt} ${px}px "${fam}"`; g.fillText("style", x + w / 2, y + h / 2 + px * 0.04); } g.restore(); }
 
   /* ---------- the pointer as a dandelion clock, on a computer only (18 Dec 2026: "make the mouse render as a dandelion in the same
@@ -568,7 +577,8 @@ body.ready #pc { opacity: 1; }
   /* the balls are as large as lets all of them stand in the picture with no scrolling (Behnam, 18 Dec 2026: "relatively smaller and dynamically sized to fit the window") */
   function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? stage.clientWidth * 0.952 : h * 0.93 - 60, gap = SMALL ? 6 : 8; document.documentElement.style.setProperty("--bsz", Math.max(SMALL ? 30 : 34, Math.min(SMALL ? 60 : 80, Math.floor((avail - (n - 1) * gap) / n))) + "px"); dirty = true; }
   function styleSet(on, quick) { if (!on && sty.contains(document.activeElement)) $("styleb").focus();   // a closed panel holds no focus
-    const was = styleOn(); $("styleb").setAttribute("aria-pressed", String(on)); dirty = true;
+    const was = styleOn(); if (SMALL && on !== was && !(quick || CALM || NOANIM)) { const q = $("styleb").getBoundingClientRect(); LBA.r = { left: q.left, top: q.top, width: q.width, height: q.height }; LBA.was = was; LBA.t0 = performance.now() / 1000; LBA.on = true; }
+    $("styleb").setAttribute("aria-pressed", String(on)); dirty = true;
     if (quick || CALM || NOANIM || on === was) { KA.dir = 0; rowsOf().forEach((r) => { r.style.transform = ""; }); stage.classList.toggle("styled", on); return; }
     KA.t0 = performance.now() / 1000; KA.dir = on ? 1 : -1; if (on) stage.classList.add("styled"); knobStep(KA.t0); }
   $("styleb").onclick = () => styleSet(!styleOn());
@@ -677,7 +687,7 @@ body.ready #pc { opacity: 1; }
   $("gol").textContent = "play"; $("go").disabled = false;
   /* shown only now, whole: the faces are in, the words are laid out and the field has drawn (18 Dec 2026: "ensure the loading page doesn't glitch through multiple formats, but appears/loads intentionally, maybe a slow fade-in, or waiting until fully ready") */
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, flip: LBA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>
