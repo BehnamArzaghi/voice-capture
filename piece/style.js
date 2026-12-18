@@ -509,5 +509,48 @@
       set(i) { cancelAnimationFrame(anim); anim = 0; want = faceOf(i); M = square(want); target = M.slice(); last = i; draw(); }, step(n) { go(want + n); }, redraw() { draw(); } };
   }
 
-  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, mark, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
+
+  /* ---------- a border round a word, in the manner of the face's play mark (Behnam, 18 Dec 2026: "a rectangular border matching
+     whatever style is being used for the playback button"): serif (a hairline box with bar serifs at its corners), pixel (steps,
+     the corners cut), gothic (two rules, diamonds at the corners and the middles), seal (a slab of wax; the word is cut out of
+     it, so it answers true) */
+  function frame(g, kind, x, y, w, h, ink) {
+    g.save(); g.fillStyle = g.strokeStyle = ink; g.lineJoin = "miter"; const u = h; let cut = false;
+    if (kind === "pixel") { const c0 = Math.max(1, u * 0.1), nx = Math.max(6, Math.round(w / c0)), ny = Math.max(4, Math.round(h / c0)), cx = w / nx, cy = h / ny, px = (i, j) => g.fillRect(x + i * cx - 0.3, y + j * cy - 0.3, cx + 0.6, cy + 0.6);
+      for (let i = 1; i < nx - 1; i++) { px(i, 0); px(i, ny - 1); } for (let j = 1; j < ny - 1; j++) { px(0, j); px(nx - 1, j); } }
+    else if (kind === "gothic") { g.lineWidth = u * 0.06; g.strokeRect(x, y, w, h); g.lineWidth = u * 0.028; const d = u * 0.13; g.strokeRect(x + d, y + d, w - 2 * d, h - 2 * d);
+      for (const [a, b] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) diamond(g, a, b, u * 0.13); for (const [a, b] of [[x + w / 2, y], [x + w / 2, y + h], [x, y + h / 2], [x + w, y + h / 2]]) diamond(g, a, b, u * 0.075); }
+    else if (kind === "seal") { g.beginPath(); const n = 72, per = 2 * (w + h);
+      for (let q = 0; q <= n; q++) { let d = q / n * per, px, py; if (d < w) { px = x + d; py = y; } else if (d < w + h) { px = x + w; py = y + d - w; } else if (d < 2 * w + h) { px = x + w - (d - w - h); py = y + h; } else { px = x; py = y + h - (d - 2 * w - h); }
+        const o = u * (0.07 + 0.05 * Math.sin(q * 1.9 + 1) + 0.03 * Math.sin(q * 0.7)), ax = px - (x + w / 2), ay = py - (y + h / 2), l = Math.hypot(ax, ay) || 1; g[q ? "lineTo" : "moveTo"](px + ax / l * o, py + ay / l * o); }
+      g.closePath(); g.fill(); cut = true; }
+    else { g.lineWidth = u * 0.055; g.strokeRect(x, y, w, h); const b = u * 0.2, t = u * 0.075;
+      for (const sx of [0, 1]) for (const sy of [0, 1]) g.fillRect(x + sx * w - b, y + sy * h - t / 2, 2 * b, t); }
+    g.restore(); return cut;
+  }
+  /* ---------- the pointer as a dandelion clock, a seed let go, and a stalk of grass (18 Dec 2026). Glass like the balls: pale,
+     see-through; the page paints them on the field's layer for things */
+  function tuft(g, x, y, a, len, sp) { for (let q = -2; q <= 2; q++) { const b = a + q * sp; g.moveTo(x, y); g.lineTo(x + Math.cos(b) * len, y + Math.sin(b) * len); } }
+  function dandelion(g, o) {
+    const k = o.k, op = o.open, fold = Math.max(0, Math.min(1, (0.8 - op) / 0.5)), N = 18, L = k * (7 + 11 * op), t = o.time || 0;
+    g.save(); g.translate(o.x, o.y); g.lineCap = "round";
+    g.strokeStyle = "rgba(246,239,228,.85)"; g.lineWidth = k * 1.7; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(k * 3 + Math.sin(t * 1.3) * k, k * 16, -k * 6, k * 30); g.stroke();
+    const gr = g.createRadialGradient(0, 0, k, 0, 0, L + k * 5); gr.addColorStop(0, "rgba(255,250,240,.34)"); gr.addColorStop(1, "rgba(255,250,240,0)"); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, L + k * 5, 0, 6.283); g.fill();
+    g.strokeStyle = "rgba(255,250,240,.95)"; g.lineWidth = k * 1.1; g.beginPath();
+    for (let i = 0; i < N; i++) { if (i % 2 && (i >> 1) < (o.lost || 0)) continue;
+      let a = i / N * 6.283 + 0.3 * Math.sin(i * 12.9898) + Math.sin(t * 1.7 + i) * 0.05; const d = Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)); a = -Math.PI / 2 + d * (1 - 0.74 * fold);   // a press folds the hairs upward, as a hand closes
+      const l = L * (0.84 + 0.16 * Math.sin(i * 78.233)), x = Math.cos(a) * l, y = Math.sin(a) * l; g.moveTo(0, 0); g.lineTo(x, y); tuft(g, x, y, a, k * (1.8 + 3 * op) * (1 - 0.6 * fold), 0.44 * (1 - 0.6 * fold)); }
+    g.stroke(); g.fillStyle = "#f6efe4"; g.beginPath(); g.arc(0, 0, k * 2.6, 0, 6.283); g.fill(); g.restore();
+  }
+  function seed(g, x, y, k, rot, al) { g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = Math.max(0, Math.min(1, al)); g.lineCap = "round"; g.strokeStyle = "rgba(255,250,240,.95)"; g.fillStyle = "#f6efe4"; g.lineWidth = k * 1.1;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -k * 10); tuft(g, 0, -k * 10, -Math.PI / 2, k * 5, 0.46); g.stroke(); g.beginPath(); g.ellipse(0, k * 1.2, k * 1.1, k * 2, 0, 0, 6.283); g.fill(); g.restore(); }
+  function stalk(g, x, y0, h, k, o) {
+    if (h < k * 1.5) return; const lean = (o.lean || 0) * h + (o.sway || 0), wb = k * (2.4 + 1.6 * (o.fat == null ? 0.5 : o.fat)), tx = x + lean, ty = y0 - h, cx = x + lean * 0.15, cy = y0 - h * 0.6;
+    g.save(); if (o.glow) { g.shadowColor = o.glow; g.shadowBlur = k * 16; } g.fillStyle = o.fill; g.strokeStyle = o.line; g.lineWidth = k; g.lineJoin = "round";
+    g.beginPath(); g.moveTo(x - wb, y0); g.quadraticCurveTo(cx - wb * 0.7, cy, tx, ty); g.quadraticCurveTo(cx + wb * 0.7, cy, x + wb, y0); g.closePath(); g.fill(); g.stroke();
+    if (h > k * 22) { const s = o.side || 1, bx = x + lean * 0.12, by = y0 - h * 0.36, lx = bx + s * h * 0.24, ly = by - h * 0.28;
+      g.beginPath(); g.moveTo(bx, by + k * 3); g.quadraticCurveTo(bx + s * h * 0.17, by - h * 0.02, lx, ly); g.quadraticCurveTo(bx + s * h * 0.06, by - h * 0.11, bx, by - k * 3); g.closePath(); g.fill(); g.stroke(); }
+    g.restore();
+  }
+  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, mark, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, frame, dandelion, seed, stalk };
 })(window);

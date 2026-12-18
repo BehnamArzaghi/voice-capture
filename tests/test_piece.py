@@ -74,6 +74,8 @@ def main():
     json.dump(E2, open(f"{WORK}/edits2.json", "w"))
     r2 = json.load(open(piece.build(WORK, f"{WORK}/edits2.json", "test-walk-r", BUILT, look="render")["folder"] + "/piece.json"))
     E4 = dict(edits, params=dict(edits["params"], sway=0.6, glow=0.3)); json.dump(E4, open(f"{WORK}/edits4.json", "w"))
+    r5 = json.load(open(piece.build(WORK, f"{WORK}/edits.json", "test-walk-say", BUILT, music_db=-3, says=[W0 + "=" + W0.upper()])["folder"] + "/piece.json")) if (W0 := next((str(w.get("w") or "").strip() for w in json.load(open(rep["folder"] + "/piece.json"))["data"]["words"] if [str(x.get("w") or "").strip() for x in json.load(open(rep["folder"] + "/piece.json"))["data"]["words"]].count(str(w.get("w") or "").strip()) == 1 and str(w.get("w") or "").strip().isalpha()), "")) else None
+    ok(r5 is not None and r5["musicDb"] == -3 and any(str(w.get("w") or "").strip() == W0.upper() and w.get("fixed") for w in r5["data"]["words"]), "--say puts one caption right on the page, --music-db sets the level the music starts at")
     r4 = json.load(open(piece.build(WORK, f"{WORK}/edits4.json", "test-walk-g", BUILT, sets={"glow": 1})["folder"] + "/piece.json"))
     ok(r4["look"]["sway"] == 0 and r4["look"]["glow"] == 1, "sway is held at zero in a piece; --set gives the piece's default its own glow", [r4["look"].get("sway"), r4["look"].get("glow")])
     r3 = json.load(open(piece.build(WORK, f"{WORK}/edits2.json", "test-walk-s", BUILT)["folder"] + "/piece.json"))
@@ -249,8 +251,38 @@ def main():
                 pg.evaluate("document.getElementById('au').play()"); pg.wait_for_timeout(400)
                 ok(pg.evaluate("window.__piece.held") is None and not pg.evaluate("document.getElementById('au').paused"), f"{name}: playing again goes on past the wait")
                 pg.evaluate("window.__piece.piece.waits = []; document.getElementById('au').pause()")
-            pg.keyboard.press("Escape"); pg.wait_for_timeout(250)
-            ok(not pg.evaluate("document.getElementById('stage').classList.contains('styled')"), f"{name}: Esc closes style")
+            # the controls leave upward, the last first, and come down again one after another
+            pg.keyboard.press("Escape"); pg.wait_for_timeout(60)
+            lv = pg.evaluate("[window.__piece.knobs.dir, window.__piece.styleOn(), document.getElementById('stage').classList.contains('styled')]")
+            pg.wait_for_function("!document.getElementById('stage').classList.contains('styled') && !window.__piece.knobs.dir", timeout=8000)
+            ok(lv == [-1, False, True], f"{name}: Esc closes style, the controls leaving before the panel goes", lv)
+            pg.evaluate("document.getElementById('styleb').click()"); pg.wait_for_timeout(40)
+            dn = pg.evaluate("[window.__piece.knobs.dir, Array.from(document.querySelectorAll('#style .pballs, #style .prow, #style .pfonts')).map((r) => parseFloat((r.style.transform.match(/-?[\\d.]+/) || [0])[0]))]")
+            ok(dn[0] == 1 and len(dn[1]) >= 2 and dn[1][-1] < -40 and dn[1][-1] <= dn[1][0], f"{name}: opening style, the controls start above their places, the lower ones further", dn)
+            pg.wait_for_function("!window.__piece.knobs.dir", timeout=8000)
+            ok(pg.evaluate("Array.from(document.querySelectorAll('#style .pballs, #style .prow, #style .pfonts')).every((r) => !r.style.transform)"), f"{name}: and come to rest where they belong")
+            pg.keyboard.press("Escape"); pg.wait_for_function("!document.getElementById('stage').classList.contains('styled')", timeout=8000)
+            # the page is shown whole, the title is in the picture, the grass counts the talk
+            ok(pg.evaluate("document.body.classList.contains('ready') && getComputedStyle(document.getElementById('go')).color === 'rgba(0, 0, 0, 0)'") and pg.evaluate("window.__piece.title().lines.join(' ')") == "Test walk", f"{name}: the page is shown once ready, with the title drawn in the picture")
+            gr = pg.evaluate("(() => { const p = window.__piece, a = document.getElementById('au'); return [p.grass.h ? p.grass.h.length : 0, p.grass.marks.length, a.currentTime / a.duration, p.grass.h ? Array.from(p.grass.h) : []]; })()")
+            ok(gr[0] == 11 and all(0.1 <= v <= 1.001 for v in gr[3]) and gr[3][0] >= gr[3][-1], f"{name}: grass at the foot, the stalks behind the talk grown", gr)
+            rc = pg.evaluate("(() => { const r = document.getElementById('cv').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+            if not mobile:
+                yz = rc[1] + rc[3] * 0.94; pg.mouse.move(rc[0] + rc[2] * 0.3, rc[1] + rc[3] * 0.5); pg.mouse.move(rc[0] + rc[2] * 0.3, yz, steps=2); pg.wait_for_timeout(120)
+                ok(pg.evaluate("window.__piece.seek.near"), "desktop: the pointer near the foot brings up the stalk to drag")
+                pg.mouse.down(); pg.mouse.move(rc[0] + rc[2] * 0.6, yz, steps=4); pg.wait_for_timeout(250); pg.mouse.up(); pg.wait_for_timeout(250)
+                sk = pg.evaluate("(() => { const a = document.getElementById('au'); return a.currentTime / a.duration; })()")
+                ok(abs(sk - (0.6 - 0.07) / 0.86) < 0.03, "desktop: dragging it along the foot moves the talk there", sk)
+                if pg.evaluate("document.getElementById('stage').classList.contains('dnd')"):
+                    pg.mouse.move(rc[0] + rc[2] * 0.85, rc[1] + rc[3] * 0.2); pg.wait_for_timeout(700); o0 = pg.evaluate("window.__piece.dnd.open")
+                    pg.mouse.down(); pg.wait_for_timeout(700); o1 = pg.evaluate("window.__piece.dnd.open"); pg.mouse.up()
+                    pg.evaluate("(() => { const c = document.getElementById('cv'), r = c.getBoundingClientRect(), d = window.__piece.dnd; d.pt = performance.now() / 1000 - 0.02; window.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + d.x + 90, clientY: r.top + d.y, pointerType: 'mouse' })); })()")
+                    ok(pg.evaluate("window.__piece.dnd.on") and 0.6 < o0 < 1.0 and o1 < 0.5 and pg.evaluate("window.__piece.dnd.seeds.length") >= 1 and pg.evaluate("getComputedStyle(document.getElementById('cv')).cursor") == "none",
+                       "desktop: the pointer is a dandelion in the field; a press closes it, a quick move lets a hair go", [o0, o1])
+                    pg.mouse.click(rc[0] + rc[2] * 0.7, rc[1] + rc[3] * 0.5); pg.wait_for_timeout(100)
+                    if not pg.evaluate("document.getElementById('au').paused"): pg.evaluate("document.getElementById('au').pause()")
+            else:
+                ok(not pg.evaluate("document.getElementById('stage').classList.contains('dnd') || window.__piece.dnd.on"), "phone: no dandelion")
             if not mobile:
                 t0 = pg.evaluate("document.getElementById('au').currentTime"); pg.locator("body").press("ArrowRight"); pg.wait_for_timeout(150)
                 ok(abs(pg.evaluate("document.getElementById('au').currentTime") - t0 - 5) < 0.2, "desktop: the right arrow steps 5 s")
