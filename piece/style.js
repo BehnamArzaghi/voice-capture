@@ -60,7 +60,11 @@
   function wheelMix(w, v) { const n = w.at.length - 1, k = clamp(Math.hypot(v ? v[0] : 0, v ? v[1] : 0)); if (k < 1e-4) return { a: 1, b: 1, u: 0, k: 0, n };
     const p = ((Math.atan2(v[0], v[1]) / (2 * Math.PI) * n) % n + n) % n, i = Math.floor(p) % n; return { a: 1 + i, b: 1 + (i + 1) % n, u: p - Math.floor(p), k, n }; }
   const wheelDir = (w, i) => { const a = (i - 1) / (w.at.length - 1) * 2 * Math.PI; return [Math.sin(a), Math.cos(a)]; };   // the way setting i lies
-  const CHOICE = 0.3;   // a choice (a word, not a number) is taken once the pull is this strong
+  const CHOICE = 0.3;
+  function wheelSet(w, v, base) { const s = wheelMix(w, v), o = {}; if (!s.k) return o; const A = w.at[s.a].set, B = w.at[s.b].set;
+    for (const k of Object.keys(A)) { const a = A[k], b = B[k] != null ? B[k] : base[k];
+      if (typeof a === "number" && typeof b === "number") o[k] = lerp(+base[k], lerp(a, b, s.u), s.k); else if (s.k >= CHOICE) o[k] = s.u < 0.5 ? a : b; }
+    return o; }   // a choice (a word, not a number) is taken once the pull is this strong
 
   function compose(P0, st) {
     const VC = root.VC, base = VC.params(P0), P = JSON.parse(JSON.stringify(P0)), fx = { trails: 0, print: 0, stars: 0 }, sun = +base.sun > 0;
@@ -68,9 +72,11 @@
     const put = (k, v) => { if (!sun && k.slice(0, 3) === "sun") return; P[k] = typeof v === "number" && RANGE[k] ? +clamp(v, RANGE[k][0], RANGE[k][1]).toFixed(3) : v; };
     for (const [id, w] of Object.entries(WHEELS)) {
       if (w.sun && !sun) continue;
-      const s = wheelMix(w, (st.wheels || {})[id]), A = w.at[s.a].set, B = w.at[s.b].set; if (!s.k) continue;
-      for (const k of Object.keys(A)) { const a = A[k], b = B[k] != null ? B[k] : base[k], num = typeof a === "number" && typeof b === "number";
-        if (num) put(k, lerp(+base[k], lerp(a, b, s.u), s.k)); else if (s.k >= CHOICE) put(k, s.u < 0.5 ? a : b); }
+      const V = (st.wheels || {})[id] || [0, 0], S1 = wheelSet(w, V, base); let out = S1;
+      if (V.length >= 5 && V[4] > 0.001) { const S0 = wheelSet(w, [V[2], V[3]], base); out = {};   // rolling over the rim: the side it left fades into the side it comes up on
+        for (const k of new Set(Object.keys(S0).concat(Object.keys(S1)))) { const a = S1[k] !== undefined ? S1[k] : base[k], b = S0[k] !== undefined ? S0[k] : base[k];
+          out[k] = typeof a === "number" && typeof b === "number" ? lerp(a, b, V[4]) : V[4] > 0.5 ? b : a; } }
+      for (const k of Object.keys(out)) if (out[k] !== undefined) put(k, out[k]);
     }
     for (const d of DIALS) {
       const v = (st.dials || {})[d.key]; if (v == null || Math.abs(v - 0.5) < 1e-6) continue;
@@ -194,8 +200,10 @@
     const toSquare = (vx, vy) => { const l2 = Math.hypot(vx, vy), li = Math.max(Math.abs(vx), Math.abs(vy)), k = li ? l2 / li : 0; return [vx * k, vy * k]; };
     const unit = (d) => { const l = Math.hypot(d[0], d[1]); return l > 1 ? [d[0] / l, d[1] / l] : [d[0], d[1]]; };
     const val0 = o.value || (W ? [0, 0] : [0.5, 0.5]);
-    let d = W ? unit(val0) : toDisc(val0[0] * 2 - 1, val0[1] * 2 - 1), drag = null, shown = 0, hot = false, anim = 0, wakeUntil = 0;
-    const value = () => (W ? [+d[0].toFixed(3), +d[1].toFixed(3)] : toSquare(d[0], d[1]).map((q) => +clamp((q + 1) / 2).toFixed(3)));
+    const home = W ? [0, 0] : toDisc(val0[0] * 2 - 1, val0[1] * 2 - 1);
+    let d = W ? unit(val0) : home.slice(), drag = null, shown = 0, hot = false, anim = 0, wakeUntil = 0, roll = 0, vel = [0, 0], from = null, fromW = 0;
+    const r3 = (q) => +(+q).toFixed(3) || 0;
+    const value = () => (W ? (from && fromW > 0.001 ? [r3(d[0]), r3(d[1]), r3(from[0]), r3(from[1]), r3(fromW)] : [r3(d[0]), r3(d[1])]) : toSquare(d[0], d[1]).map((q) => +clamp((q + 1) / 2).toFixed(3)));
     /* the name in a wheel's window is one name: it changes once the turn is well past half way between two, and "as made" holds the middle */
     function nameAt(m) { if (m.k < (shown ? 0.1 : 0.16)) return (shown = 0); if (shown !== m.a && shown !== m.b) shown = m.u < 0.5 ? m.a : m.b; else if (shown === m.a && m.u > 0.62) shown = m.b; else if (shown === m.b && m.u < 0.38) shown = m.a; return shown; }
     function ring(n, u, w, al) { g.beginPath(); let pen = false;
@@ -232,15 +240,37 @@
     const wake = () => { if (!o.live) return; wakeUntil = performance.now() + 3400; if (!anim) anim = requestAnimationFrame(loop); };
     const setDisc = (q, tell) => { d = unit(q); draw(); wake(); if (tell) o.onInput(...value()); };
     const ptr = (e) => { const r = el.getBoundingClientRect(), k = SIZE / r.width; return [((e.clientX - r.left) * k - C) / (R * VM), -((e.clientY - r.top) * k - C) / (R * VM)]; };
-    /* a press takes hold of the ball where it is; the face follows the hand by as much as the hand moves. A press with no move turns the face to that spot */
-    el.addEventListener("pointerdown", (e) => { if (e.button) return; drag = { p: ptr(e), d: d.slice(), moved: false }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
+    /* a press takes hold of the ball where it is; the face follows the hand by as much as the hand moves. A press with no move
+       sends the ball back to where it was made (Behnam, 17 Dec 2026: "have clicking always return it to the default"). Let go
+       while the hand is moving and the ball rolls on (his words: "if I drag and release with momentum it will roll around to the
+       opposite side of the circle, blending between the two opposite styles, slowly returning to rest via some physics-simulated
+       slow down"): the face goes over the rim and comes up on the far side, friction slows it. On a wheel the setting it left
+       fades into the one it comes up on over a third of a second; the weather ball has edges to its square, so it rebounds. */
+    const stopRoll = () => { cancelAnimationFrame(roll); roll = 0; from = null; fromW = 0; };
+    function rollOn(v0) { stopRoll(); vel = v0; let last = performance.now();
+      const step = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; let q = [d[0] + vel[0] * dt, d[1] + vel[1] * dt]; const l = Math.hypot(q[0], q[1]);
+        if (l > 1) { const n = [q[0] / l, q[1] / l];
+          if (W) { from = n; fromW = 1; q = [-n[0] * Math.max(0, 2 - l), -n[1] * Math.max(0, 2 - l)]; }
+          else { const vn = vel[0] * n[0] + vel[1] * n[1]; vel = [(vel[0] - 2 * vn * n[0]) * 0.7, (vel[1] - 2 * vn * n[1]) * 0.7]; q = n; } }
+        if (fromW > 0) { fromW = Math.max(0, fromW - dt / 0.33); if (!fromW) from = null; }
+        const f = Math.exp(-dt / 0.85); vel = [vel[0] * f, vel[1] * f]; d = q; draw(); wake(); o.onInput(...value());
+        roll = Math.hypot(vel[0], vel[1]) > 0.06 || fromW > 0 ? requestAnimationFrame(step) : 0; };
+      roll = requestAnimationFrame(step); }
+    function goHome() { stopRoll(); const a = d.slice(), t0 = performance.now();
+      const step = (now) => { const u = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - u, 3); d = [a[0] + (home[0] - a[0]) * e, a[1] + (home[1] - a[1]) * e]; draw(); wake(); o.onInput(...value()); roll = u < 1 ? requestAnimationFrame(step) : 0; };
+      roll = requestAnimationFrame(step); }
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; stopRoll(); const p = ptr(e); drag = { p, d: d.slice(), moved: false, log: [[p, performance.now()]] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
     el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; return; }
-      const p = ptr(e); if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 0.04) return; drag.moved = true; setDisc([drag.d[0] + p[0] - drag.p[0], drag.d[1] + p[1] - drag.p[1]], true); });
-    el.addEventListener("pointerup", (e) => { const q = drag; drag = null; if (q && !q.moved) setDisc(ptr(e), true); });
+      const p = ptr(e); if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 0.04) return; drag.moved = true; drag.log.push([p, performance.now()]); if (drag.log.length > 6) drag.log.shift();
+      setDisc([drag.d[0] + p[0] - drag.p[0], drag.d[1] + p[1] - drag.p[1]], true); });
+    el.addEventListener("pointerup", () => { const q = drag; drag = null; if (!q) return; if (!q.moved) { goHome(); return; }
+      const now = performance.now(), b = q.log[q.log.length - 1], a = q.log.find((k) => b[1] - k[1] <= 160) || b, dt = (b[1] - a[1]) / 1000;
+      if (still || now - b[1] > 140 || dt < 0.012) return; let v = [(b[0][0] - a[0][0]) / dt, (b[0][1] - a[0][1]) / dt]; const sp = Math.hypot(v[0], v[1]);
+      if (sp < 0.9) return; if (sp > 7) v = [v[0] / sp * 7, v[1] / sp * 7]; rollOn(v); });
     for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { drag = null; });
     el.addEventListener("click", (e) => e.stopPropagation());
     el.addEventListener("keydown", (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key];
-      if (e.key === "Home") { e.preventDefault(); setDisc([0, 0], true); return; } if (!m) return; e.preventDefault(); e.stopPropagation();
+      if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); stopRoll(); setDisc(home, true); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); stopRoll();
       if (!W) { const q = e.shiftKey ? 0.25 : 0.05, val = value(), sq = [clamp(val[0] + m[0] * q) * 2 - 1, clamp(val[1] + m[1] * q) * 2 - 1]; setDisc(toDisc(sq[0], sq[1]), true); return; }
       /* a wheel: left and right turn it (Shift: to the next whole setting), up and down are how strongly */
       const mx = wheelMix(W, d), n = mx.n; let k = mx.k, pos = mx.k ? mx.a - 1 + mx.u : 0;
@@ -250,8 +280,8 @@
     el.addEventListener("pointerenter", () => { hot = true; wake(); }); el.addEventListener("pointerleave", () => { hot = false; });
     el.addEventListener("focus", () => { hot = true; wake(); }); el.addEventListener("blur", () => { hot = false; });
     draw();
-    return { node: el, canvas: cv, get value() { return value(); }, get shown() { return shown; },
-      set(a, b) { d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw() { draw(); } };
+    return { node: el, canvas: cv, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, roll(vx, vy) { rollOn([vx, vy]); },
+      set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw() { draw(); } };
   }
 
   /* ---------- the play mark: where the words sit, in the words' ink, drawn into the words' own pass so the field makes it
@@ -369,5 +399,61 @@
     ctx.restore();
   }
 
-  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, ball, pict, wheelMix, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
+
+  /* The faces on a glass drum (Behnam, 18 Dec 2026: "arrayed on a kind of scrolly wheel, where it maintains the same visual
+     style (translucent glass+plus icon) ... allows you to scroll through font options. You can add all the font options since
+     only the adjecent ones will be visible"). A thumbwheel seen edge on: the face in the middle is the one chosen, its
+     neighbours lie foreshortened above and below, the rest are round the back. A drag turns it, let go moving it coasts, and
+     it settles on a face by a spring. A press that does not move: in the middle, back to the face as made; above or below,
+     one step that way. The wheel has no end. o.items = families, o.index, o.home, o.weight(f), o.onInput(i), o.onDraw. */
+  function drum(host, o) {
+    const Wd = o.width || 108, Hd = o.height || 132, dpr = Math.min(2, root.devicePixelRatio || 1), N = o.items.length, STEP = 0.6, RR = Hd * 0.47, PX = RR * STEP;
+    const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches, mod = (i) => ((i % N) + N) % N;
+    const el = document.createElement("div"); el.className = "pball pdrum"; el.tabIndex = 0; el.setAttribute("role", "spinbutton"); el.setAttribute("aria-label", o.label || "face"); el.setAttribute("data-tip", o.tip || ""); el.style.width = Wd + "px"; el.style.height = Hd + "px";
+    const cv = document.createElement("canvas"); cv.width = Wd * dpr; cv.height = Hd * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); el.append(cv); host.append(el);
+    let pos = o.index || 0, vel = 0, target = pos, drag = null, anim = 0, last = mod(Math.round(pos));
+    const body = () => { const x = 5, y = 3, w = Wd - 10, h = Hd - 6, r = Math.min(26, w / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    function draw() {
+      const cx = Wd / 2, cy = Hd / 2; g.clearRect(0, 0, Wd, Hd); g.save(); body();
+      const gl = g.createLinearGradient(0, 0, 0, Hd); gl.addColorStop(0, "rgba(22,14,30,.62)"); gl.addColorStop(0.24, "rgba(120,110,140,.30)"); gl.addColorStop(0.5, "rgba(255,255,255,.34)"); gl.addColorStop(0.76, "rgba(120,110,140,.28)"); gl.addColorStop(1, "rgba(22,14,30,.66)");
+      g.fillStyle = gl; g.fill(); g.clip();
+      for (let j = Math.floor(pos / 0.25 * 1) - 12; j < pos / 0.25 + 12; j++) { const a = (j * 0.25 - pos) * STEP; if (Math.abs(a) > 1.5) continue; const y = cy + RR * Math.sin(a), c = Math.cos(a);   // the ridges of the wheel's rim
+        g.strokeStyle = `rgba(246,239,228,${(0.5 * c * c).toFixed(3)})`; g.lineWidth = Math.max(0.6, 1.4 * c); g.beginPath(); g.moveTo(9, y); g.lineTo(j % 4 ? 14 : 18, y); g.moveTo(Wd - 9, y); g.lineTo(Wd - (j % 4 ? 14 : 18), y); g.stroke(); }
+      const i0 = Math.round(pos); g.textAlign = "center"; g.textBaseline = "middle";
+      for (let k = -2; k <= 2; k++) { const i = i0 + k, a = (i - pos) * STEP; if (Math.abs(a) > 1.45) continue; const c = Math.cos(a), f = o.items[mod(i)], near = Math.max(0, 1 - Math.abs(i - pos));
+        g.save(); g.translate(cx, cy + RR * Math.sin(a)); g.scale(0.72 + 0.28 * c, c); g.globalAlpha = Math.pow(c, 1.5) * (0.5 + 0.5 * near);
+        g.font = `${o.weight ? o.weight(f) : 400} ${Math.round(Hd * 0.27)}px "${f}", Georgia, serif`; g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 5; g.fillStyle = "#fff8ec"; g.fillText("Aa", 0, 1); g.restore(); }
+      g.restore(); body(); g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 1.8; g.stroke();
+      g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 2.4; g.lineCap = "round"; g.beginPath(); g.moveTo(Wd * 0.3, 9); g.quadraticCurveTo(Wd * 0.17, 12, Wd * 0.15, Hd * 0.3); g.stroke();                 // the glass's shine
+      const m = mod(Math.round(pos)); el.setAttribute("aria-valuetext", o.items[m]); if (o.onDraw) o.onDraw();
+    }
+    const tell = () => { const m = mod(Math.round(pos)); if (m !== last) { last = m; o.onInput(m); } };
+    function run() { cancelAnimationFrame(anim); let t0 = performance.now();
+      const step = (now) => { const dt = Math.min(0.05, (now - t0) / 1000); t0 = now;
+        if (target == null) { pos += vel * dt; vel *= Math.exp(-dt / 0.6); if (Math.abs(vel) < 1.6) target = Math.round(pos); }          // coasting, then the spring takes it to a face
+        else { vel += (-90 * (pos - target) - 15 * vel) * dt; pos += vel * dt; if (Math.abs(pos - target) < 0.004 && Math.abs(vel) < 0.05) { pos = target; vel = 0; } }
+        draw(); tell(); anim = pos === target && !vel ? 0 : requestAnimationFrame(step); };
+      anim = requestAnimationFrame(step); }
+    const go = (to, v) => { if (still) { pos = target = to; vel = 0; draw(); tell(); return; } target = to; if (v != null) vel = v; run(); };
+    const nearest = (i) => { const b = Math.round(pos), d = mod(i - b); return b + (d > N / 2 ? d - N : d); };                             // the shorter way round
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; cancelAnimationFrame(anim); anim = 0; const r = el.getBoundingClientRect(); drag = { y: e.clientY, pos, moved: false, at: (e.clientY - r.top) / r.height, log: [[e.clientY, performance.now()]] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; go(Math.round(pos), 0); return; }
+      if (!drag.moved && Math.abs(e.clientY - drag.y) < 4) return; drag.moved = true; drag.log.push([e.clientY, performance.now()]); if (drag.log.length > 6) drag.log.shift();
+      pos = drag.pos - (e.clientY - drag.y) / PX; target = null; draw(); tell(); });
+    el.addEventListener("pointerup", () => { const q = drag; drag = null; if (!q) return;
+      if (!q.moved) { go(q.at < 0.36 ? Math.round(pos) - 1 : q.at > 0.64 ? Math.round(pos) + 1 : nearest(o.home || 0), 0); return; }
+      const now = performance.now(), b = q.log[q.log.length - 1], a = q.log.find((k) => b[1] - k[1] <= 160) || b, dt = (b[1] - a[1]) / 1000;
+      let v = still || now - b[1] > 140 || dt < 0.012 ? 0 : -(b[0] - a[0]) / dt / PX; v = Math.max(-14, Math.min(14, v));
+      if (Math.abs(v) < 1.6) go(Math.round(pos), v); else { vel = v; target = null; run(); } });
+    for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { if (drag) { drag = null; go(Math.round(pos), 0); } });
+    el.addEventListener("wheel", (e) => { e.preventDefault(); go((target == null ? Math.round(pos) : target) + Math.sign(e.deltaY), null); }, { passive: false });
+    el.addEventListener("keydown", (e) => { const m = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+      if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); go(nearest(o.home || 0), 0); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); go((target == null ? Math.round(pos) : target) + m, null); });
+    el.addEventListener("click", (e) => e.stopPropagation());
+    draw();
+    return { node: el, canvas: cv, drum: true, get index() { return mod(Math.round(pos)); }, get turning() { return !!anim; }, spin(v) { vel = v; target = null; run(); },
+      set(i) { cancelAnimationFrame(anim); anim = 0; pos = target = nearest(i); vel = 0; last = mod(pos); draw(); }, step(n) { go((target == null ? Math.round(pos) : target) + n, null); }, redraw() { draw(); } };
+  }
+
+  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, ball, drum, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
 })(window);

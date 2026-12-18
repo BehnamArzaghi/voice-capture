@@ -167,7 +167,7 @@ def build(d, edits, slug, out, title=None, by="Behnam Arzaghi", cover_at=None, a
     at = cover_at if cover_at is not None else max(0.0, first - 0.6)   # the ground at its first hour, before any word: the title sits on it
     cover(P, raw, at, os.path.join(dest, "cover.jpg"))
     made_font = vc_param(P, "font")
-    alts = [f for f in (fonts if fonts is not None else ALT_FONTS) if f != made_font and f in vc.FONT_FILES][:3]   # three other faces a visitor can choose
+    alts = [f for f in (fonts if fonts is not None else list(ALT_FONTS) + [k for k in vc.FONT_FILES if k not in ALT_FONTS]) if f != made_font and f in vc.FONT_FILES]   # the other faces on the wheel: every face there is unless --fonts names them
     fams, faces = list(look_fonts(P)) + alts, []
     for fam, path, w, st in vc.font_faces():
         if fam not in fams:
@@ -211,7 +211,7 @@ def main():
     b = sp.add_parser("build"); b.add_argument("dir"); b.add_argument("edits", nargs="?")
     b.add_argument("--slug", required=True); b.add_argument("--out", required=True); b.add_argument("--title"); b.add_argument("--by", default="Behnam Arzaghi")
     b.add_argument("--cover-at", type=float); b.add_argument("--audio", help="the voice file to use as it is (else master.flac at the studio's noise level)")
-    b.add_argument("--fonts", help="up to three other faces a visitor can choose, comma-separated (default: the first three of ALT_FONTS)")
+    b.add_argument("--fonts", help="the other faces a visitor can choose, comma-separated (default: every face, ALT_FONTS first)")
     b.add_argument("--look", choices=("render", "studio"), default="studio", help="studio: the studio's current look (default); render: the look keys of the edits' render request, when there is one")
     b.add_argument("--sound-from-start", action="store_true", help="with --with-sound: the added sound is heard from the beginning, where the studio's volume line holds it silent at first")
     b.add_argument("--set", action="append", metavar="KEY=NUMBER", help="a value of this piece's default look that differs from the studio's (one of SETTABLE), e.g. --set glow=1")

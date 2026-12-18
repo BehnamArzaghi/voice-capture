@@ -94,9 +94,9 @@
 
   /* ---------- layers: A colour, D light response, F what stands in front of the words (the nearest seed heads) ---------- */
   const mkc = () => doc.createElement('canvas');
-  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), cI = mkc(), view = mkc();
+  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), cI = mkc(), cO = mkc(), view = mkc();
   let gA = cA.getContext('2d'), gD = cD.getContext('2d');
-  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gI = cI.getContext('2d'), gNull = mkc().getContext('2d');
+  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gI = cI.getContext('2d'), gO = cO.getContext('2d'), gNull = mkc().getContext('2d');
   let gl = null, RW = 640, RH = 360, OW = 0, OH = 0;
   const want = { resize: true };
   function resize() {
@@ -210,6 +210,23 @@ float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
 float bayer(vec2 p){ ivec2 i=ivec2(mod(p,4.)); int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(b[i.y*4+i.x])/16.; }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+// things: a layer a page may put in the field beside the words (SUN.things), in its own colours. The two lights fall on it, the
+// mist reaches it, the scene's pixels, colour steps and tint cut it as far as "on words" has them, and the nearest seed heads cross it
+uniform sampler2D uObj; uniform float uObjOn;
+vec3 things(vec3 c){
+  if(uObjOn<.5) return c;
+  vec2 R=mix(1./uTexel,uRes,uTex*.85), ov=mix(v,(floor(v*R)+.5)/R,step(.001,uTex));
+  vec4 ob=texture(uObj,ov); if(ob.a<.004) return c;
+  vec3 al=ob.rgb/max(ob.a,.001); vec2 p=vec2(ov.x*AR,ov.y);
+  float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
+  vec3 oc=mix(al,al*(uAmb*1.6+uL2c.rgb*l2*.9+uL1c.rgb*l1*.28),uLit*.55);
+  float mb=clamp(1.-abs(v.y-uMistY.x)/uMistY.y,0.,1.); oc=mix(oc,uMist.rgb,mb*mb*uMist.a*uLit*.5);
+  if(uTex>0.){
+    float lm=dot(oc,vec3(.299,.587,.114)); vec3 q=mix(vec3(lm),oc,uSat); q*=mix(uTintS,uTintL,smoothstep(0.,.6,lm));
+    q=sqrt(max(q,0.)); q=floor(q*uLevels+.5+(bayer(gl_FragCoord.xy*uRes.x*uTexel.x)-.5)*.4)/uLevels; q*=q; oc=mix(oc,q,uTex);
+  }
+  return mix(c,min(oc,vec3(1.)),ob.a*(1.-texture(uFore,v).a*.6));   // the nearest seed heads cross in front, thinly: a control stays readable
+}
 void main(){
   vec2 sv=vec2(v.x,1.-v.y);                                          // the scene was drawn into a framebuffer: its rows run bottom up
   vec3 bg=texture(uScene,sv).rgb;
@@ -255,7 +272,7 @@ void main(){
                      max(texture(uText,tv+dy).a,texture(uText,tv-dy).a));
     bg=mix(bg,vec3(.048,.025,.073),stroke*min(.88,(uContrast-1.)*.28));
   }
-  if(tx.a<.004&&ia<.004){ o=vec4(bg,1.); return; }
+  if(tx.a<.004&&ia<.004){ o=vec4(things(bg),1.); return; }
   vec2 p=vec2(tv.x*AR,tv.y);
   vec3 alb=tx.rgb/max(tx.a,.001);
   float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
@@ -288,7 +305,7 @@ void main(){
   }
   float fa=texture(uFore,v).a*uDepth;
   float a=tx.a*(1.-uTrans)*(1.-fa);
-  o=vec4(mix(bg,wc,a),1.);
+  o=vec4(things(mix(bg,wc,a)),1.);
 }`;
   const TX = {}, UL = {}, UC = {};
   let prog = null, comp = null, fb = null;
@@ -305,10 +322,10 @@ void main(){
     const tex = (f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return t; };
-    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR); TX.I = tex(gl.LINEAR);
+    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR); TX.I = tex(gl.LINEAR); TX.O = tex(gl.LINEAR);
     fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, TX.scene, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.useProgram(prog); gl.uniform1i(gl.getUniformLocation(prog, 'uA'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uD'), 1);
-    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4); gl.uniform1i(gl.getUniformLocation(comp, 'uInk'), 5);
+    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4); gl.uniform1i(gl.getUniformLocation(comp, 'uInk'), 5); gl.uniform1i(gl.getUniformLocation(comp, 'uObj'), 6);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return true;
   }
@@ -970,8 +987,9 @@ void main(){
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  function wordsPass(tw, th, k) {
+  function wordsPass(tw, th, k, obj) {
     if (view.width !== tw || view.height !== th) { view.width = tw; view.height = th; }
+    if (obj) up(6, TX.O, cO); else { gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TX.O); }
     up(3, TX.T, cT);
     const mode = LETTERS.indexOf(S.letters), mip = mode === 1 || mode === 4;   // stamped and ember read the letters' smaller copies
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mip) gl.generateMipmap(gl.TEXTURE_2D);
@@ -986,7 +1004,7 @@ void main(){
     gl.uniform3f(UCo('uAmb'), a[0], a[1], a[2]); gl.uniform4f(UCo('uMist'), R.mist[0], R.mist[1], R.mist[2], R.mistA);
     gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
     gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
-    gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
+    gl.uniform1f(UCo('uObjOn'), obj ? 1 : 0); gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
     gl.uniform1f(UCo('uCouple'), S.couple); gl.uniform1f(UCo('uGust'), (gustNow() - .4) * S.react); gl.uniform4f(UCo('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
     gl.uniform1f(UCo('uTex'), clamp(S.wordTex, 0, 1)); gl.uniform1f(UCo('uT'), clock); gl.uniform1f(UCo('uLiquid'), mv('liquid')); gl.uniform1f(UCo('uBoil'), mv('boil'));
     gl.uniform1f(UCo('uStep'), bseed % 997); gl.uniform1f(UCo('uLevels'), mv('levels')); gl.uniform1f(UCo('uSat'), pal.sat * (M.sat || 1));
@@ -1094,7 +1112,13 @@ void main(){
     if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
     const boxes = raw(cel ? CELX : gT, scene, t);
     couple(boxes, scene, jump || !!turn);
-    wordsPass(tw, th, k);
+    /* things in the field (SUN.things(g, scene, t), set by a page; the studio sets none): drawn with the words' transform on a
+       layer of their own and joined in the words' pass (see `things` in the shader). It returns true when it drew */
+    let obj = false;
+    if (typeof SUN.things === 'function') { if (cO.width !== tw || cO.height !== th) { cO.width = tw; cO.height = th; }
+      gO.setTransform(1, 0, 0, 1, 0, 0); gO.clearRect(0, 0, tw, th); gO.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
+      try { obj = !!SUN.things(gO, scene, t); } catch (e) { obj = false; } }
+    wordsPass(tw, th, k, obj);
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
     return boxes;
   }
