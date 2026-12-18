@@ -140,10 +140,25 @@ def main():
             pg.mouse.click(w * 0.7, h * 0.5); pg.wait_for_timeout(200)
             ok(pg.evaluate("document.getElementById('au').paused"), f"{name}: a press on the picture pauses")
             pg.wait_for_timeout(400)
-            px = pg.evaluate("(() => { const c = document.createElement('canvas'), s = document.getElementById('cv'); c.width = s.width; c.height = s.height; const g = c.getContext('2d'); window.__piece.style.mark(g, window.__piece.scene, 0); const P = window.__piece.scene.P, d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; })()")
-            ok(px > 50 and pg.evaluate("window.__piece.waiting()") and pg.evaluate("window.__piece.frameErr()") == "", f"{name}: paused, a play mark is drawn in the words' pass", px)
-            kinds = pg.evaluate("['Grenze Gotisch', 'Newsreader', 'Pixelify Sans', 'Jacquard 24'].map((f) => { const c = document.createElement('canvas'); c.width = c.height = 400; const g = c.getContext('2d'); window.__piece.style.mark(g, {W: 400, H: 400, S: 110, P: {font: f, position: 0.5}, pal: {ink: '#fff'}}, 0); const d = g.getImageData(0, 0, 400, 400).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 127) n++; return window.__piece.style.markKind(f) + ':' + n; })")
-            ok(len(set(kinds)) == 4 and len(set(k.split(":")[0] for k in kinds)) == 4 and all(int(k.split(":")[1]) > 2000 for k in kinds), f"{name}: each kind of face has a play mark of its own", kinds)
+            # paused, the play knob stands where the words would: its glass made in the words' pass, its window over it; one play knob, the marks per face retired
+            pk = pg.evaluate("""(() => { const p = window.__piece, a = p.pk.at, n = (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) k++; return k / (c.width * c.height); };
+                return [a ? [a.x, a.y, a.s] : null, p.pk.inWords, n(p.play.glass), n(p.play.win), typeof p.style.mark, typeof p.style.markKind, typeof p.style.playMark]; })()""")
+            ok(pk[0] and pk[1] and pk[0][2] > 20 and pk[2] > 0.08 and pk[3] > 0.02 and pg.evaluate("window.__piece.waiting()") and pg.evaluate("window.__piece.frameErr()") == "", f"{name}: paused, the play knob stands where the words would", pk)
+            ok(pk[4] == "undefined" and pk[5] == "undefined" and pk[6] == "function", f"{name}: one play knob everywhere, the marks per face retired", pk[4:])
+            # the knob that opens the rest is an eye in the place of "style": it looks toward the hand near it, and over it blinks to the word and back
+            ok(pg.evaluate("(() => { const e = window.__piece.eye; return !!e && document.getElementById('styleb').contains(e.node) && getComputedStyle(e.node).pointerEvents === 'none'; })()"), f"{name}: an eye knob lies in the style button")
+            if not mobile:
+                er = pg.evaluate("(() => { const r = window.__piece.eye.node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; })()")
+                pg.mouse.move(er[0] + 150, er[1] + 90, steps=3); pg.wait_for_timeout(700); g1 = pg.evaluate("[window.__piece.eyeState.gx, window.__piece.eyeState.gy]")
+                pg.mouse.move(er[0] + 900, er[1] + 600, steps=3); pg.wait_for_timeout(900); g2 = pg.evaluate("[window.__piece.eyeState.gx, window.__piece.eyeState.gy]")
+                ok(g1[0] > 0.2 and g1[1] < -0.1 and abs(g2[0]) < 0.05 and abs(g2[1]) < 0.05, f"{name}: the eye looks toward the hand near it and lets it go far off", [g1, g2])
+                pg.mouse.move(er[0], er[1], steps=2)
+                try: pg.wait_for_function("window.__piece.eyeState.show === 'word'", timeout=3000); w1 = True
+                except Exception: w1 = False
+                pg.mouse.move(er[0] + 900, er[1] + 600, steps=2)
+                try: pg.wait_for_function("window.__piece.eyeState.show === 'eye' && !window.__piece.eyeState.bl", timeout=5000); w2 = True
+                except Exception: w2 = False
+                ok(w1 and w2 and pg.evaluate("window.__piece.eyeState.n") >= 2, f"{name}: over the eye it blinks to the word 'style', then blinks back", [w1, w2])
             # the words are tugged through a sprung mesh (paused: the play mark stands in for them): they go with the hand, never leave the picture, ring back and creep home
             if pg.evaluate("!!(window.SUN && +window.__piece.scene.P.sun)") and not mobile:
                 box = pg.evaluate("(() => { const r = document.getElementById('cv').getBoundingClientRect(), s = window.__piece.scene, y = s.P.position == null ? 0.5 : +s.P.position; return [r.left + r.width / 2, r.top + r.height * y, r.width, r.height, s.W / r.width]; })()")
@@ -161,7 +176,8 @@ def main():
                 ok(0.05 * far0 < far1 < 0.9 * far0 and pg.evaluate("window.__piece.frameErr()") == "", f"{name}: a second after a long pull part of it is still being given back", [far0, far1])
                 pg.wait_for_function("!window.__piece.mesh.live", timeout=90000)
             # style: the ball (weather and matter), the faces, two wheels
-            pg.click("#styleb"); pg.wait_for_timeout(350)
+            nb = pg.evaluate("window.__piece.eyeState.n || 0"); pg.click("#styleb"); pg.wait_for_timeout(350)
+            ok(pg.evaluate("window.__piece.eyeState.n || 0") > nb, f"{name}: a click on the eye blinks it, and the knobs come down")
             ok(pg.locator("#style .pinfo").count() >= 3 and pg.evaluate("[...document.querySelectorAll('#style .pinfo span')].every((n) => getComputedStyle(n).opacity === '0')") and pg.evaluate("document.querySelectorAll('#style [data-tip].pball').length") == 0, f"{name}: what a control is stands beside it in the clear, unseen until the pointer is on it; no dark tip box")
             ok("Fraunces" in pg.evaluate("getComputedStyle(document.getElementById('styleb')).fontFamily"), f"{name}: the word style is set in the face chosen", pg.evaluate("getComputedStyle(document.getElementById('styleb')).fontFamily"))
             ok(pg.evaluate("document.getElementById('stage').classList.contains('styled')") and pg.locator("#style .pball:not(.pdie):not(.pgoo)").count() == 3 and pg.locator("#style .ds-meter").count() == 0, f"{name}: style opens with three balls and no dials")

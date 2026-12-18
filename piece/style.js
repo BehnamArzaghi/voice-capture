@@ -7,7 +7,7 @@
 
      PieceStyle.compose(P0, state)  -> { P, fx }     state = { dials: {weather, matter, voice}, wheels: {letters, motion}, font }
      PieceStyle.wheel(host, opts)   -> { node, set(pos), redraw() }
-     PieceStyle.mark(g, scene, time)                 the play mark, for the words' pass
+     PieceStyle.playMark(g, r, ink), eye(g, r, o)    the play mark of every play knob; the eye of the knob that opens the rest
      PieceStyle.overlay(ctx, scene, t, fx, boxes, playing) */
 (function (root) {
   "use strict";
@@ -361,83 +361,36 @@
       set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw(t) { draw(t); } };
   }
 
-  /* ---------- the play mark: where the words sit, in the words' ink, drawn into the words' own pass so the field makes it
-     as it makes the letters; it moves by the look's own after-motion. One mark a kind of face (Behnam, 17 Dec 2026: "a
-     different one for each font", after his two sheets of play buttons): gothic (an illuminated roundel), serif (a ring with
-     four cardinal serifs and a serifed triangle), pixel (8-bit steps), seal (a wax seal, the triangle cut out of it) */
-  const MARKS = { "Grenze Gotisch": "gothic", "Jacquard 24": "seal", "Pixelify Sans": "pixel", "Doto": "pixel", "Handjet": "pixel", "Workbench": "pixel", "Silkscreen": "pixel", "Press Start 2P": "pixel", "VT323": "pixel" };
-  function markKind(fam) { return MARKS[fam] || (/gotisch|fraktur|blackletter|unifraktur/i.test(fam || "") ? "gothic" : /pixel|mono|bit/i.test(fam || "") ? "pixel" : "serif"); }
-  function diamond(g, x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill(); }
-  const MARK = {
-    serif(g, R) {
-      g.lineWidth = R * 0.15; g.beginPath(); g.arc(0, 0, R, 0, 2 * Math.PI); g.stroke();
-      for (let q = 0; q < 4; q++) {                      // the four cardinal serifs: a flared stem and a bar
-        g.save(); g.rotate(q * Math.PI / 2); g.beginPath();
-        g.moveTo(-R * 0.1, -R * 1.04); g.quadraticCurveTo(-R * 0.055, -R * 1.14, -R * 0.055, -R * 1.2); g.lineTo(-R * 0.17, -R * 1.2); g.lineTo(-R * 0.17, -R * 1.27);
-        g.lineTo(R * 0.17, -R * 1.27); g.lineTo(R * 0.17, -R * 1.2); g.lineTo(R * 0.055, -R * 1.2); g.quadraticCurveTo(R * 0.055, -R * 1.14, R * 0.1, -R * 1.04); g.closePath(); g.fill(); g.restore();
-      }
-      const x0 = -R * 0.3, x1 = R * 0.5, h = R * 0.47, t = R * 0.055;
-      g.beginPath(); g.moveTo(x0, -h); g.quadraticCurveTo(x0 + (x1 - x0) * 0.5, -h * 0.42, x1, -t * 1.2); g.lineTo(x1, t * 1.2); g.quadraticCurveTo(x0 + (x1 - x0) * 0.5, h * 0.42, x0, h); g.closePath(); g.fill();
-      g.fillRect(x0 - R * 0.13, -h - t, R * 0.3, t * 1.6); g.fillRect(x0 - R * 0.13, h - t * 0.6, R * 0.3, t * 1.6);      // the stem's serifs
-      g.fillRect(x1 - t * 0.2, -R * 0.11, t * 1.3, R * 0.22);                                                              // the tip's
-    },
-    pixel(g, R) {
-      const N = 23, c = 2 * R * 1.08 / N, at = (i) => (i - N / 2) * c;
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-        const x = i - (N - 1) / 2, y = j - (N - 1) / 2, d = Math.hypot(x, y);
-        const ring = d >= 9.1 && d <= 11.05, tri = x >= -3 && x <= 5 && Math.abs(y) <= Math.floor((5 - x) * 0.62 + 0.5);
-        if (ring || tri) g.fillRect(at(i) - 0.5, at(j) - 0.5, c + 1, c + 1);
-      }
-    },
-    gothic(g, R) {
-      g.lineWidth = R * 0.055; g.beginPath(); g.arc(0, 0, R * 1.06, 0, 2 * Math.PI); g.stroke();
-      g.lineWidth = R * 0.08; g.beginPath(); g.arc(0, 0, R * 0.78, 0, 2 * Math.PI); g.stroke();
-      for (let q = 0; q < 16; q++) {                     // the border between the rings: quatrefoils and beads in turn
-        const a = q * Math.PI / 8, x = Math.cos(a) * R * 0.92, y = Math.sin(a) * R * 0.92;
-        if (q % 2) { g.beginPath(); g.arc(x, y, R * 0.045, 0, 2 * Math.PI); g.fill(); }
-        else for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(x + Math.cos(a + k * Math.PI / 2) * R * 0.05, y + Math.sin(a + k * Math.PI / 2) * R * 0.05, R * 0.042, 0, 2 * Math.PI); g.fill(); }
-      }
-      for (let q = 0; q < 4; q++) {                      // the corners of the page: a diamond and two leaves
-        g.save(); g.rotate(Math.PI / 4 + q * Math.PI / 2); diamond(g, 0, -R * 1.27, R * 0.1);
-        for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(sx * R * 0.1, -R * 1.2); g.quadraticCurveTo(sx * R * 0.34, -R * 1.34, sx * R * 0.4, -R * 1.12); g.quadraticCurveTo(sx * R * 0.26, -R * 1.2, sx * R * 0.1, -R * 1.2); g.fill(); }
-        g.restore();
-        g.save(); g.rotate(q * Math.PI / 2); diamond(g, 0, -R * 1.15, R * 0.06); g.restore();
-      }
-      const x0 = -R * 0.3, x1 = R * 0.5, h = R * 0.46;   // the letter: a broad-pen triangle, hollow, a lozenge at its heart
-      g.lineJoin = "miter"; g.miterLimit = 8; g.lineWidth = R * 0.1;
-      g.beginPath(); g.moveTo(x0, -h); g.lineTo(x1, 0); g.lineTo(x0, h); g.closePath(); g.stroke();
-      g.lineWidth = R * 0.045; g.beginPath(); g.moveTo(x0 + R * 0.13, -h * 0.52); g.lineTo(x1 - R * 0.24, 0); g.lineTo(x0 + R * 0.13, h * 0.52); g.closePath(); g.stroke();
-      diamond(g, x0 + R * 0.25, 0, R * 0.07); diamond(g, x0, -h, R * 0.09); diamond(g, x0, h, R * 0.09); diamond(g, x0 - R * 0.02, 0, R * 0.06);
-    },
-    seal(g, R, ink) {
-      const n = Math.ceil(R * 2.7), c = sealC && sealC.width === n ? sealC : (sealC = Object.assign(document.createElement("canvas"), { width: n, height: n })), b = c.getContext("2d");
-      b.setTransform(1, 0, 0, 1, 0, 0); b.globalCompositeOperation = "source-over"; b.clearRect(0, 0, n, n); b.translate(n / 2, n / 2); b.fillStyle = b.strokeStyle = ink; b.lineCap = b.lineJoin = "round";
-      b.beginPath();                                     // the wax: a round that ran unevenly
-      for (let q = 0; q <= 96; q++) { const a = q / 96 * 2 * Math.PI, r = R * (1.1 + 0.05 * Math.sin(a * 7 + 1) + 0.03 * Math.sin(a * 11 + 2) + 0.02 * Math.sin(a * 3)); b[q ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r); }
-      b.closePath(); b.fill();
-      b.globalCompositeOperation = "destination-out";    // the die: a ring, the triangle, pen flourishes
-      b.lineWidth = R * 0.03; b.beginPath(); b.arc(0, 0, R * 0.86, 0, 2 * Math.PI); b.stroke();
-      const x0 = -R * 0.27, x1 = R * 0.5, h = R * 0.45;
-      b.lineWidth = R * 0.075; b.beginPath(); b.moveTo(x0, -h); b.quadraticCurveTo(x0 + R * 0.5, -h * 0.5, x1, 0); b.quadraticCurveTo(x0 + R * 0.5, h * 0.5, x0, h); b.quadraticCurveTo(x0 - R * 0.05, 0, x0, -h); b.stroke();
-      b.lineWidth = R * 0.028;
-      for (const [sx, sy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-        b.beginPath(); for (let q = 0; q <= 40; q++) { const u = q / 40, a = u * 3.6 * Math.PI, r = R * (0.17 - 0.14 * u), x = sx * (R * 0.47 + Math.cos(a) * r * 0.9 - R * (sx > 0 ? 0.12 : 0)), y = sy * (R * 0.52 + Math.sin(a) * r); b[q ? "lineTo" : "moveTo"](x, y); } b.stroke();
-      }
-      g.drawImage(c, -n / 2, -n / 2);
-    },
-  };
-  let sealC = null;
-  /* one play mark at the origin, radius R, in the face's kind and a colour (the knob that begins a piece) */
-  function markAt(g, R, fam, ink) { g.save(); g.fillStyle = g.strokeStyle = ink; g.lineJoin = "round"; MARK[markKind(fam)](g, R, ink); g.restore(); }
-  function mark(g, scene, time) {
-    const P = scene.P, S = scene.S || scene.H * 0.08, cx = scene.W / 2, cy = scene.H > scene.W ? scene.H * (0.15 + 0.5 * (P.position == null ? 0.5 : +P.position)) : scene.H * (P.position == null ? 0.5 : +P.position), live = P.after === "live" ? 1 : 0;
-    const R = S * 1.15, k = 1 + 0.04 * Math.sin(time * 2.2) + 0.06 * (+P.ripple || 0) * live * Math.max(0, Math.sin(time * 5));
-    const dy = Math.sin(time * 1.6) * S * (0.05 + 0.22 * (+P.sway || 0) * live) + Math.sin(time * 31) * S * 0.03 * (+P.shimmer || 0) * live;
-    const pal = scene.pal || {}, glow = (+P.glow || 0) * live * (0.5 + 0.5 * Math.sin(time * 2.6)), ink = glow > 0.5 && pal.accent ? pal.accent : pal.ink || "#f6efe4";
-    g.save(); g.translate(cx, cy + dy); g.scale(k, k); g.globalAlpha = P.after === "breathe" ? 0.75 + 0.25 * Math.sin(time * 2.4) : 1;
-    g.fillStyle = g.strokeStyle = ink; g.lineJoin = "round";
-    MARK[markKind(P.font)](g, R, ink);
-    g.restore();
+  /* ---------- one play mark for every play knob (Behnam, 18 Dec 2026, 4:18 PM: "have all instances of the play button be the new
+     knob version, retire the various stylized versions"): a plain triangle with rounded corners, drawn at the origin, radius r */
+  function playMark(g, r, ink) { g.save(); g.fillStyle = g.strokeStyle = ink || "#fff8ec"; g.lineJoin = "round"; g.lineWidth = r * 0.16;
+    g.beginPath(); g.moveTo(-r * 0.3, -r * 0.44); g.lineTo(r * 0.5, 0); g.lineTo(-r * 0.3, r * 0.44); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+
+  /* ---------- an eye, for the knob that opens the controls (same day: "have the inner gradient look like an eye that, when the
+     cursor gets close will look toward the cursor ... when you hover over the eye knob it blinks and is replaced with the word
+     \"style\""). Drawn at the origin in a window of radius r: the sky's own colours for the lids, an opening between them
+     (open 0..1), and in it the eye (sclera, an iris in the sky's gradient, the pupil, a glint), its iris off centre by
+     (lx, ly), -1..1; or, with o.word, the word in its stead. The lids' edges are drawn last, so a shut eye is a line. */
+  const mixHex = (a, b, u) => "#" + [1, 3, 5].map((i) => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), u)).toString(16).padStart(2, "0")).join("");
+  function eye(g, r, o) {
+    const open = clamp(o.open == null ? 1 : o.open), wide = o.word ? 0.8 : 0.58, aw = r * 0.96, ah = r * wide * open;
+    const lens = (h) => { g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, -2 * h, aw, 0); g.quadraticCurveTo(0, 2 * h, -aw, 0); g.closePath(); };
+    const lid = g.createLinearGradient(0, -r, 0, r); lid.addColorStop(0, SKY[0]); lid.addColorStop(1, SKY[1]); g.fillStyle = lid; g.fillRect(-r, -r, 2 * r, 2 * r);   // the lids: the sky's upper colours,
+    g.fillStyle = "rgba(14,8,24,.3)"; g.fillRect(-r, -r, 2 * r, 2 * r);                                                                                     // a shade deeper
+    if (ah > 0.4) { g.save(); lens(ah); g.clip();
+      if (o.word) { sky(g, -r, -r, 2 * r, 2 * r); if (o.drawWord) o.drawWord(g, r); }
+      else { const ix = (o.lx || 0) * r * 0.26, iy = -(o.ly || 0) * r * 0.2, ri = r * 0.44;
+        const sc = g.createRadialGradient(0, -ah * 0.3, r * 0.1, 0, 0, aw); sc.addColorStop(0, "#fbf4ee"); sc.addColorStop(1, mixHex("#d9cfe0", SKY[0], 0.3)); g.fillStyle = sc; g.fillRect(-r, -r, 2 * r, 2 * r);
+        const ir = g.createRadialGradient(ix, iy, ri * 0.15, ix, iy, ri); ir.addColorStop(0, SKY[2]); ir.addColorStop(0.55, SKY[1]); ir.addColorStop(1, SKY[0]);
+        g.fillStyle = ir; g.beginPath(); g.arc(ix, iy, ri, 0, 2 * Math.PI); g.fill();
+        g.strokeStyle = "rgba(20,10,30,.55)"; g.lineWidth = Math.max(1, r * 0.05); g.stroke();
+        g.fillStyle = "#140a14"; g.beginPath(); g.arc(ix, iy, ri * (o.pupil || 0.42), 0, 2 * Math.PI); g.fill();
+        g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.arc(ix - ri * 0.32, iy - ri * 0.34, ri * 0.15, 0, 2 * Math.PI); g.fill();
+        g.fillStyle = "rgba(14,8,24,.22)"; g.fillRect(-r, -ah, 2 * r, ah * 0.32); }                                      // the upper lid's shadow
+      g.restore(); }
+    g.save(); g.lineCap = "round"; g.strokeStyle = "#fff4e4"; const h = Math.max(ah, 0.01);
+    g.lineWidth = Math.max(1.2, r * 0.09); g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, -2 * h, aw, 0); g.stroke();
+    g.lineWidth = Math.max(1, r * 0.05); g.globalAlpha = 0.8; g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, 2 * h, aw, 0); g.stroke(); g.restore();
   }
 
   /* ---------- overlays: drawn over the finished frame, in the canvas's own pixels */
@@ -537,24 +490,6 @@
   }
 
 
-  /* ---------- a border round a word, in the manner of the face's play mark (Behnam, 18 Dec 2026: "a rectangular border matching
-     whatever style is being used for the playback button"): serif (a hairline box with bar serifs at its corners), pixel (steps,
-     the corners cut), gothic (two rules, diamonds at the corners and the middles), seal (a slab of wax; the word is cut out of
-     it, so it answers true) */
-  function frame(g, kind, x, y, w, h, ink) {
-    g.save(); g.fillStyle = g.strokeStyle = ink; g.lineJoin = "miter"; const u = h; let cut = false;
-    if (kind === "pixel") { const c0 = Math.max(1, u * 0.1), nx = Math.max(6, Math.round(w / c0)), ny = Math.max(4, Math.round(h / c0)), cx = w / nx, cy = h / ny, px = (i, j) => g.fillRect(x + i * cx - 0.3, y + j * cy - 0.3, cx + 0.6, cy + 0.6);
-      for (let i = 1; i < nx - 1; i++) { px(i, 0); px(i, ny - 1); } for (let j = 1; j < ny - 1; j++) { px(0, j); px(nx - 1, j); } }
-    else if (kind === "gothic") { g.lineWidth = u * 0.06; g.strokeRect(x, y, w, h); g.lineWidth = u * 0.028; const d = u * 0.13; g.strokeRect(x + d, y + d, w - 2 * d, h - 2 * d);
-      for (const [a, b] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) diamond(g, a, b, u * 0.13); for (const [a, b] of [[x + w / 2, y], [x + w / 2, y + h], [x, y + h / 2], [x + w, y + h / 2]]) diamond(g, a, b, u * 0.075); }
-    else if (kind === "seal") { g.beginPath(); const n = 72, per = 2 * (w + h);
-      for (let q = 0; q <= n; q++) { let d = q / n * per, px, py; if (d < w) { px = x + d; py = y; } else if (d < w + h) { px = x + w; py = y + d - w; } else if (d < 2 * w + h) { px = x + w - (d - w - h); py = y + h; } else { px = x; py = y + h - (d - 2 * w - h); }
-        const o = u * (0.07 + 0.05 * Math.sin(q * 1.9 + 1) + 0.03 * Math.sin(q * 0.7)), ax = px - (x + w / 2), ay = py - (y + h / 2), l = Math.hypot(ax, ay) || 1; g[q ? "lineTo" : "moveTo"](px + ax / l * o, py + ay / l * o); }
-      g.closePath(); g.fill(); cut = true; }
-    else { g.lineWidth = u * 0.055; g.strokeRect(x, y, w, h); const b = u * 0.2, t = u * 0.075;
-      for (const sx of [0, 1]) for (const sy of [0, 1]) g.fillRect(x + sx * w - b, y + sy * h - t / 2, 2 * b, t); }
-    g.restore(); return cut;
-  }
   /* ---------- the pointer as a dandelion clock, a seed let go, and a stalk of grass (18 Dec 2026). Glass like the balls: pale,
      see-through; the page paints them on the field's layer for things */
   function tuft(g, x, y, a, len, sp) { for (let q = -2; q <= 2; q++) { const b = a + q * sp; g.moveTo(x, y); g.lineTo(x + Math.cos(b) * len, y + Math.sin(b) * len); } }
@@ -583,5 +518,5 @@
       g.beginPath(); g.moveTo(bx, by + k * 3); g.quadraticCurveTo(bx + s * h * 0.17, by - h * 0.02, lx, ly); g.quadraticCurveTo(bx + s * h * 0.06, by - h * 0.11, bx, by - k * 3); g.closePath(); g.fill(); g.stroke(); }
     g.restore();
   }
-  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, mark, markAt, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, skySet, skyGet: () => SKY.slice(), frame, dandelion, seed, stalk };
+  root.PieceStyle = { DIALS, WHEELS, TUGS, ENERGY, compose, playMark, eye, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky, skySet, skyGet: () => SKY.slice(), dandelion, seed, stalk };
 })(window);
