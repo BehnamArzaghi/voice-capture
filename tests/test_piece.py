@@ -107,6 +107,9 @@ def main():
             pg.goto(base + "/index.html"); pg.wait_for_function("window.__piece && !document.getElementById('go').disabled", timeout=30000)
             ok(pg.inner_text("#oh") == "Test walk" and "min" in pg.inner_text("#oby").lower(), f"{name}: the opening shows the title and the length")
             pg.wait_for_timeout(500); pg.screenshot(path=f"{OUT}/piece-{name}-open.png")
+            # the subtitle and the knob's line of words each lie on a plate like a knob's note; the private sliders show only when asked for
+            pg.wait_for_function("window.__piece.plates().length === 2", timeout=6000)
+            pl = pg.evaluate("window.__piece.plates()"); ok(len(pl) == 2 and all(p[2] > 40 and p[3] > 8 for p in pl) and pg.evaluate("!document.querySelector('[data-tune]')") and pg.evaluate("window.__piece.tune.fill") > 0, f"{name}: the subtitle and the hint each have a plate, and no sliders show", pl)
             ok(all(u.startswith(base) or u.startswith("data:") or u.startswith("blob:") for u in reqs), f"{name}: every request stays in the piece's folder", [u for u in reqs if not u.startswith(base)][:3])
             box = pg.evaluate("(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.width, r.height, innerWidth, innerHeight]; })()")
             ok(((box[0] >= box[2] - 1 and box[1] >= box[3] - 1 and (abs(box[0] - box[2]) < 2 or abs(box[1] - box[3]) < 2)) if mobile else (box[0] <= box[2] + 1 and box[1] <= box[3] + 1)) and abs(box[0] / box[1] - (9 / 16 if mobile else 16 / 9)) < 0.02, f"{name}: the picture fits the window at its shape (tall on a phone held upright)", box)
@@ -178,6 +181,14 @@ def main():
             # style: the ball (weather and matter), the faces, two wheels
             nb = pg.evaluate("window.__piece.eyeState.n || 0"); pg.click("#styleb"); pg.wait_for_timeout(350)
             ok(pg.evaluate("window.__piece.eyeState.n || 0") > nb, f"{name}: a click on the eye blinks it, and the knobs come down")
+            # the knobs going by spin the eye; it slows to rest, blinks a few times, looks to one side and the other, and is the hand's again
+            dz = pg.evaluate("!!window.__piece.eyeState.dz"); m1 = pg.evaluate("Math.hypot(window.__piece.eyeState.gx, window.__piece.eyeState.gy)")
+            xs = []
+            for _ in range(40):
+                pg.wait_for_timeout(100); xs.append(pg.evaluate("window.__piece.eyeState.dz ? window.__piece.eyeState.gx : null"))
+                if xs[-1] is None: break
+            tail = [x for x in xs[-12:] if x is not None]
+            ok(dz and m1 > 0.3 and xs[-1] is None and pg.evaluate("window.__piece.eyeState.n || 0") >= nb + 4 and tail and min(tail) < -0.3 and max(tail) > 0.3, f"{name}: the knobs spin the eye, which comes to rest, blinks three times and looks to both sides", [dz, round(m1, 2), len(xs)])
             ok(pg.locator("#style .pinfo").count() >= 3 and pg.evaluate("[...document.querySelectorAll('#style .pinfo span')].every((n) => getComputedStyle(n).opacity === '0')") and pg.evaluate("document.querySelectorAll('#style [data-tip].pball').length") == 0, f"{name}: what a control is stands beside it in the clear, unseen until the pointer is on it; no dark tip box")
             ok("Fraunces" in pg.evaluate("getComputedStyle(document.getElementById('styleb')).fontFamily"), f"{name}: the word style is set in the face chosen", pg.evaluate("getComputedStyle(document.getElementById('styleb')).fontFamily"))
             ok(pg.evaluate("document.getElementById('stage').classList.contains('styled')") and pg.locator("#style .pball:not(.pdie):not(.pgoo)").count() == 3 and pg.locator("#style .ds-meter").count() == 0, f"{name}: style opens with three balls and no dials")

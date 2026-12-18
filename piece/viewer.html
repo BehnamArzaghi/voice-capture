@@ -451,11 +451,22 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      drawn where the captions are drawn, so the field makes them as it makes the words: lit, cut to its grain, pushed by its
      wind; the grass and the mist keep a little off them (the boxes handed back). They ride slowly of their own as well. */
   const TL = { key: "" };
+  /* The subtitle and the knob's line of words each lie on a plate like the one a knob's note has (Behnam, 18 Dec 2026, 4:49 PM:
+     "the text that says spin me is, alas, almost completely illegible. Can you have both it and the subtitle render inside the
+     same type and style as the modal hover object _but_ keep its same font, and still be responsive to the environment?"): the
+     note's dark glass, pale edge and pale ink, the title's own face, painted in the words' pass so the field still makes and
+     moves them. TUNE holds what he may want to set by hand ("give me a simple sliders (not for public interface, just to use)
+     to adjust any relevant parameters around border, opacity, size, etc"): the sliders show only with ?tune=1 and keep nothing. */
+  const TUNE = { fill: 0.42, border: 1.2, edge: 1, radius: 6, pad: 0.5, ink: 1, sub: 1, hint: 1 };
+  const TUNES = [["fill", "plate opacity", 0, 1, 0.01], ["border", "border width", 0, 5, 0.1], ["edge", "border opacity", 0, 1, 0.01], ["radius", "corner", 0, 30, 0.5], ["pad", "padding", 0, 1.5, 0.01], ["ink", "text opacity", 0.2, 1, 0.01], ["sub", "subtitle size", 0.5, 2, 0.01], ["hint", "hint size", 0.5, 2.5, 0.01]];
+  function plate(g, x0, y0, x1, y1, px, a, u) { const p = TUNE.pad * px; if (TUNE.fill <= 0 && TUNE.border <= 0) return; g.save(); g.globalAlpha = a; g.beginPath();
+    if (g.roundRect) g.roundRect(x0 - p * 1.25, y0 - p, x1 - x0 + p * 2.5, y1 - y0 + 2 * p, TUNE.radius * u); else g.rect(x0 - p * 1.25, y0 - p, x1 - x0 + p * 2.5, y1 - y0 + 2 * p);
+    if (TUNE.fill > 0) { g.fillStyle = `rgba(24,14,40,${TUNE.fill})`; g.fill(); } if (TUNE.border > 0 && TUNE.edge > 0) { g.lineWidth = TUNE.border * u; g.strokeStyle = `rgba(246,239,228,${TUNE.edge})`; g.stroke(); } g.restore(); }
   function wrapTo(text, fam, wt, px, maxW) { const lines = []; let ln = ""; for (const w of String(text).split(/\s+/)) { const t2 = ln ? ln + " " + w : w; if (ln && measure(t2, fam, wt, px) > maxW) { lines.push(ln); ln = w; } else ln = t2; } if (ln) lines.push(ln); return lines; }
-  function titleLay() { const fam = ST.font, wt = specW(), key = [scene.W, scene.H, fam, wt, VIS.f.toFixed(3)].join("|"); if (TL.key === key) return TL;
+  function titleLay() { const fam = ST.font, wt = specW(), key = [scene.W, scene.H, fam, wt, VIS.f.toFixed(3), TUNE.sub].join("|"); if (TL.key === key) return TL;
     const maxW = scene.W * 0.84 * VIS.f; let px = Math.min(scene.H * 0.135, scene.W * 0.16), lines = wrapTo(PIECE.title, fam, wt, px, maxW);
     for (let q = 0; q < 12 && (lines.length > 3 || lines.some((l) => measure(l, fam, wt, px) > maxW)); q++) { px *= 0.92; lines = wrapTo(PIECE.title, fam, wt, px, maxW); }
-    const sub = PIECE.subtitle ? PIECE.subtitle.charAt(0).toUpperCase() + PIECE.subtitle.slice(1) : "", spx = Math.max(px * 0.36, scene.H * 0.03), subs = sub ? wrapTo(sub, fam, wt, spx, maxW) : [];
+    const sub = PIECE.subtitle ? PIECE.subtitle.charAt(0).toUpperCase() + PIECE.subtitle.slice(1) : "", spx = Math.max(px * 0.36, scene.H * 0.03) * TUNE.sub, subs = sub ? wrapTo(sub, fam, wt, spx, maxW) : [];
     return Object.assign(TL, { key, fam, wt, px, lines, spx, subs }); }
   /* The knob that begins (Behnam, 18 Dec 2026: first "an object like one of the knobs that you can spin ... in the place where the
      play button was ... after a second, say, spin me to begin"; then "the color around the play button, can it be the same type
@@ -506,19 +517,23 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   function hintNow() { const now = performance.now() / 1000; HINT.t0 = Math.min(HINT.t0, now - 1.6); dirty = true; }
   function titleDraw(g, now) { const L = titleLay(), W = scene.W, H = scene.H, pal = scene.pal || {}, ink = pal.ink || "#f6efe4", S = scene.S || H * 0.08, R = S * 1.15 * 0.5, lh = L.px * 1.06, sh = L.spx * 1.3;
     const th = L.lines.length * lh + (L.subs.length ? L.px * 0.3 + L.subs.length * sh : 0) + L.px * 0.55 + R * 2.6, mv = CALM ? 0 : 1; let y = H * 0.43 - th / 2; const boxes = [], drawn = [];
-    const fade = exiting(now) ? 1 - c01((now - EXIT.t0) / EXIT.dur) : 1; EXIT.a = fade;
+    const fade = exiting(now) ? 1 - c01((now - EXIT.t0) / EXIT.dur) : 1; EXIT.a = fade; TL.plates = [];
     g.save(); g.globalAlpha = fade; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = pal.accent || ink;
     L.lines.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + i * 0.9) * L.px * 0.045, dx = mv * Math.sin(now * 0.47 + i * 1.7) * L.px * 0.03, w = measure(l, L.fam, L.wt, L.px); g.font = `${L.wt} ${L.px}px "${L.fam}"`;
       g.fillText(l, W / 2 + dx, y + lh / 2 + dy); drawn.push({ t: l, x: W / 2 + dx, y: y + lh / 2 + dy, px: L.px }); boxes.push({ x: W / 2 - w / 2, y: y + lh * 0.1, w, h: lh * 0.8 }); y += lh; });
-    if (L.subs.length) { y += L.px * 0.3; g.font = `${L.wt} ${L.spx}px "${L.fam}"`;
+    const u1 = W / Math.max(1, stage.clientWidth), INK = "#fffaf0";   // one CSS pixel, in the picture's units
+    if (L.subs.length) { y += L.px * 0.3; const sw = Math.max(...L.subs.map((l) => measure(l, L.fam, L.wt, L.spx)));
+      plate(g, W / 2 - sw / 2, y + sh * 0.12, W / 2 + sw / 2, y + L.subs.length * sh - sh * 0.12, L.spx, fade, u1); TL.plates = [[W / 2 - sw / 2, y, sw, L.subs.length * sh]];
+      g.font = `${L.wt} ${L.spx}px "${L.fam}"`; g.fillStyle = INK; g.globalAlpha = fade * TUNE.ink;
       L.subs.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + 2.4 + i * 0.9) * L.spx * 0.07, w = measure(l, L.fam, L.wt, L.spx); g.fillText(l, W / 2, y + sh / 2 + dy); drawn.push({ t: l, x: W / 2, y: y + sh / 2 + dy, px: L.spx }); boxes.push({ x: W / 2 - w / 2, y: y + sh * 0.1, w, h: sh * 0.8 }); y += sh; }); }
     y += L.px * 0.55 + R * 1.3;
     const kpx = stage.clientWidth / W, gosn = Math.max(64, Math.round(R * 2.9 * kpx)), br = gosn / 2 / kpx;      // the knob's radius in the picture
     /* the words beside the knob, a second after the page is ready; under it where the window is tall */
     const ha = c01((now - HINT.t0 - 1) / 0.7); let hb = null;
-    if (ha > 0 && !$("go").disabled) { const hp = Math.max(L.spx * 0.66, H * 0.022), tall = H > W, hx = tall ? W / 2 : W / 2 + br + hp * 0.9, hy = tall ? y + br + hp * 1.15 : y + mv * Math.sin(now * 0.8 + 4) * hp * 0.08;
-      g.font = `${L.wt} ${hp}px "${L.fam}"`; g.textAlign = tall ? "center" : "left"; g.globalAlpha = ha * fade; g.fillText(HINT.txt, hx, hy);
-      const hw = measure(HINT.txt, L.fam, L.wt, hp); hb = tall ? [hx - hw / 2, hy - hp, hx + hw / 2, hy + hp] : [hx, hy - hp, hx + hw, hy + hp]; }
+    if (ha > 0 && !$("go").disabled) { const hp = Math.max(L.spx / TUNE.sub * 0.66, H * 0.022) * TUNE.hint, tall = H > W, hx = tall ? W / 2 : W / 2 + br + hp * (0.9 + TUNE.pad * 1.25), hy = tall ? y + br + hp * 1.15 : y + mv * Math.sin(now * 0.8 + 4) * hp * 0.08;
+      const hw = measure(HINT.txt, L.fam, L.wt, hp); hb = tall ? [hx - hw / 2, hy - hp, hx + hw / 2, hy + hp] : [hx, hy - hp, hx + hw, hy + hp];
+      plate(g, hb[0], hy - hp * 0.62, hb[2], hy + hp * 0.62, hp, ha * fade, u1); (TL.plates = TL.plates || []).push([hb[0], hy - hp * 0.62, hw, hp * 1.24]);
+      g.font = `${L.wt} ${hp}px "${L.fam}"`; g.textAlign = tall ? "center" : "left"; g.fillStyle = INK; g.globalAlpha = ha * fade * TUNE.ink; g.fillText(HINT.txt, hx, hy); }
     g.restore();
     let x0 = W, y0 = H, x1 = 0, y1 = 0; for (const b of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
     if (hb) { x0 = Math.min(x0, hb[0]); y0 = Math.min(y0, hb[1]); x1 = Math.max(x1, hb[2]); y1 = Math.max(y1, hb[3]); }
@@ -551,15 +566,26 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      other knobs drop as before"). The knob turns its face toward the hand as a ball does, so the eye moves over the sphere;
      the iris goes the same way inside it. On a phone with the knobs out it sits shut in the corner, a line across it. */
   let eyeBall = null, playBall = null;
-  const EYE = { born: null, c: 1, show: "eye", bl: null, wordAt: 0, gx: 0, gy: 0, open: 1, shut: 0, at: 0, ptr: null, last: "", r: null }, EYE_FORM = 3.6;
+  const EYE = { born: null, c: 1, show: "eye", bl: null, wordAt: 0, gx: 0, gy: 0, open: 1, shut: 0, at: 0, ptr: null, last: "", r: null }, EYE_FORM = 3.6, DZ_T = 2.2, DZ_B = [0.15, 0.48, 1.3];
+  function dizzy(dir) { EYE.dz = { t0: performance.now() / 1000, dir, a0: Math.atan2(EYE.gx, EYE.gy), k: 0 }; EYE.spins = (EYE.spins || 0) + 1; }
   function blink(to, dur) { EYE.bl = { t0: performance.now() / 1000, dur: CALM ? 0.01 : dur || 0.3, to }; EYE.n = (EYE.n || 0) + 1; }
-  function eyeStep(now) { if (!eyeBall || !scene) return; if (stage.classList.contains("closed")) { EYE.born = null; EYE.show = "eye"; EYE.bl = null; return; }
+  function eyeStep(now) { if (!eyeBall || !scene) return; if (stage.classList.contains("closed")) { EYE.born = null; EYE.show = "eye"; EYE.bl = null; EYE.dz = null; return; }
     if (EYE.born == null) EYE.born = now; const dt = Math.min(0.1, now - (EYE.at || now)); EYE.at = now;
     EYE.c = EYE.fix != null ? EYE.fix : CALM || NOANIM ? 1 : clampN((now - EYE.born) / EYE_FORM, 0, 1);   // fix: a test holds it part formed
     let tx = 0, ty = 0; const r = eyeBall.node.getBoundingClientRect(), P = EYE.ptr;   // the hand near: the eye goes to it, by more the further off it is, and lets it go past a reach
     if (P && r.width > 20 && (P.touch ? now - P.t < 1.5 : P.on) && !(SMALL && styleOn())) { const dx = P.x - (r.left + r.width / 2), dy = P.y - (r.top + r.height / 2), D = Math.hypot(dx, dy), near = Math.max(280, r.width * 5);
       if (D > 1 && D < near) { const m = Math.min(1, D / (r.width * 1.4)) * 0.8 * (1 - clampN((D - near * 0.7) / (near * 0.3), 0, 1)); tx = dx / D * m; ty = -dy / D * m; } }
-    const f = CALM ? 1 : 1 - Math.exp(-dt / 0.09); EYE.gx += (tx - EYE.gx) * f; EYE.gy += (ty - EYE.gy) * f;
+    /* the knobs going by spin it (Behnam, 18 Dec 2026, 4:44 PM: "when the other knobs whiz by, can the eyeball get spun by them then
+       slowly return to rest, blinking a few times and taking a quick shake/look side to side, like it's ... regaining its
+       bearings"): the iris whirls round the eye, slower and nearer the middle over DZ_T s; then three blinks, a look to one
+       side and the other between them, and it is the hand's again */
+    let quickLook = false, whirl = false;
+    if (EYE.dz) { const D = EYE.dz, u = now - D.t0;
+      if (u < DZ_T) { const q = 1 - u / DZ_T, a = D.a0 + D.dir * 18 * DZ_T / 3 * (1 - q * q * q), m = 0.85 * Math.pow(q, 1.3); EYE.gx = m * Math.sin(a); EYE.gy = m * Math.cos(a); whirl = true; }
+      else { const w = u - DZ_T; tx = w > 0.7 && w < 0.92 ? -0.75 : w >= 0.92 && w < 1.14 ? 0.75 : 0; ty = 0; quickLook = true;
+        if (D.k < DZ_B.length && w > DZ_B[D.k] && !EYE.bl) { blink("eye", 0.2); D.k++; }
+        if (w > 1.7 && !EYE.bl) EYE.dz = null; } }
+    if (!whirl) { const f = CALM ? 1 : 1 - Math.exp(-dt / (quickLook ? 0.045 : 0.09)); EYE.gx += (tx - EYE.gx) * f; EYE.gy += (ty - EYE.gy) * f; }
     let open = 1; if (EYE.bl) { const u = (now - EYE.bl.t0) / EYE.bl.dur; if (u >= 1) EYE.bl = null; else { open = Math.abs(Math.cos(Math.PI * u)); if (u >= 0.5 && EYE.bl.to && EYE.show !== EYE.bl.to) { EYE.show = EYE.bl.to; if (EYE.show === "word") EYE.wordAt = now; } } }
     if (!EYE.bl && EYE.show === "word" && now - EYE.wordAt > 1.6) blink("eye", 0.3);   // "then blinks again after a second or two": the eye comes back
     const st = SMALL && styleOn() ? 1 : 0; EYE.shut += (st - EYE.shut) * (CALM ? 1 : 1 - Math.exp(-dt / 0.12)); if (Math.abs(st - EYE.shut) < 0.002) EYE.shut = st;
@@ -791,6 +817,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
     if (SMALL && on !== was && !(quick || CALM || NOANIM)) { const q = (eyeBall ? eyeBall.node : $("styleb")).getBoundingClientRect(); LBA.r = { left: q.left, top: q.top, width: q.width, height: q.height }; LBA.was = was; LBA.t0 = performance.now() / 1000; LBA.on = true; }
     $("styleb").setAttribute("aria-pressed", String(on)); dirty = true; if (!on) sty.querySelectorAll(".pball.tipped").forEach((b) => b.classList.remove("tipped"));
     if (quick || CALM || NOANIM || on === was) { KA.dir = 0; rowsOf().forEach((r) => { r.style.transform = ""; }); stage.classList.toggle("styled", on); return; }
+    dizzy(on ? 1 : -1);   // the knobs whiz by and spin the eye
     KA.t0 = performance.now() / 1000; KA.dir = on ? 1 : -1; if (on) stage.classList.add("styled"); knobStep(KA.t0); }
   $("styleb").onclick = () => styleSet(!styleOn());
   /* weather across, matter up: one ball, turned by hand; the small sky in its window shows where its face now points */
@@ -901,7 +928,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   playBall = PS.ball(document.createElement("div"), { size: BSZ, value: [0.5, 0.5], label: "play", window: playWin, onDraw: () => { dirty = true; }, onInput: () => {} });
   eyeBall = PS.ball($("styleb"), { size: BSZ, value: [0.5, 0.5], al: 44, label: "style", window: eyeWin, onDraw: () => { dirty = true; }, onInput: () => {} });
   { const n = eyeBall.node; n.classList.add("peye"); n.tabIndex = -1; n.removeAttribute("role"); n.removeAttribute("aria-label"); n.setAttribute("aria-hidden", "true");
-    $("styleb").addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch" && !EYE.bl && EYE.show === "eye") blink("word", 0.3); }); }
+    $("styleb").addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch" && !EYE.bl && !EYE.dz && EYE.show === "eye") blink("word", 0.3); }); }
   { const gn = goBall.node; let gd = null; gn.id = "gob"; gn.setAttribute("role", "button");
     const sp = (e) => { const r = cv.getBoundingClientRect(); return [scene.W / (r.width || 1), scene.H / (r.height || 1)]; };
     gn.addEventListener("pointerdown", (e) => { if (e.button || !scene) return; gd = { x: e.clientX, y: e.clientY, moved: false, k: sp(e) }; });
@@ -916,7 +943,16 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   HINT.t0 = performance.now() / 1000; $("gol").textContent = "play"; $("go").disabled = false;
   /* shown only now, whole: the faces are in, the words are laid out and the field has drawn (18 Dec 2026: "ensure the loading page doesn't glitch through multiple formats, but appears/loads intentionally, maybe a slow fade-in, or waiting until fully ready") */
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
-  window.__piece = { vis: VIS, begin, jiggle, titleBoxes: () => TL.boxes || [], hint: HINT, puff: () => PUFF, exit: EXIT, get go() { return goBall; }, get eye() { return eyeBall; }, get play() { return playBall; }, eyeState: EYE, pk: PK, blink, get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, flip: LBA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
+  if (/[?&]tune=1/.test(location.search)) { const box = document.createElement("div"), out = document.createElement("textarea");
+    box.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:99;background:rgba(20,14,30,.88);color:#f6efe4;font:11px/1.3 ui-monospace,monospace;padding:8px 10px;border:1px solid #f6efe4;border-radius:6px;display:grid;gap:3px;width:250px;-webkit-user-select:text;user-select:text";
+    out.readOnly = true; out.rows = 3; out.style.cssText = "width:100%;font:10px ui-monospace,monospace;background:#0b0a09;color:#f6efe4;border:1px solid #665;resize:none;-webkit-user-select:text;user-select:text";
+    const show = () => { out.value = JSON.stringify(TUNE); };
+    for (const [k, name, lo, hi, st] of TUNES) { const l = document.createElement("label"), r = document.createElement("input"), n = document.createElement("span"); l.style.cssText = "display:grid;grid-template-columns:92px 1fr 34px;gap:6px;align-items:center";
+      r.type = "range"; r.min = lo; r.max = hi; r.step = st; r.value = TUNE[k]; r.dataset.tune = k; n.textContent = TUNE[k]; l.append(name, r, n); box.append(l);
+      r.oninput = () => { TUNE[k] = +r.value; n.textContent = r.value; show(); dirty = true; }; }
+    for (const ev of ["pointerdown", "click", "keydown"]) box.addEventListener(ev, (e) => e.stopPropagation());
+    show(); box.append("settings (copy these back):", out); document.body.append(box); }
+  window.__piece = { tune: TUNE, plates: () => TL.plates || [], vis: VIS, begin, jiggle, titleBoxes: () => TL.boxes || [], hint: HINT, puff: () => PUFF, exit: EXIT, get go() { return goBall; }, get eye() { return eyeBall; }, get play() { return playBall; }, eyeState: EYE, pk: PK, blink, get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, flip: LBA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>

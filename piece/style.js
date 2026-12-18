@@ -369,7 +369,7 @@
   /* ---------- an eye, for the knob that opens the controls (same day: "have the inner gradient look like an eye that, when the
      cursor gets close will look toward the cursor ... when you hover over the eye knob it blinks and is replaced with the word
      \"style\""). Drawn at the origin in a window of radius r: the sky's own colours for the lids, an opening between them
-     (open 0..1), and in it the eye (sclera, an iris in the sky's gradient, the pupil, a glint), its iris off centre by
+     (open 0..1), and in it the eye (flat: a white, an iris in one of the sky's colours, the pupil, a glint), its iris off centre by
      (lx, ly), -1..1; or, with o.word, the word in its stead. The lids' edges are drawn last, so a shut eye is a line. */
   const mixHex = (a, b, u) => "#" + [1, 3, 5].map((i) => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), u)).toString(16).padStart(2, "0")).join("");
   function eye(g, r, o) {
@@ -379,18 +379,17 @@
     g.fillStyle = "rgba(14,8,24,.3)"; g.fillRect(-r, -r, 2 * r, 2 * r);                                                                                     // a shade deeper
     if (ah > 0.4) { g.save(); lens(ah); g.clip();
       if (o.word) { sky(g, -r, -r, 2 * r, 2 * r); if (o.drawWord) o.drawWord(g, r); }
-      else { const ix = (o.lx || 0) * r * 0.26, iy = -(o.ly || 0) * r * 0.2, ri = r * 0.44;
-        const sc = g.createRadialGradient(0, -ah * 0.3, r * 0.1, 0, 0, aw); sc.addColorStop(0, "#fbf4ee"); sc.addColorStop(1, mixHex("#d9cfe0", SKY[0], 0.3)); g.fillStyle = sc; g.fillRect(-r, -r, 2 * r, 2 * r);
-        const ir = g.createRadialGradient(ix, iy, ri * 0.15, ix, iy, ri); ir.addColorStop(0, SKY[2]); ir.addColorStop(0.55, SKY[1]); ir.addColorStop(1, SKY[0]);
-        g.fillStyle = ir; g.beginPath(); g.arc(ix, iy, ri, 0, 2 * Math.PI); g.fill();
-        g.strokeStyle = "rgba(20,10,30,.55)"; g.lineWidth = Math.max(1, r * 0.05); g.stroke();
-        g.fillStyle = "#140a14"; g.beginPath(); g.arc(ix, iy, ri * (o.pupil || 0.42), 0, 2 * Math.PI); g.fill();
-        g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.arc(ix - ri * 0.32, iy - ri * 0.34, ri * 0.15, 0, 2 * Math.PI); g.fill();
-        g.fillStyle = "rgba(14,8,24,.22)"; g.fillRect(-r, -ah, 2 * r, ah * 0.32); }                                      // the upper lid's shadow
+      else { const ix = (o.lx || 0) * r * 0.3, iy = -(o.ly || 0) * r * 0.22, ri = r * 0.46;
+        /* flat shapes, as a drawn eye has (Behnam, 18 Dec 2026, 4:44 PM: "slightly less... lifelike? A little bit more in a simplified,
+           animated style"): one white, one iris colour, a large pupil, one round glint; no gradients, no lid shadow */
+        g.fillStyle = "#fbf4ee"; g.fillRect(-r, -r, 2 * r, 2 * r);
+        g.fillStyle = mixHex(SKY[1], SKY[2], 0.3); g.beginPath(); g.arc(ix, iy, ri, 0, 2 * Math.PI); g.fill();
+        g.strokeStyle = "#1c1024"; g.lineWidth = Math.max(1.2, r * 0.07); g.stroke();
+        g.fillStyle = "#1c1024"; g.beginPath(); g.arc(ix, iy, ri * (o.pupil || 0.52), 0, 2 * Math.PI); g.fill();
+        g.fillStyle = "#ffffff"; g.beginPath(); g.arc(ix - ri * 0.34, iy - ri * 0.36, ri * 0.2, 0, 2 * Math.PI); g.fill(); }
       g.restore(); }
     g.save(); g.lineCap = "round"; g.strokeStyle = "#fff4e4"; const h = Math.max(ah, 0.01);
-    g.lineWidth = Math.max(1.2, r * 0.09); g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, -2 * h, aw, 0); g.stroke();
-    g.lineWidth = Math.max(1, r * 0.05); g.globalAlpha = 0.8; g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, 2 * h, aw, 0); g.stroke(); g.restore();
+    g.lineWidth = Math.max(1.4, r * 0.1); g.lineJoin = "round"; g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, -2 * h, aw, 0); g.quadraticCurveTo(0, 2 * h, -aw, 0); g.closePath(); g.stroke(); g.restore();   // one even line round the eye
   }
 
   /* ---------- overlays: drawn over the finished frame, in the canvas's own pixels */
