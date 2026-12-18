@@ -78,9 +78,10 @@ body.ready #pc { opacity: 1; }
   #style .pwheels { flex-direction: row; gap: 6px; } #style .pballs, #style .pfonts, #style .prow { gap: 6px; }
   .pinfo { left: 0; top: calc(var(--bsz, 56px) + 12px); transform: none; }
   /* with the controls out, "style" is a small mark with a minus at the edge and the row takes its line (18 Dec 2026, from his phone: "just into a little minimize dot (like the circle w a minus) so the knobs aren't pushed down in the frame") */
-  #style { top: 3.2%; padding-left: calc(2.4% + 34px); padding-top: 0; }
-  #styleb[aria-pressed="true"] { left: 2.4%; width: 28px; height: 28px; top: calc(3.2% + (var(--bsz, 52px) - 28px) / 2); }
-  #styleb[aria-pressed="true"]::after { content: ""; position: absolute; inset: -9px -4px; } }
+  #style { top: calc(1% + 20px); padding-left: 2.4%; padding-top: 0; }
+  /* then smaller and further out of the way: "About 1/4 it's current size and more in the top left" (half as wide, half as tall, in the corner) */
+  #styleb[aria-pressed="true"] { left: 1.2%; top: 0.8%; width: 14px; height: 14px; }
+  #styleb[aria-pressed="true"]::after { content: ""; position: absolute; inset: -6px -14px -6px -6px; } }
 #stage { cursor: pointer; }
 /* on a computer the pointer is a dandelion painted in the field (DND); the arrow is put away */
 @media (hover: hover) and (pointer: fine) { #stage.infield.dnd, #stage.infield.dnd * { cursor: none !important; } }
@@ -565,7 +566,7 @@ body.ready #pc { opacity: 1; }
   const sty = $("style"), meters = {}, wheels = {}, SMALL = window.matchMedia("(max-aspect-ratio: 3/4)").matches, BSZ = 96; let faces = null, tugBall = null, musicBall = null;   // BSZ: the size a ball is drawn at; the page shows it at --bsz
   for (const ev of ["pointerover", "pointerout", "focusin", "focusout"]) sty.addEventListener(ev, () => { dirty = true; });
   /* the balls are as large as lets all of them stand in the picture with no scrolling (Behnam, 18 Dec 2026: "relatively smaller and dynamically sized to fit the window") */
-  function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? stage.clientWidth * 0.952 - 34 : h * 0.93 - 60, gap = SMALL ? 6 : 8; document.documentElement.style.setProperty("--bsz", Math.max(SMALL ? 30 : 34, Math.min(SMALL ? 60 : 80, Math.floor((avail - (n - 1) * gap) / n))) + "px"); dirty = true; }
+  function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? stage.clientWidth * 0.952 : h * 0.93 - 60, gap = SMALL ? 6 : 8; document.documentElement.style.setProperty("--bsz", Math.max(SMALL ? 30 : 34, Math.min(SMALL ? 60 : 80, Math.floor((avail - (n - 1) * gap) / n))) + "px"); dirty = true; }
   function styleSet(on, quick) { if (!on && sty.contains(document.activeElement)) $("styleb").focus();   // a closed panel holds no focus
     const was = styleOn(); $("styleb").setAttribute("aria-pressed", String(on)); dirty = true;
     if (quick || CALM || NOANIM || on === was) { KA.dir = 0; rowsOf().forEach((r) => { r.style.transform = ""; }); stage.classList.toggle("styled", on); return; }
