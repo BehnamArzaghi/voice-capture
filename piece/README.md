@@ -137,3 +137,13 @@ His words: "ensure the loading page doesn't glitch through multiple formats, but
 - `--music-db DB` writes `piece.musicDb`: the level the added sound starts at (gain, or the element's volume where there is no Web Audio route). Miracles: `--music-db -3`.
 - `--say "AS SHOWN=AS SAID"`: one caption put right on the page only (same number of words, shown once), as a studio correction would be. The studio's transcript is not changed. Miracles: `--say "them urologizing=the mere-ologizing?"`.
 - Readings chosen by Claude: eleven stalks; the title in the accent colour; the border's four shapes; the subtitle's first letter in capitals.
+
+## The talk's place as a wave in the grass, the dandelion in the field's wind (18 Dec 2026)
+
+His words: the stalks "look too outside of the texture of the rest of the grass"; "a single stalk slides back and forth, which is exactly what I don't want"; it should work "kind of like 'the wave' in a stadium"; the dandelion's sway should feel like "the grass and text sway/react to cursor movement"; it should be "effected by the stylizing of the whole space", smaller, its stalk moving, and "deform like how a brush would" over the style knobs.
+
+- On the Sunset ground nothing is drawn over the grass. The page sets `SUN.lift(x, layer)` (a hook in `sunset.js`, inert when unset) and the field's own blades near the talk's place stand a little taller, warmer and brighter: a soft crest that travels with the talk. Each wait's place (`piece.waits`) keeps an orange lift once reached. The pointer at the foot widens and brightens the crest; press and drag there seeks. The glass stalks remain only for a ground with no grass.
+- The subtitle takes the title's colour (the palette's accent).
+- The dandelion uses the field's cursor-wind figures (full at 1.4 picture heights a second, rising in 0.3 s, falling in 0.9 s). Hairs bend each by their own amount; the stem's foot swings against the head. It is drawn at 0.8 of its earlier size, into a small canvas that takes the matter dial's pixel size and is then placed through the same path as the glass balls, so the letters and motion wheels act on it.
+- Over a style sphere the hairs that fall inside it are pushed out along its surface, as a brush splays on a ball.
+- Readings chosen here: the crest's width (about 6 % of the foot) and strength; the brush acts only on the spheres, not on the "style" label.

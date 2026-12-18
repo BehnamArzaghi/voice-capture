@@ -355,10 +355,10 @@ body.ready #pc { opacity: 1; }
   function things(g, sc, t) {
     const r0 = cv.getBoundingClientRect(), kx = scene.W / r0.width, ky = scene.H / r0.height, now = performance.now() / 1000;
     let n = grassDraw(g, kx, now); if (stage.classList.contains("styled")) for (const b of BALLS().concat(FLATS())) { const r = b.node.getBoundingClientRect(); if (!r.width) continue; const pd = (b.pad || 0) * r.width; paintBall(g, b, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t); n++; }
-    n += dndDraw(g, kx, now);
+    n += dndDraw(g, kx, now, t);
     return n > 0;
   }
-  if (window.SUN && SUNNY) { SUN.things = things; SUN.warp = warp; stage.classList.add("infield"); }
+  if (window.SUN && SUNNY) { SUN.things = things; SUN.warp = warp; SUN.lift = lift; stage.classList.add("infield"); }
 
 
   /* ---------- the opening (Behnam, 18 Dec 2026: "when it does load, can the page immediately be live, with the title and
@@ -377,7 +377,7 @@ body.ready #pc { opacity: 1; }
     g.save(); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = pal.accent || ink;
     L.lines.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + i * 0.9) * L.px * 0.045, dx = mv * Math.sin(now * 0.47 + i * 1.7) * L.px * 0.03, w = measure(l, L.fam, L.wt, L.px); g.font = `${L.wt} ${L.px}px "${L.fam}"`;
       g.fillText(l, W / 2 + dx, y + lh / 2 + dy); boxes.push({ x: W / 2 - w / 2, y: y + lh * 0.1, w, h: lh * 0.8 }); y += lh; });
-    if (L.subs.length) { y += L.px * 0.3; g.fillStyle = ink; g.font = `${L.wt} ${L.spx}px "${L.fam}"`;
+    if (L.subs.length) { y += L.px * 0.3; g.font = `${L.wt} ${L.spx}px "${L.fam}"`;
       L.subs.forEach((l, i) => { const dy = mv * Math.sin(now * 0.8 + 2.4 + i * 0.9) * L.spx * 0.07, w = measure(l, L.fam, L.wt, L.spx); g.fillText(l, W / 2, y + sh / 2 + dy); boxes.push({ x: W / 2 - w / 2, y: y + sh * 0.1, w, h: sh * 0.8 }); y += sh; }); }
     g.restore(); y += L.px * 0.55 + R * 1.3;
     const ay = anchorY(); g.save(); g.translate(W / 2, y); g.scale(0.5, 0.5); g.translate(-W / 2, -ay); PS.mark(g, scene, now); g.restore();
@@ -402,27 +402,50 @@ body.ready #pc { opacity: 1; }
      gesture"; of a phone: "remove the dandelion element from the phone entirely"). Painted on the field's layer for things, as
      the balls are. Places are in the page's pixels from the picture's corner. */
   const FINE = window.matchMedia("(hover: hover) and (pointer: fine)").matches, CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const DND = { on: false, x: 0, y: 0, pt: 0, sp: 0, open: 0.8, v: 0, hot: false, down: false, lost: 0, seeds: [], shedAt: 0, at: 0 };
+  const DND = { on: false, x: 0, y: 0, pt: 0, sp: 0, open: 0.8, v: 0, hot: false, down: false, lost: 0, seeds: [], shedAt: 0, at: 0, vx: 0, vy: 0, bx: 0, by: 0, wx: 0, wy: 0 };
   const DNDOK = FINE && SUNNY && !!window.SUN; if (DNDOK) stage.classList.add("dnd");
   const dndTarget = () => (DND.down ? 0.3 : DND.hot ? 1.3 : 0.8);
-  const dndLive = () => DND.seeds.length > 0 || DND.lost > 0 || (DND.on && (Math.abs(DND.v) > 0.02 || Math.abs(dndTarget() - DND.open) > 0.01));
+  const dndLive = () => DND.seeds.length > 0 || DND.lost > 0 || (DND.on && (Math.hypot(DND.wx, DND.wy) > 0.01 || Math.abs(DND.v) > 0.02 || Math.abs(dndTarget() - DND.open) > 0.01));
   function dndMove(e) { if (!DNDOK || !scene || e.pointerType === "touch") return; const r = cv.getBoundingClientRect(), now = performance.now() / 1000, x = e.clientX - r.left, y = e.clientY - r.top, dt = Math.max(0.004, now - DND.pt);
-    if (DND.on && dt < 0.2) { const vx = (x - DND.x) / dt, vy = (y - DND.y) / dt; DND.sp += (Math.hypot(vx, vy) - DND.sp) * 0.5;
+    if (DND.on && dt < 0.2) { const vx = (x - DND.x) / dt, vy = (y - DND.y) / dt; DND.sp += (Math.hypot(vx, vy) - DND.sp) * 0.5; DND.vx += (vx / r.height - DND.vx) * 0.35; DND.vy += (vy / r.height - DND.vy) * 0.35;
       if (!CALM && DND.sp > 1100 && now - DND.shedAt > 0.09 && DND.seeds.length < 40) { DND.shedAt = now; const n = DND.sp > 2600 ? 3 : DND.sp > 1800 ? 2 : 1;      // a quick move lets a hair go, or more
         for (let i = 0; i < n; i++) { const a = Math.random() * 6.283; DND.seeds.push({ x: x + Math.cos(a) * 12, y: y + Math.sin(a) * 12, vx: vx * 0.2 + Math.cos(a) * 30, vy: vy * 0.2 + Math.sin(a) * 30 - 10, t0: now, life: 3.2 + Math.random() * 2.4, ph: Math.random() * 6.283 }); }
-        DND.lost = Math.min(8, DND.lost + n); } } else DND.sp = 0;
+        DND.lost = Math.min(8, DND.lost + n); } } else { DND.sp = 0; DND.vx = DND.vy = 0; }
     DND.on = x >= 0 && y >= 0 && x <= r.width && y <= r.height; DND.x = x; DND.y = y; DND.pt = now;
     DND.hot = !!(e.target.closest && e.target.closest(".pball, #styleb, a, #go")) || SEEK.near || SEEK.drag || onWords(e); dirty = true; }
   window.addEventListener("pointermove", dndMove);
   stage.addEventListener("pointerdown", (e) => { if (e.pointerType !== "touch") { DND.down = true; dirty = true; } }, true);
   for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => { DND.down = false; dirty = true; });
   document.documentElement.addEventListener("pointerleave", () => { DND.on = false; dirty = true; });
-  function dndDraw(g, k, now) { if (!DNDOK) return 0; const dt = Math.min(0.05, now - (DND.at || now)); DND.at = now; let n = 0;
+  /* it is made as everything in the field is (18 Dec 2026: "the rendering of the dandelion also needs to be effected by the stylizing
+     of the whole space, it also looks unchanged by changes to the style knob"): drawn on a canvas of its own and put in the
+     field through paintBall, so the letters' wheel stamps, sows, inks or lights it and the motion wheel moves it with the voice,
+     as they do the balls; the matter dial cuts it into coarser pixels, the weather dial puts wind in its hairs */
+  /* the balls the dandelion is on or beside, from its own middle (18 Dec 2026: "have the dandelion deform when you hover it over the
+     style knobs, deform like how a brush would when moving it over some sphere or object") */
+  function brushOn(dpr) { if (!stage.classList.contains("styled")) return []; const r0 = cv.getBoundingClientRect(), a = [];
+    for (const b of BALLS()) { const r = b.node.getBoundingClientRect(); if (!r.width) continue; const x = r.left + r.width / 2 - r0.left - DND.x, y = r.top + r.height / 2 - r0.top - DND.y, R = r.width / 2; if (Math.hypot(x, y) < R + 46) a.push({ x: x * dpr, y: y * dpr, r: R * dpr }); }
+    DND.touch = a.length; return a; }
+  const DNC = { canvas: document.createElement("canvas"), flat: true, unit: 0, d: document.createElement("canvas") };
+  function dndDraw(g, k, now, t) { if (!DNDOK) return 0; const dt = Math.min(0.05, now - (DND.at || now)); DND.at = now; let n = 0;
     DND.v += ((dndTarget() - DND.open) * 320 - DND.v * 20) * dt; DND.open = clampN(DND.open + DND.v * dt, 0.1, 1.7); DND.lost = Math.max(0, DND.lost - dt * 0.6);   // a spring: it opens and closes with a little give
+    /* the hairs lean as the grass and the words do under the hand (18 Dec 2026: "have the movement of the cursor on desktop sway the
+       dandelion hairs"; "have the feel of the dandelion sway feel similar to the way (sensitivity/speed, etc) of the grass and text
+       sway/react to cursor movement"): the field's own model of the cursor as moving air (sunset.js, stir and windTick), with its
+       numbers: the hand's speed in picture heights a second, eased by 0.35 a move; a wind along it that is full at 1.4 heights
+       a second, comes up in 0.3 s and dies away in 0.9 s. The hairs lean with it, to about 10 px at full wind. */
+    { const sp = Math.hypot(DND.vx, DND.vy), kk = !CALM && now - DND.pt < 0.12 && sp > 0.12 ? Math.min(1, sp / 1.4) / sp : 0, a = 1 - Math.exp(-dt / (kk ? 0.3 : 0.9)), wd = CALM ? 0 : clampN(ST.dials.weather, 0, 1);
+      DND.wx += (DND.vx * kk - DND.wx) * a; DND.wy += (DND.vy * kk - DND.wy) * a;
+      DND.bx = DND.wx * 13 + wd * 2.5 * (Math.sin(now * 1.9) + 0.5 * Math.sin(now * 4.3 + 1)); DND.by = DND.wy * 13; }
     for (const s of DND.seeds) { s.vx += (Math.sin(now * 0.7 + s.ph) * 14 + 8 - s.vx) * dt * 1.4; s.vy += (-9 + Math.sin(now * 1.1 + s.ph * 2) * 6 - s.vy) * dt * 1.4; s.x += s.vx * dt; s.y += s.vy * dt; }
     DND.seeds = DND.seeds.filter((s) => now - s.t0 < s.life);
     for (const s of DND.seeds) { PS.seed(g, s.x * k, s.y * k, k, clampN(s.vx * 0.012, -0.9, 0.9), (1 - (now - s.t0) / s.life) * 3); n++; }
-    if (DND.on) { PS.dandelion(g, { x: DND.x * k, y: DND.y * k, k, open: DND.open, lost: Math.floor(DND.lost), time: CALM ? 0 : now }); n++; }
+    if (DND.on) { const dpr = Math.min(2, window.devicePixelRatio || 1), cw = 136, ch = 124, ox = 68, oy = 62, c = DNC.canvas; if (c.width !== cw * dpr) { c.width = cw * dpr; c.height = ch * dpr; }
+      const q = c.getContext("2d"); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, c.width, c.height); PS.dandelion(q, { x: ox * dpr, y: oy * dpr, k: dpr * 0.8, open: DND.open, lost: Math.floor(DND.lost), time: CALM ? 0 : now, bend: [DND.bx, DND.by], balls: brushOn(dpr) });
+      const cell = Math.round((1 + Math.max(0, ST.dials.matter - 0.5) * 8) * dpr);   // matter above as made: coarser
+      if (cell > dpr) { const d = DNC.d; d.width = Math.ceil(c.width / cell); d.height = Math.ceil(c.height / cell); const dq = d.getContext("2d"); dq.clearRect(0, 0, d.width, d.height); dq.drawImage(c, 0, 0, d.width, d.height);
+        q.clearRect(0, 0, c.width, c.height); q.imageSmoothingEnabled = false; q.drawImage(d, 0, 0, d.width * cell, d.height * cell); q.imageSmoothingEnabled = true; }
+      DNC.unit = 34 * dpr; DNC.cell = cell; paintBall(g, DNC, (DND.x - ox) * k, (DND.y - oy) * k, cw * k, ch * k, t || 0); n++; }
     return n; }
 
   /* ---------- where the talk is: grass at the foot of the picture (18 Dec 2026: "a transparent silhouette (same embedded styling as
@@ -436,17 +459,29 @@ body.ready #pc { opacity: 1; }
      dragged left or right it takes the talk with it, and the others grow or sink to follow. */
   const GR = { n: 11, h: null, sd: [], marks: [], live: false, at: 0, x0: 0.07, xw: 0.86, zone: 0.86 }, SEEK = { near: false, a: 0, drag: false, p: 0, moved: false, id: null, at: 0 };
   const durNow = () => au.duration || PIECE.duration || 1, progNow = () => (SEEK.drag && SEEK.moved ? SEEK.p : clampN(au.currentTime / durNow(), 0, 1));
-  function grassDraw(g, k, now) { if (!scene || stage.classList.contains("closed")) { GR.live = false; return 0; } const N = GR.n, p = progNow();
+  function grassDraw(g, k, now) { if (!scene || stage.classList.contains("closed")) { GR.live = false; return 0; } const N = GR.n, p = progNow(), draw = !hasSun();   // on the Sunset ground the field's own grass shows the place (lift); these glass stalks are for a plain ground
     if (!GR.h) { GR.h = new Float32Array(N); let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); for (let i = 0; i < N; i++) GR.sd.push([rnd(), rnd(), rnd(), rnd()]);
       GR.marks = (PIECE.waits || []).map((w) => ({ p: clampN(VC.outTime(w, cuts()) / durNow(), 0, 1), h: 0 })); }
     const dt = Math.min(0.1, now - (GR.at || now)); GR.at = now; const f = 1 - Math.exp(-dt / 0.7), x0 = scene.W * GR.x0, xw = scene.W * GR.xw, y0 = scene.H * 1.004, Hm = Math.min(scene.H * 0.15, 112 * k), mv = CALM ? 0 : 1; let live = false;
     for (let i = 0; i < N; i++) { const tg = 0.12 + 0.88 * clampN(p * N - i, 0, 1), q = GR.sd[i]; GR.h[i] += (tg - GR.h[i]) * f; if (Math.abs(tg - GR.h[i]) > 0.004) live = true;
-      PS.stalk(g, x0 + xw * (i + 0.5 + (q[0] - 0.5) * 0.5) / N, y0, Hm * GR.h[i] * (0.7 + 0.3 * q[1]), k, { lean: (q[2] - 0.5) * 0.5, sway: mv * Math.sin(now * 0.8 + i * 1.7) * Hm * 0.05 * GR.h[i], side: q[3] > 0.5 ? 1 : -1, fat: q[1], fill: "rgba(246,239,228,.3)", line: "rgba(255,250,240,.75)" }); }
+      if (draw) PS.stalk(g, x0 + xw * (i + 0.5 + (q[0] - 0.5) * 0.5) / N, y0, Hm * GR.h[i] * (0.7 + 0.3 * q[1]), k, { lean: (q[2] - 0.5) * 0.5, sway: mv * Math.sin(now * 0.8 + i * 1.7) * Hm * 0.05 * GR.h[i], side: q[3] > 0.5 ? 1 : -1, fat: q[1], fill: "rgba(246,239,228,.3)", line: "rgba(255,250,240,.75)" }); }
     for (const m of GR.marks) { const tg = p >= m.p - 1e-4 ? 1 : 0; m.h += (tg - m.h) * (1 - Math.exp(-dt / 0.5)); if (Math.abs(tg - m.h) > 0.004) live = true;
-      if (m.h > 0.02) PS.stalk(g, x0 + xw * m.p, y0, Hm * 1.12 * m.h, k, { lean: 0.08, sway: mv * Math.sin(now * 0.9 + 4) * Hm * 0.05, side: 1, fat: 0.7, fill: "rgba(255,150,56,.9)", line: "rgba(255,216,160,.95)", glow: "rgba(255,140,40,.95)" }); }
+      if (draw && m.h > 0.02) PS.stalk(g, x0 + xw * m.p, y0, Hm * 1.12 * m.h, k, { lean: 0.08, sway: mv * Math.sin(now * 0.9 + 4) * Hm * 0.05, side: 1, fat: 0.7, fill: "rgba(255,150,56,.9)", line: "rgba(255,216,160,.95)", glow: "rgba(255,140,40,.95)" }); }
     const tn = SEEK.near || SEEK.drag ? 1 : 0; SEEK.a += (tn - SEEK.a) * (1 - Math.exp(-dt / 0.16)); if (Math.abs(tn - SEEK.a) > 0.004) live = true;
-    if (SEEK.a > 0.02) PS.stalk(g, x0 + xw * p, y0, Hm * 1.55 * SEEK.a, k, { lean: 0, sway: mv * Math.sin(now * 1.3) * Hm * 0.04, side: -1, fat: 1, fill: "rgba(255,250,240,.6)", line: "rgba(255,255,250,.98)", glow: SEEK.drag ? "rgba(255,250,240,.8)" : null });
-    GR.live = live; return N; }
+    if (draw && SEEK.a > 0.02) PS.stalk(g, x0 + xw * p, y0, Hm * 1.55 * SEEK.a, k, { lean: 0, sway: mv * Math.sin(now * 1.3) * Hm * 0.04, side: -1, fat: 1, fill: "rgba(255,250,240,.6)", line: "rgba(255,255,250,.98)", glow: SEEK.drag ? "rgba(255,250,240,.8)" : null });
+    GR.live = live; return draw ? N : 0; }
+  /* where the talk is, in the field's own grass (18 Dec 2026, of the glass stalks: "they look too outside of the texture of the rest
+     of the grass and they don't rustle or move with the wind. I want them to feel indistinguishable by texture and movement to
+     the grass ... a single stalk slides back and forth, which is exactly what I don't want. Instead, it should function kind of
+     like \"the wave\" in a stadium, where the location in the video corresponds to which blades of grace are currently slightly
+     more prominent: Try using a similar rendering of soft highlighting that the captions use"). SUN.lift: the blades of the
+     field that stand at the talk's place across the picture stand a little taller and take the sun's colour; the crest is a few
+     blades wide and breathes; with the pointer at the foot it is a little wider and brighter, and a drag there moves the talk.
+     The blades at a place the piece waits at keep an orange light once the talk has reached it. */
+  function lift(xf) { if (!scene || stage.classList.contains("closed")) return 0; const p = progNow(), now = performance.now() / 1000, h = SEEK.a, sg = 0.026 + 0.012 * h, d = (xf - (GR.x0 + GR.xw * p)) / sg;
+    let a = Math.exp(-d * d) * (0.62 + 0.2 * h) * (CALM ? 1 : 0.86 + 0.14 * Math.sin(now * 2.2 - xf * 46)), c = null;
+    for (const m of GR.marks) { const e = (xf - (GR.x0 + GR.xw * m.p)) / 0.012, b = Math.exp(-e * e) * 0.8 * m.h; if (b > a) { a = b; c = [1, 0.5, 0.12]; } }
+    return a < 0.004 ? 0 : c ? { a, c } : a; }
   const seekAt = (e) => { const r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; };
   const inZone = (e) => { if (!scene || stage.classList.contains("closed") || (e.target.closest && e.target.closest("#style, #styleb, a"))) return false; const q = seekAt(e); return q.fy >= GR.zone && q.fy <= 1 && q.fx >= 0 && q.fx <= 1; };
   const seekTo = (p, hard) => { const now = performance.now(); if (!hard && now - SEEK.at < 140) return; SEEK.at = now; const D = durNow(); if (au.duration) { au.currentTime = Math.min(D - 0.05, Math.max(0, p * D)); dirty = true; } };
@@ -612,7 +647,7 @@ body.ready #pc { opacity: 1; }
   $("gol").textContent = "play"; $("go").disabled = false;
   /* shown only now, whole: the faces are in, the words are laid out and the field has drawn (18 Dec 2026: "ensure the loading page doesn't glitch through multiple formats, but appears/loads intentionally, maybe a slow fade-in, or waiting until fully ready") */
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
-  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, seek: SEEK, knobs: KA, styleOn, frameErr: () => frame.err || "" };
+  window.__piece = { get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, seek: SEEK, knobs: KA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
 })();
 </script>
 </body>

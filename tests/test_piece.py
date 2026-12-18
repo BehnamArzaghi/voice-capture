@@ -266,6 +266,9 @@ def main():
             ok(pg.evaluate("document.body.classList.contains('ready') && getComputedStyle(document.getElementById('go')).color === 'rgba(0, 0, 0, 0)'") and pg.evaluate("window.__piece.title().lines.join(' ')") == "Test walk", f"{name}: the page is shown once ready, with the title drawn in the picture")
             gr = pg.evaluate("(() => { const p = window.__piece, a = document.getElementById('au'); return [p.grass.h ? p.grass.h.length : 0, p.grass.marks.length, a.currentTime / a.duration, p.grass.h ? Array.from(p.grass.h) : []]; })()")
             ok(gr[0] == 11 and all(0.1 <= v <= 1.001 for v in gr[3]) and gr[3][0] >= gr[3][-1], f"{name}: grass at the foot, the stalks behind the talk grown", gr)
+            if pg.evaluate("document.getElementById('stage').classList.contains('infield')"):
+                lf = pg.evaluate("(() => { const p = window.__piece, a = document.getElementById('au'), x = 0.07 + 0.86 * a.currentTime / a.duration, v = (q) => { const r = window.SUN.lift(q); return typeof r === 'number' ? r : r ? r.a : 0; }; return [v(x), v(x + 0.2), v(x - 0.2), typeof window.SUN.lift, p.grass.live !== undefined]; })()")
+                ok(lf[0] > 0.4 and lf[1] < 0.02 and lf[2] < 0.02 and lf[3] == "function", f"{name}: on the Sunset ground the field's own grass stands out where the talk is, and only there", lf)
             rc = pg.evaluate("(() => { const r = document.getElementById('cv').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
             if not mobile:
                 yz = rc[1] + rc[3] * 0.94; pg.mouse.move(rc[0] + rc[2] * 0.3, rc[1] + rc[3] * 0.5); pg.mouse.move(rc[0] + rc[2] * 0.3, yz, steps=2); pg.wait_for_timeout(120)
@@ -277,6 +280,16 @@ def main():
                     pg.mouse.move(rc[0] + rc[2] * 0.85, rc[1] + rc[3] * 0.2); pg.wait_for_timeout(700); o0 = pg.evaluate("window.__piece.dnd.open")
                     pg.mouse.down(); pg.wait_for_timeout(700); o1 = pg.evaluate("window.__piece.dnd.open"); pg.mouse.up()
                     pg.evaluate("(() => { const c = document.getElementById('cv'), r = c.getBoundingClientRect(), d = window.__piece.dnd; d.pt = performance.now() / 1000 - 0.02; window.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + d.x + 90, clientY: r.top + d.y, pointerType: 'mouse' })); })()")
+                    pg.evaluate("(() => { const c = document.getElementById('cv'), r = c.getBoundingClientRect(), d = window.__piece.dnd; d.pt = performance.now() / 1000 - 0.02; window.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + d.x + 40, clientY: r.top + d.y, pointerType: 'mouse' })); })()"); pg.wait_for_timeout(250)
+                    bd = pg.evaluate("[window.__piece.dnd.wx, Math.hypot(window.__piece.dnd.bx, window.__piece.dnd.by)]")
+                    ok(bd[0] > 0.02 and bd[1] > 0.2, "desktop: a move of the hand leans the dandelion's hairs the way it went, as it leans the grass", bd)
+                    pg.evaluate("document.getElementById('styleb').click()"); pg.wait_for_function("!window.__piece.knobs.dir", timeout=8000)
+                    pr = pg.evaluate("(() => { const r = window.__piece.pad.node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"); pg.mouse.move(pr[0] - 4, pr[1]); pg.mouse.move(pr[0], pr[1]); pg.wait_for_timeout(400)
+                    ok(pg.evaluate("window.__piece.dnd.touch") >= 1, "desktop: over a ball the dandelion's hairs give way round it")
+                    pg.keyboard.press("Escape"); pg.wait_for_function("!document.getElementById('stage').classList.contains('styled')", timeout=8000)
+                    pg.evaluate("window.__piece.dial(0.5, 1)"); pg.mouse.move(rc[0] + rc[2] * 0.84, rc[1] + rc[3] * 0.2); pg.wait_for_timeout(400)
+                    cl = pg.evaluate("window.__piece.dnc.cell"); pg.evaluate("window.__piece.dial(0.5, 0.5)")
+                    ok(cl >= 4, "desktop: the dandelion is cut coarser as the matter dial is", cl)
                     ok(pg.evaluate("window.__piece.dnd.on") and 0.6 < o0 < 1.0 and o1 < 0.5 and pg.evaluate("window.__piece.dnd.seeds.length") >= 1 and pg.evaluate("getComputedStyle(document.getElementById('cv')).cursor") == "none",
                        "desktop: the pointer is a dandelion in the field; a press closes it, a quick move lets a hair go", [o0, o1])
                     pg.mouse.click(rc[0] + rc[2] * 0.7, rc[1] + rc[3] * 0.5); pg.wait_for_timeout(100)

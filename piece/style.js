@@ -532,14 +532,18 @@
      see-through; the page paints them on the field's layer for things */
   function tuft(g, x, y, a, len, sp) { for (let q = -2; q <= 2; q++) { const b = a + q * sp; g.moveTo(x, y); g.lineTo(x + Math.cos(b) * len, y + Math.sin(b) * len); } }
   function dandelion(g, o) {
-    const k = o.k, op = o.open, fold = Math.max(0, Math.min(1, (0.8 - op) / 0.5)), N = 18, L = k * (7 + 11 * op), t = o.time || 0;
+    const k = o.k, op = o.open, fold = Math.max(0, Math.min(1, (0.8 - op) / 0.5)), N = 18, L = k * (7 + 11 * op), t = o.time || 0, bx = ((o.bend || [0, 0])[0] || 0) * k, by = ((o.bend || [0, 0])[1] || 0) * k;
     g.save(); g.translate(o.x, o.y); g.lineCap = "round";
-    g.strokeStyle = "rgba(246,239,228,.85)"; g.lineWidth = k * 1.7; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(k * 3 + Math.sin(t * 1.3) * k, k * 16, -k * 6, k * 30); g.stroke();
+    g.strokeStyle = "rgba(246,239,228,.85)"; g.lineWidth = k * 1.7; { const sx = Math.sin(t * 1.1) * k * 1.6 + Math.sin(t * 2.7 + 1) * k * 0.6;   // the stem hangs from the head: its foot swings behind the lean of the hairs, and a little by itself
+      g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(k * 3 + bx * 0.5 + sx * 0.4, k * 16 - by * 0.3, -k * 6 - bx * 1.5 + sx, k * 30 - by * 0.8); g.stroke(); }
     const gr = g.createRadialGradient(0, 0, k, 0, 0, L + k * 5); gr.addColorStop(0, "rgba(255,250,240,.34)"); gr.addColorStop(1, "rgba(255,250,240,0)"); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, L + k * 5, 0, 6.283); g.fill();
     g.strokeStyle = "rgba(255,250,240,.95)"; g.lineWidth = k * 1.1; g.beginPath();
     for (let i = 0; i < N; i++) { if (i % 2 && (i >> 1) < (o.lost || 0)) continue;
       let a = i / N * 6.283 + 0.3 * Math.sin(i * 12.9898) + Math.sin(t * 1.7 + i) * 0.05; const d = Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)); a = -Math.PI / 2 + d * (1 - 0.74 * fold);   // a press folds the hairs upward, as a hand closes
-      const l = L * (0.84 + 0.16 * Math.sin(i * 78.233)), x = Math.cos(a) * l, y = Math.sin(a) * l; g.moveTo(0, 0); g.lineTo(x, y); tuft(g, x, y, a, k * (1.8 + 3 * op) * (1 - 0.6 * fold), 0.44 * (1 - 0.6 * fold)); }
+      const l = L * (0.84 + 0.16 * Math.sin(i * 78.233)), sw = 0.7 + 0.5 * Math.abs(Math.sin(i * 39.3)), x = Math.cos(a) * l + bx * sw, y = Math.sin(a) * l + by * sw; a = Math.atan2(y - Math.sin(a) * l * 0.5, x - Math.cos(a) * l * 0.5);   // each hair bends its own amount with the hand's movement
+      let x1 = x, y1 = y; for (const B of o.balls || []) { const ex = x1 - B.x, ey = y1 - B.y, d = Math.hypot(ex, ey); if (d < B.r && d > 0.5) { const m = Math.min(l * 0.8, (B.r - d) * 0.65); x1 += ex / d * m; y1 += ey / d * m; } }   // on a ball the hairs give way round it, as a brush's do on anything round
+      if (x1 !== x || y1 !== y) a = Math.atan2(y1 - y * 0.5, x1 - x * 0.5);
+      g.moveTo(0, 0); g.quadraticCurveTo(x * 0.5 - bx * sw * 0.42, y * 0.5 - by * sw * 0.42, x1, y1); tuft(g, x1, y1, a, k * (1.8 + 3 * op) * (1 - 0.6 * fold), 0.44 * (1 - 0.6 * fold)); }
     g.stroke(); g.fillStyle = "#f6efe4"; g.beginPath(); g.arc(0, 0, k * 2.6, 0, 6.283); g.fill(); g.restore();
   }
   function seed(g, x, y, k, rot, al) { g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = Math.max(0, Math.min(1, al)); g.lineCap = "round"; g.strokeStyle = "rgba(255,250,240,.95)"; g.fillStyle = "#f6efe4"; g.lineWidth = k * 1.1;
