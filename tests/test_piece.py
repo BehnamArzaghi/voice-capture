@@ -167,10 +167,11 @@ def main():
             ok(mid[0] and 0 <= dv["weather"] <= 1 and 0 <= dv["matter"] <= 1 and dv != mid[1], f"{name}: the weather ball rolls on, and keeps inside its square", [mid, dv])
             pg.evaluate("window.__piece.pad.set(0.5, 0.5)")
             if pg.evaluate("!!window.__piece.wheels.letters"):
-                pg.evaluate("window.__piece.wheels.letters.set(0.9, 0); window.__piece.wheels.letters.roll(3, 0)"); vals = []
+                pg.evaluate("window.__piece.wheels.letters.set(0.9, 0); window.__piece.wheels.letters.roll(3, 0)"); vals = []; zs = []
                 for _ in range(14):
-                    pg.wait_for_timeout(120); vals.append(pg.evaluate("window.__piece.wheels.letters.value"))
+                    pg.wait_for_timeout(120); vals.append(pg.evaluate("window.__piece.wheels.letters.value")); zs.append(pg.evaluate("window.__piece.wheels.letters.facing"))
                 ok(any(len(v) == 5 for v in vals) and any(v[0] < -0.2 for v in vals), f"{name}: a wheel rolled past its rim comes up on the far side, the two settings blended on the way", vals[:6])
+                ok(min(zs) < 0 and zs[-1] > 0.7, f"{name}: going over, the face passes round the back of the ball, out of sight, and comes to the front again", [round(z, 2) for z in zs])
                 try: pg.wait_for_function("!window.__piece.wheels.letters.rolling", timeout=40000)   # the roll counts at most 50 ms a frame, so a slow headless browser takes longer
                 except Exception: pass
                 ok(not pg.evaluate("window.__piece.wheels.letters.rolling") and len(pg.evaluate("window.__piece.state.wheels.letters")) == 2, f"{name}: the roll slows to rest", pg.evaluate("window.__piece.state.wheels.letters"))

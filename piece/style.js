@@ -201,7 +201,7 @@
     const unit = (d) => { const l = Math.hypot(d[0], d[1]); return l > 1 ? [d[0] / l, d[1] / l] : [d[0], d[1]]; };
     const val0 = o.value || (W ? [0, 0] : [0.5, 0.5]);
     const home = W ? [0, 0] : toDisc(val0[0] * 2 - 1, val0[1] * 2 - 1);
-    let d = W ? unit(val0) : home.slice(), drag = null, shown = 0, hot = false, anim = 0, wakeUntil = 0, roll = 0, vel = [0, 0], from = null, fromW = 0;
+    let d = W ? unit(val0) : home.slice(), drag = null, shown = 0, hot = false, anim = 0, wakeUntil = 0, roll = 0, vel = [0, 0], from = null, fromW = 0, flip = null, facing = 1;
     const r3 = (q) => +(+q).toFixed(3) || 0;
     const value = () => (W ? (from && fromW > 0.001 ? [r3(d[0]), r3(d[1]), r3(from[0]), r3(from[1]), r3(fromW)] : [r3(d[0]), r3(d[1])]) : toSquare(d[0], d[1]).map((q) => +clamp((q + 1) / 2).toFixed(3)));
     /* the name in a wheel's window is one name: it changes once the turn is well past half way between two, and "as made" holds the middle */
@@ -214,7 +214,7 @@
       const sph = g.createRadialGradient(C - R * 0.3, C - R * 0.36, R * 0.05, C, C, R);   // glass: light gathers at the highlight and again at the rim
       sph.addColorStop(0, "rgba(255,255,255,.5)"); sph.addColorStop(0.3, "rgba(236,228,250,.2)"); sph.addColorStop(0.8, "rgba(225,215,245,.16)"); sph.addColorStop(1, "rgba(255,255,255,.42)");
       g.fillStyle = sph; g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.fill();
-      const v = [d[0] * VM, d[1] * VM], nz = Math.sqrt(Math.max(0, 1 - v[0] * v[0] - v[1] * v[1])), n = [v[0], v[1], nz];
+      const v = flip ? [flip.n[0] * Math.sin(flip.th), flip.n[1] * Math.sin(flip.th)] : [d[0] * VM, d[1] * VM], nz = flip ? Math.cos(flip.th) : Math.sqrt(Math.max(0, 1 - v[0] * v[0] - v[1] * v[1])), n = [v[0], v[1], nz]; facing = nz;   // going over, the face is anywhere on the sphere, the back included
       const l = Math.hypot(v[0], v[1]), u = l > 1e-6 ? [v[0] / l * nz, v[1] / l * nz, -l] : [1, 0, 0], w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
       g.save(); g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.clip(); g.lineWidth = 1; g.strokeStyle = "rgba(255,255,255,.34)";
       for (const al of [56, 74, 92, 110, 128]) { ring(n, u, w, rad(al)); g.stroke(); }
@@ -226,9 +226,10 @@
         g.beginPath(); g.arc(C + q[0] * (R - 3.5), C - q[1] * (R - 3.5), 1.6 + 1.6 * near, 0, 2 * Math.PI); g.fillStyle = near > 0.5 ? "#ff8a3c" : `rgba(255,255,255,${(0.55 + 0.45 * near).toFixed(2)})`; g.fill(); }
       /* the window: seen at the angle the face is turned to */
       const wx = C + n[0] * Math.cos(AL) * R, wy = C - n[1] * Math.cos(AL) * R, rw = R * Math.sin(AL) * (W ? 1.12 : 1.25), phi = Math.atan2(-v[1], v[0]);
+      if (nz > 0.015) {                                                                                             // round the back of the ball the window is out of sight
       g.save(); g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.clip(); g.translate(wx, wy); g.rotate(phi); g.scale(nz, 1); g.rotate(-phi);
       g.save(); g.beginPath(); g.arc(0, 0, rw, 0, 2 * Math.PI); g.clip(); o.window(g, rw, time == null ? REST : time, info); g.restore();
-      g.beginPath(); g.arc(0, 0, rw, 0, 2 * Math.PI); g.lineWidth = 2; g.strokeStyle = "#f6efe4"; g.stroke(); g.restore();
+      g.beginPath(); g.arc(0, 0, rw, 0, 2 * Math.PI); g.lineWidth = 2; g.strokeStyle = "#f6efe4"; g.stroke(); g.restore(); }
       g.beginPath(); g.arc(C, C, R - 5, rad(200), rad(250)); g.lineWidth = 2.5; g.lineCap = "round"; g.strokeStyle = "rgba(255,255,255,.75)"; g.stroke();   // the gloss stays with the light, not the ball
       g.beginPath(); g.arc(C, C, R - 0.5, 0, 2 * Math.PI); g.lineWidth = 1.5; g.strokeStyle = "rgba(255,255,255,.6)"; g.stroke();
       const val = value(), txt = W ? (mix.k < 0.02 ? W.at[0].name : `${W.at[info.shown || mix.a].name} ${Math.round(mix.k * 100)}%`) : `weather ${Math.round(val[0] * 100)}%, matter ${Math.round(val[1] * 100)}%`;
@@ -246,15 +247,24 @@
        opposite side of the circle, blending between the two opposite styles, slowly returning to rest via some physics-simulated
        slow down"): the face goes over the rim and comes up on the far side, friction slows it. On a wheel the setting it left
        fades into the one it comes up on over a third of a second; the weather ball has edges to its square, so it rebounds. */
-    const stopRoll = () => { cancelAnimationFrame(roll); roll = 0; from = null; fromW = 0; };
+    const stopRoll = () => { cancelAnimationFrame(roll); roll = 0; from = null; fromW = 0; flip = null; };
     function rollOn(v0) { stopRoll(); vel = v0; let last = performance.now();
-      const step = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; let q = [d[0] + vel[0] * dt, d[1] + vel[1] * dt]; const l = Math.hypot(q[0], q[1]);
+      /* Over the rim a wheel's face keeps turning on the sphere (Behnam, 18 Dec 2026: "the front colored circular portion fully
+         disappears around the back before it reappears on the other side"): from its tilt at the rim, T0, through the limb, round
+         the back out of sight, and up over the far limb to T0 on the other side. The turn is not slowed, so it never stalls behind;
+         the two settings cross-fade over the whole of it. */
+      const T0 = Math.asin(VM), SPAN = 2 * Math.PI - 2 * T0, ease = (x) => x * x * (3 - 2 * x);
+      const step = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        if (flip) { flip.th += flip.w * dt; const pr = (flip.th - T0) / SPAN, n = flip.n;
+          if (pr >= 1) { d = [-n[0], -n[1]]; flip = null; from = null; fromW = 0; }
+          else if (pr < 0.5) { d = n.slice(); from = [-n[0], -n[1]]; fromW = ease(pr); } else { d = [-n[0], -n[1]]; from = n.slice(); fromW = 1 - ease(pr); }
+          draw(); wake(); o.onInput(...value()); roll = requestAnimationFrame(step); return; }
+        let q = [d[0] + vel[0] * dt, d[1] + vel[1] * dt]; const l = Math.hypot(q[0], q[1]);
         if (l > 1) { const n = [q[0] / l, q[1] / l];
-          if (W) { from = n; fromW = 1; q = [-n[0] * Math.max(0, 2 - l), -n[1] * Math.max(0, 2 - l)]; }
+          if (W) { const sp = Math.hypot(vel[0], vel[1]); flip = { n, th: T0, w: Math.max(5, sp * 1.7) }; vel = [n[0] * sp * 0.85, n[1] * sp * 0.85]; q = n; }   // it comes out heading the way it went in
           else { const vn = vel[0] * n[0] + vel[1] * n[1]; vel = [(vel[0] - 2 * vn * n[0]) * 0.7, (vel[1] - 2 * vn * n[1]) * 0.7]; q = n; } }
-        if (fromW > 0) { fromW = Math.max(0, fromW - dt / 0.33); if (!fromW) from = null; }
         const f = Math.exp(-dt / 0.85); vel = [vel[0] * f, vel[1] * f]; d = q; draw(); wake(); o.onInput(...value());
-        roll = Math.hypot(vel[0], vel[1]) > 0.06 || fromW > 0 ? requestAnimationFrame(step) : 0; };
+        roll = flip || Math.hypot(vel[0], vel[1]) > 0.06 ? requestAnimationFrame(step) : 0; };
       roll = requestAnimationFrame(step); }
     function goHome() { stopRoll(); const a = d.slice(), t0 = performance.now();
       const step = (now) => { const u = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - u, 3); d = [a[0] + (home[0] - a[0]) * e, a[1] + (home[1] - a[1]) * e]; draw(); wake(); o.onInput(...value()); roll = u < 1 ? requestAnimationFrame(step) : 0; };
@@ -280,7 +290,7 @@
     el.addEventListener("pointerenter", () => { hot = true; wake(); }); el.addEventListener("pointerleave", () => { hot = false; });
     el.addEventListener("focus", () => { hot = true; wake(); }); el.addEventListener("blur", () => { hot = false; });
     draw();
-    return { node: el, canvas: cv, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, roll(vx, vy) { rollOn([vx, vy]); },
+    return { node: el, canvas: cv, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, get facing() { return facing; }, roll(vx, vy) { rollOn([vx, vy]); },
       set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw() { draw(); } };
   }
 
