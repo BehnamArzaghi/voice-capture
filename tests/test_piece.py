@@ -281,6 +281,10 @@ def main():
                 rowp = pg.evaluate("Array.from(document.querySelectorAll('#style .pball')).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.width]; })")
                 sb, sbr, sbw = pg.evaluate("(() => { const r = document.getElementById('styleb').getBoundingClientRect(); return [r.bottom, r.right, r.width]; })()")
                 ok(len(rowp) >= 5 and max(q[1] for q in rowp) - min(q[1] for q in rowp) < 2 and all(rowp[i][0] > rowp[i - 1][2] for i in range(1, len(rowp))) and rowp[0][0] >= rc[0] and rowp[-1][2] <= rc[0] + rc[2] + 0.5 and rowp[0][1] >= sb and rowp[0][1] < rc[1] + rc[3] * 0.08 and sbw <= 15 and sbr < rc[0] + rc[2] * 0.08 and rowp[0][3] >= 30, "phone: the controls stand in one row along the top, 'style' a small minus mark in the corner, inside the window", rowp)
+                bx = rowp[2]; tx, ty = bx[0] + bx[3] / 2, bx[1] + bx[3] / 2
+                pg.touchscreen.tap(tx, ty); pg.wait_for_timeout(250); t1 = pg.evaluate("[document.querySelectorAll('#style .pball.tipped').length, window.__piece.things()]")
+                pg.touchscreen.tap(tx, ty); pg.wait_for_timeout(250); t2 = pg.evaluate("[document.querySelectorAll('#style .pball.tipped').length, window.__piece.things()]")
+                ok(t1[0] == 1 and t2[0] == 0 and t1[1] == t2[1] + 1, "phone: a tap on a control shows its words, a second tap on it puts them away", [t1, t2])
                 pg.evaluate("document.getElementById('styleb').click()"); pg.wait_for_timeout(120)
                 mid = pg.evaluate("Array.from(document.querySelectorAll('#style .pballs, #style .prow, #style .pfonts')).map((r) => r.style.transform)")
                 fl = pg.evaluate("[window.__piece.flip.on, window.__piece.flip.was, window.__piece.flip.r && window.__piece.flip.r.width]")

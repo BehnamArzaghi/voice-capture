@@ -62,7 +62,8 @@ body.ready #pc { opacity: 1; }
 .pinfo { position: absolute; left: calc(var(--bsz, 108px) + 12px); top: 50%; transform: translateY(-50%); width: 150px; display: grid; gap: 4px; font-size: 11px; line-height: 1.35; color: rgba(246,239,228,.86); pointer-events: none; }
 .pinfo b { font-weight: 400; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: rgba(246,239,228,.9); }
 .pinfo b, .pinfo span { opacity: 0; transition: opacity var(--duration-word, 180ms) var(--i-ease, ease); }
-.pball:hover + .pinfo b, .pball:hover + .pinfo span, .pball:focus-visible + .pinfo b, .pball:focus-visible + .pinfo span { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .pball:hover + .pinfo b, .pball:hover + .pinfo span { opacity: 1; } }
+.pball.tipped + .pinfo b, .pball.tipped + .pinfo span, .pball:focus-visible + .pinfo b, .pball:focus-visible + .pinfo span { opacity: 1; }
 /* on the Sunset ground the words beside a control are painted in the field (FLATS); the page's own stay, unseen */
 #stage.infield .pinfo b, #stage.infield .pinfo span { color: transparent; text-shadow: none; }
 @media (hover: hover) { #stage:not(.infield) .pball:hover + .pinfo { outline: 1px solid rgba(246,239,228,.7); outline-offset: 7px; } }
@@ -319,7 +320,7 @@ body.ready #pc { opacity: 1; }
      18 Dec 2026: "have all the hover modals like the way the font name is in the world, give the hovers a border"). The box is
      kept inside the picture, so nothing of it is cut off. */
   const HOV = { canvas: document.createElement("canvas"), flat: true, key: "", rect: null, unit: 0, pi: null, node: { getBoundingClientRect: () => HOV.rect } };
-  function hoverThing() { let pi = sty.querySelector(".pball:hover + .pinfo, .pball:focus-visible + .pinfo"); if (!pi && fname && faces && (faces.held || faces.turning)) pi = fname.parentNode;   /* 18 Dec 2026: "remove the floating font name, only have font name show via the modal hover while click+dragging" */
+  function hoverThing() { let pi = sty.querySelector(TOUCHY ? ".pball.tipped + .pinfo" : ".pball:hover + .pinfo, .pball:focus-visible + .pinfo"); if (!pi && fname && faces && (faces.held || faces.turning)) pi = fname.parentNode;   /* 18 Dec 2026: "remove the floating font name, only have font name show via the modal hover while click+dragging" */
     HOV.pi = pi; if (!pi) return null;
     const b = pi.firstChild, sp = pi.lastChild, r = pi.getBoundingClientRect(), s0 = stage.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), cs = getComputedStyle(sp), cb = getComputedStyle(b);
     const fs = parseFloat(cs.fontSize) || 11, lh = fs * 1.38, px = 10, py = 9, wmax = SMALL ? 150 : Math.min(150, s0.right - r.left - px - 6), key = b.textContent + "|" + sp.textContent + "|" + dpr + "|" + Math.round(wmax), c = HOV.canvas;
@@ -419,7 +420,7 @@ body.ready #pc { opacity: 1; }
      hairs expand when hovering over something interactable, and have a click contract the dandelion like a lil grabbing
      gesture"; of a phone: "remove the dandelion element from the phone entirely"). Painted on the field's layer for things, as
      the balls are. Places are in the page's pixels from the picture's corner. */
-  const FINE = window.matchMedia("(hover: hover) and (pointer: fine)").matches, CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const FINE = window.matchMedia("(hover: hover) and (pointer: fine)").matches, TOUCHY = !FINE, CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DND = { on: false, x: 0, y: 0, pt: 0, sp: 0, open: 0.8, v: 0, hot: false, down: false, lost: 0, seeds: [], shedAt: 0, at: 0, vx: 0, vy: 0, bx: 0, by: 0, wx: 0, wy: 0 };
   const DNDOK = FINE && SUNNY && !!window.SUN; if (DNDOK) stage.classList.add("dnd");
   const dndTarget = () => (DND.down ? 0.3 : DND.hot ? 1.3 : 0.8);
@@ -574,11 +575,17 @@ body.ready #pc { opacity: 1; }
   /* ---------- style: the round pad (weather and matter), the faces, two wheels, the pull, the music */
   const sty = $("style"), meters = {}, wheels = {}, SMALL = window.matchMedia("(max-aspect-ratio: 3/4)").matches, BSZ = 96; let faces = null, tugBall = null, musicBall = null;   // BSZ: the size a ball is drawn at; the page shows it at --bsz
   for (const ev of ["pointerover", "pointerout", "focusin", "focusout"]) sty.addEventListener(ev, () => { dirty = true; });
+  /* by touch there is no hover: a tap on a control shows its words, a second tap on it puts them away, a touch anywhere else too
+     (18 Dec 2026: "a second tap, on mobile only, on a knob should close the knob's modal text description") */
+  let tipDown = null;
+  const tipSet = (el) => { sty.querySelectorAll(".pball.tipped").forEach((b) => { if (b !== el) b.classList.remove("tipped"); }); if (el) el.classList.toggle("tipped"); dirty = true; };
+  if (TOUCHY) { document.addEventListener("pointerdown", (e) => { const b = e.target.closest && e.target.closest(".pball"); tipDown = b ? { b, x: e.clientX, y: e.clientY, id: e.pointerId } : null; if (!b) tipSet(null); }, true);
+    document.addEventListener("pointerup", (e) => { const d = tipDown; tipDown = null; if (d && e.pointerId === d.id && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) tipSet(d.b); }, true); }
   /* the balls are as large as lets all of them stand in the picture with no scrolling (Behnam, 18 Dec 2026: "relatively smaller and dynamically sized to fit the window") */
   function sizeFit() { const h = stage.clientHeight, n = sty.querySelectorAll(".pball").length || 1, avail = SMALL ? stage.clientWidth * 0.952 : h * 0.93 - 60, gap = SMALL ? 6 : 8; document.documentElement.style.setProperty("--bsz", Math.max(SMALL ? 30 : 34, Math.min(SMALL ? 60 : 80, Math.floor((avail - (n - 1) * gap) / n))) + "px"); dirty = true; }
   function styleSet(on, quick) { if (!on && sty.contains(document.activeElement)) $("styleb").focus();   // a closed panel holds no focus
     const was = styleOn(); if (SMALL && on !== was && !(quick || CALM || NOANIM)) { const q = $("styleb").getBoundingClientRect(); LBA.r = { left: q.left, top: q.top, width: q.width, height: q.height }; LBA.was = was; LBA.t0 = performance.now() / 1000; LBA.on = true; }
-    $("styleb").setAttribute("aria-pressed", String(on)); dirty = true;
+    $("styleb").setAttribute("aria-pressed", String(on)); dirty = true; if (!on) sty.querySelectorAll(".pball.tipped").forEach((b) => b.classList.remove("tipped"));
     if (quick || CALM || NOANIM || on === was) { KA.dir = 0; rowsOf().forEach((r) => { r.style.transform = ""; }); stage.classList.toggle("styled", on); return; }
     KA.t0 = performance.now() / 1000; KA.dir = on ? 1 : -1; if (on) stage.classList.add("styled"); knobStep(KA.t0); }
   $("styleb").onclick = () => styleSet(!styleOn());
