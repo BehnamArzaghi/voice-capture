@@ -194,7 +194,7 @@
   function ball(host, o) {
     const SIZE = o.size || 108, C = SIZE / 2, R = C - 4, dpr = Math.min(2, root.devicePixelRatio || 1), W = o.polar || null, VM = W ? 0.6 : 0.74, AL = rad(W ? 37 : 30);
     const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches, REST = 1.9;
-    const el = document.createElement("div"); el.className = "pball"; el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", o.label || "weather and matter"); el.setAttribute("data-tip", o.tip || ""); el.style.width = el.style.height = SIZE + "px";
+    const el = document.createElement("div"); el.className = "pball"; el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", o.label || "weather and matter"); if (o.tip) el.setAttribute("data-tip", o.tip); el.style.width = el.style.height = SIZE + "px";
     const cv = document.createElement("canvas"); cv.width = cv.height = SIZE * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); g.__dpr = dpr; el.append(cv); host.append(el);
     const toDisc = (sx, sy) => { const l2 = Math.hypot(sx, sy), li = Math.max(Math.abs(sx), Math.abs(sy)), k = l2 ? li / l2 : 0; return [sx * k, sy * k]; };          // square -> disc
     const toSquare = (vx, vy) => { const l2 = Math.hypot(vx, vy), li = Math.max(Math.abs(vx), Math.abs(vy)), k = li ? l2 / li : 0; return [vx * k, vy * k]; };
@@ -410,60 +410,72 @@
   }
 
 
-  /* The faces on a glass drum (Behnam, 18 Dec 2026: "arrayed on a kind of scrolly wheel, where it maintains the same visual
-     style (translucent glass+plus icon) ... allows you to scroll through font options. You can add all the font options since
-     only the adjecent ones will be visible"). A thumbwheel seen edge on: the face in the middle is the one chosen, its
-     neighbours lie foreshortened above and below, the rest are round the back. A drag turns it, let go moving it coasts, and
-     it settles on a face by a spring. A press that does not move: in the middle, back to the face as made; above or below,
-     one step that way. The wheel has no end. o.items = families, o.index, o.home, o.weight(f), o.onInput(i), o.onDraw. */
-  function drum(host, o) {
-    const Wd = o.width || 108, Hd = o.height || 132, dpr = Math.min(2, root.devicePixelRatio || 1), N = o.items.length, STEP = 0.6, RR = Hd * 0.47, PX = RR * STEP;
-    const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches, mod = (i) => ((i % N) + N) % N;
-    const el = document.createElement("div"); el.className = "pball pdrum"; el.tabIndex = 0; el.setAttribute("role", "spinbutton"); el.setAttribute("aria-label", o.label || "face"); el.setAttribute("data-tip", o.tip || ""); el.style.width = Wd + "px"; el.style.height = Hd + "px";
-    const cv = document.createElement("canvas"); cv.width = Wd * dpr; cv.height = Hd * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); el.append(cv); host.append(el);
-    let pos = o.index || 0, vel = 0, target = pos, drag = null, anim = 0, last = mod(Math.round(pos));
-    const body = () => { const x = 5, y = 3, w = Wd - 10, h = Hd - 6, r = Math.min(26, w / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  /* The faces on a glass die (Behnam, 18 Dec 2026: "almost the exact same look as the spheres but instead of a sphere have it be
+     like one of those 12-16-or 20 sided die used in DnD, where some sample of the faces are the same translucent silhouette as
+     the three spheres"). Twenty sides, a face of type on each (the list goes round again if it is shorter). It is turned by hand
+     like a ball; let go moving it tumbles on and slows; it always settles with one side square to the eye, and that side's face
+     is the one chosen. A press that does not move gives the face as made. o.items, o.index, o.home, o.weight(f), o.onInput(i). */
+  function die(host, o) {
+    const SIZE = o.size || 108, C = SIZE / 2, R = C - 5, dpr = Math.min(2, root.devicePixelRatio || 1), N = o.items.length;
+    const still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const el = document.createElement("div"); el.className = "pball pdie"; el.tabIndex = 0; el.setAttribute("role", "spinbutton"); el.setAttribute("aria-label", o.label || "face"); el.style.width = el.style.height = SIZE + "px";
+    const cv = document.createElement("canvas"); cv.width = cv.height = SIZE * dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr); el.append(cv); host.append(el);
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const nrm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+    const mv = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+    const mm = (a, b) => { const r = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r.push(a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]); return r; };
+    const tr = (m) => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+    const rot = (ax, an) => { const [x, y, z] = nrm(ax), c = Math.cos(an), s = Math.sin(an), t = 1 - c; return [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c]; };
+    const PHI = (1 + Math.sqrt(5)) / 2, V = [];
+    for (const a of [-1, 1]) for (const b of [-PHI, PHI]) { V.push(nrm([0, a, b])); V.push(nrm([a, b, 0])); V.push(nrm([b, 0, a])); }
+    const EDGE = 2 / Math.hypot(1, PHI), F = [];
+    for (let a = 0; a < 12; a++) for (let b = a + 1; b < 12; b++) for (let c = b + 1; c < 12; c++) { const near = (p, q) => Math.abs(Math.hypot(...sub(V[p], V[q])) - EDGE) < 0.01;
+      if (near(a, b) && near(b, c) && near(a, c)) { const cen = [(V[a][0] + V[b][0] + V[c][0]) / 3, (V[a][1] + V[b][1] + V[c][1]) / 3, (V[a][2] + V[b][2] + V[c][2]) / 3], n = nrm(cen), u = nrm(sub(V[a], cen)); F.push({ v: [a, b, c], cen, n, u, r: cross(u, n) }); } }
+    F.sort((p, q) => (q.n[1] - p.n[1]) || (Math.atan2(p.n[0], p.n[2]) - Math.atan2(q.n[0], q.n[2])));          // from the top round and down, so a step goes to a side close by
+    const faceOf = (i) => { for (let k = 0; k < F.length; k++) if (k % N === i) return k; return 0; }, square = (k) => [...F[k].r, ...F[k].u, ...F[k].n];   // the turn that sets side k square to the eye, upright
+    let M = square(faceOf(o.index || 0)), target = M.slice(), want = faceOf(o.index || 0), w = [0, 0, 0], drag = null, anim = 0, last = (o.index || 0), front = want;
     function draw() {
-      const cx = Wd / 2, cy = Hd / 2; g.clearRect(0, 0, Wd, Hd); g.save(); body();
-      const gl = g.createLinearGradient(0, 0, 0, Hd); gl.addColorStop(0, "rgba(22,14,30,.62)"); gl.addColorStop(0.24, "rgba(120,110,140,.30)"); gl.addColorStop(0.5, "rgba(255,255,255,.34)"); gl.addColorStop(0.76, "rgba(120,110,140,.28)"); gl.addColorStop(1, "rgba(22,14,30,.66)");
-      g.fillStyle = gl; g.fill(); g.clip();
-      for (let j = Math.floor(pos / 0.25 * 1) - 12; j < pos / 0.25 + 12; j++) { const a = (j * 0.25 - pos) * STEP; if (Math.abs(a) > 1.5) continue; const y = cy + RR * Math.sin(a), c = Math.cos(a);   // the ridges of the wheel's rim
-        g.strokeStyle = `rgba(246,239,228,${(0.5 * c * c).toFixed(3)})`; g.lineWidth = Math.max(0.6, 1.4 * c); g.beginPath(); g.moveTo(9, y); g.lineTo(j % 4 ? 14 : 18, y); g.moveTo(Wd - 9, y); g.lineTo(Wd - (j % 4 ? 14 : 18), y); g.stroke(); }
-      const i0 = Math.round(pos); g.textAlign = "center"; g.textBaseline = "middle";
-      for (let k = -2; k <= 2; k++) { const i = i0 + k, a = (i - pos) * STEP; if (Math.abs(a) > 1.45) continue; const c = Math.cos(a), f = o.items[mod(i)], near = Math.max(0, 1 - Math.abs(i - pos));
-        g.save(); g.translate(cx, cy + RR * Math.sin(a)); g.scale(0.72 + 0.28 * c, c); g.globalAlpha = Math.pow(c, 1.5) * (0.5 + 0.5 * near);
-        g.font = `${o.weight ? o.weight(f) : 400} ${Math.round(Hd * 0.27)}px "${f}", Georgia, serif`; g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 5; g.fillStyle = "#fff8ec"; g.fillText("Aa", 0, 1); g.restore(); }
-      g.restore(); body(); g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 1.8; g.stroke();
-      g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 2.4; g.lineCap = "round"; g.beginPath(); g.moveTo(Wd * 0.3, 9); g.quadraticCurveTo(Wd * 0.17, 12, Wd * 0.15, Hd * 0.3); g.stroke();                 // the glass's shine
-      const m = mod(Math.round(pos)); el.setAttribute("aria-valuetext", o.items[m]); if (o.onDraw) o.onDraw();
+      g.clearRect(0, 0, SIZE, SIZE); const P = V.map((v) => mv(M, v)), X = (p) => C + p[0] * R, Y = (p) => C - p[1] * R, fs = F.map((f, k) => ({ k, n: mv(M, f.n) })).sort((a, b) => a.n[2] - b.n[2]);
+      front = fs[fs.length - 1].k; g.lineJoin = "round";
+      const path = (f) => { g.beginPath(); g.moveTo(X(P[f.v[0]]), Y(P[f.v[0]])); g.lineTo(X(P[f.v[1]]), Y(P[f.v[1]])); g.lineTo(X(P[f.v[2]]), Y(P[f.v[2]])); g.closePath(); };
+      for (const q of fs) { const f = F[q.k], z = q.n[2];
+        if (z <= 0) { path(f); g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 0.8; g.stroke(); continue; }                         // the far sides, seen through the glass
+        const lit = Math.max(0, q.n[0] * -0.42 + q.n[1] * 0.5 + z * 0.76); path(f);
+        if (q.k === front && z > 0.9) { g.save(); g.clip(); g.globalAlpha = 0.92; sky(g, 0, 0, SIZE, SIZE); g.restore(); path(f); g.strokeStyle = "#f6efe4"; g.lineWidth = 2; g.stroke(); }
+        else { g.fillStyle = `rgba(236,228,250,${(0.16 + 0.34 * lit * lit).toFixed(3)})`; g.fill(); g.strokeStyle = `rgba(255,255,255,${(0.45 + 0.4 * z).toFixed(2)})`; g.lineWidth = 1.3; g.stroke(); }
+        const al = clamp((z - 0.2) / 0.6); if (al <= 0.01) continue;
+        const r3 = mv(M, f.r), u3 = mv(M, f.u), c3 = mv(M, f.cen), fam = o.items[q.k % N];
+        g.save(); g.transform(r3[0], -r3[1], -u3[0], u3[1], X(c3), Y(c3)); g.globalAlpha = al * (q.k === front ? 1 : 0.7); g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = `${o.weight ? o.weight(fam) : 400} ${Math.round(R * 0.33)}px "${fam}", Georgia, serif`; g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 3; g.fillStyle = "#fff8ec"; g.fillText("Aa", 0, R * 0.04); g.restore(); }
+      el.setAttribute("aria-valuetext", o.items[front % N]); if (o.onDraw) o.onDraw();
     }
-    const tell = () => { const m = mod(Math.round(pos)); if (m !== last) { last = m; o.onInput(m); } };
+    const tell = () => { const i = front % N; if (i !== last) { last = i; o.onInput(i); } };
     function run() { cancelAnimationFrame(anim); let t0 = performance.now();
-      const step = (now) => { const dt = Math.min(0.05, (now - t0) / 1000); t0 = now;
-        if (target == null) { pos += vel * dt; vel *= Math.exp(-dt / 0.6); if (Math.abs(vel) < 1.6) target = Math.round(pos); }          // coasting, then the spring takes it to a face
-        else { vel += (-90 * (pos - target) - 15 * vel) * dt; pos += vel * dt; if (Math.abs(pos - target) < 0.004 && Math.abs(vel) < 0.05) { pos = target; vel = 0; } }
-        draw(); tell(); anim = pos === target && !vel ? 0 : requestAnimationFrame(step); };
+      const step = (now) => { const dt = Math.min(0.05, (now - t0) / 1000); t0 = now; let done = false;
+        if (target == null) { const sp = Math.hypot(w[0], w[1], w[2]); if (sp > 1.4) { M = mm(rot(w, sp * dt), M); const f = Math.exp(-dt / 0.55); w = [w[0] * f, w[1] * f, w[2] * f]; }
+          else { let best = 0, bz = -2; F.forEach((f, k) => { const z = mv(M, f.n)[2]; if (z > bz) { bz = z; best = k; } }); want = best; target = square(best); } }   // slowed, it falls onto the side now nearest the eye
+        else { const D = mm(target, tr(M)), an = Math.acos(clamp((D[0] + D[4] + D[8] - 1) / 2, -1, 1));
+          if (an < 0.006) { M = target.slice(); done = true; } else { const ax = [D[7] - D[5], D[2] - D[6], D[3] - D[1]]; M = mm(rot(Math.hypot(...ax) < 1e-6 ? [1, 0, 0] : ax, an * (1 - Math.exp(-dt * 9))), M); } }
+        draw(); tell(); anim = done ? 0 : requestAnimationFrame(step); };
       anim = requestAnimationFrame(step); }
-    const go = (to, v) => { if (still) { pos = target = to; vel = 0; draw(); tell(); return; } target = to; if (v != null) vel = v; run(); };
-    const nearest = (i) => { const b = Math.round(pos), d = mod(i - b); return b + (d > N / 2 ? d - N : d); };                             // the shorter way round
-    el.addEventListener("pointerdown", (e) => { if (e.button) return; cancelAnimationFrame(anim); anim = 0; const r = el.getBoundingClientRect(); drag = { y: e.clientY, pos, moved: false, at: (e.clientY - r.top) / r.height, log: [[e.clientY, performance.now()]] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
-    el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; go(Math.round(pos), 0); return; }
-      if (!drag.moved && Math.abs(e.clientY - drag.y) < 4) return; drag.moved = true; drag.log.push([e.clientY, performance.now()]); if (drag.log.length > 6) drag.log.shift();
-      pos = drag.pos - (e.clientY - drag.y) / PX; target = null; draw(); tell(); });
-    el.addEventListener("pointerup", () => { const q = drag; drag = null; if (!q) return;
-      if (!q.moved) { go(q.at < 0.36 ? Math.round(pos) - 1 : q.at > 0.64 ? Math.round(pos) + 1 : nearest(o.home || 0), 0); return; }
-      const now = performance.now(), b = q.log[q.log.length - 1], a = q.log.find((k) => b[1] - k[1] <= 160) || b, dt = (b[1] - a[1]) / 1000;
-      let v = still || now - b[1] > 140 || dt < 0.012 ? 0 : -(b[0] - a[0]) / dt / PX; v = Math.max(-14, Math.min(14, v));
-      if (Math.abs(v) < 1.6) go(Math.round(pos), v); else { vel = v; target = null; run(); } });
-    for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { if (drag) { drag = null; go(Math.round(pos), 0); } });
-    el.addEventListener("wheel", (e) => { e.preventDefault(); go((target == null ? Math.round(pos) : target) + Math.sign(e.deltaY), null); }, { passive: false });
+    const go = (k) => { want = ((k % F.length) + F.length) % F.length; target = square(want); if (still) { M = target.slice(); draw(); tell(); } else run(); };
+    el.addEventListener("pointerdown", (e) => { if (e.button) return; cancelAnimationFrame(anim); anim = 0; drag = { x: e.clientX, y: e.clientY, moved: false, log: [[e.clientX, e.clientY, performance.now()]] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; go(front); return; }
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 4) return; drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
+      drag.log.push([e.clientX, e.clientY, performance.now()]); if (drag.log.length > 6) drag.log.shift();
+      const k = SIZE / el.getBoundingClientRect().width / R; M = mm(rot([1, 0, 0], dy * k), mm(rot([0, 1, 0], dx * k), M)); target = null; draw(); tell(); });      // the near side goes with the hand
+    el.addEventListener("pointerup", () => { const q = drag; drag = null; if (!q) return; if (!q.moved) { go(faceOf(o.home || 0)); return; }
+      const now = performance.now(), b = q.log[q.log.length - 1], a = q.log.find((k) => b[2] - k[2] <= 160) || b, dt = (b[2] - a[2]) / 1000, k = SIZE / el.getBoundingClientRect().width / R;
+      if (still || now - b[2] > 140 || dt < 0.012) { go(front); return; } w = [(b[1] - a[1]) * k / dt, (b[0] - a[0]) * k / dt, 0]; const sp = Math.hypot(w[0], w[1]); if (sp > 16) w = [w[0] / sp * 16, w[1] / sp * 16, 0]; target = null; run(); });
+    for (const ev of ["pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => { if (drag) { drag = null; go(front); } });
+    el.addEventListener("wheel", (e) => { e.preventDefault(); go(want + Math.sign(e.deltaY)); }, { passive: false });
     el.addEventListener("keydown", (e) => { const m = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
-      if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); go(nearest(o.home || 0), 0); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); go((target == null ? Math.round(pos) : target) + m, null); });
+      if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); go(faceOf(o.home || 0)); return; } if (!m) return; e.preventDefault(); e.stopPropagation(); go(want + m); });
     el.addEventListener("click", (e) => e.stopPropagation());
     draw();
-    return { node: el, canvas: cv, drum: true, get index() { return mod(Math.round(pos)); }, get turning() { return !!anim; }, spin(v) { vel = v; target = null; run(); },
-      set(i) { cancelAnimationFrame(anim); anim = 0; pos = target = nearest(i); vel = 0; last = mod(pos); draw(); }, step(n) { go((target == null ? Math.round(pos) : target) + n, null); }, redraw() { draw(); } };
+    return { node: el, canvas: cv, die: true, sides: F.length, get index() { return front % N; }, get turning() { return !!anim; }, spin(wx, wy) { w = [wx, wy, 0]; target = null; run(); },
+      set(i) { cancelAnimationFrame(anim); anim = 0; want = faceOf(i); M = square(want); target = M.slice(); last = i; draw(); }, step(n) { go(want + n); }, redraw() { draw(); } };
   }
 
-  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, ball, drum, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
+  root.PieceStyle = { DIALS, WHEELS, ENERGY, compose, mark, markKind, fitPx, ball, die, pict, wheelMix, wheelSet, wheelDir, CHOICE, letters, playWord, motionAt, mixMotion, overlay, sky };
 })(window);

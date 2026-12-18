@@ -1112,6 +1112,9 @@ void main(){
     if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
     const boxes = raw(cel ? CELX : gT, scene, t);
     couple(boxes, scene, jump || !!turn);
+    /* a page may bend the words after they are drawn and before they are lit (SUN.warp(canvas, its context, scene); the studio
+       sets none): it redraws the canvas in place. The boxes the field feels stay where the words were set */
+    if (typeof SUN.warp === 'function') { try { SUN.warp(cT, gT, scene); if (cel) SUN.warp(cI, gI, scene); } catch (e) {} }
     /* things in the field (SUN.things(g, scene, t), set by a page; the studio sets none): drawn with the words' transform on a
        layer of their own and joined in the words' pass (see `things` in the shader). It returns true when it drew */
     let obj = false;
