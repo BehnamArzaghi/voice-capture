@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Browser tests for the Library (index.html) and the caption studio (studio.html).
 
-  python3 tests/run_tests.py            all tests; screenshots go to tests/shots/
+  python3 tests/run_tests.py            all tests, four groups at a time; screenshots go to tests/shots/
+  python3 tests/run_tests.py -j 1       one group after another, each check printed as it runs (-j N, or VC_TEST_JOBS, sets how many at a time)
   python3 tests/run_tests.py themes     only the named groups (library, looks, follow, themes, words, phrasing, cards, requests, thumb, sound, styles, stage, transcript, timeline, edit, lines, panels, adds)
 
 Needs Playwright for Python and the Chrome that `tools/vc.py setup` installs. Exits non-zero when a check fails.
@@ -298,30 +299,8 @@ async def t_words(p, base):
 
 
 async def t_phrasing(p, base):
-    """Phrases follow pauses (default) or syntax: a long pause mid-sentence splits a phrase only in the first."""
+    """The phrasing control (pauses or syntax). Where each breaks a phrase is the engine's rule, checked in test_engine.py."""
     b, pg, errs = await open_studio(p, base)
-    run = """(args) => {
-      const [texts, P] = args; let t = 0;
-      const words = texts.map(([w, gap]) => { t += gap; const o = { w: ' ' + w, s: t, e: t + 0.3, gap, p: 1 }; t += 0.3; return o; });
-      const sc = VC.buildScene({ words, duration: t + 1 }, P, (c, f, wt, s) => s * 0.5 * [...c].length);
-      return sc.placement === 'page' ? sc.lines.map(L => (L.para ? '¶' : '') + L.words.map(w => w.text).join(' '))
-                                     : sc.phrases.map(ph => ph.words.map(w => w.text).join(' '));
-    }"""
-    talk = [["So", 0], ["the", .1], ["thing", .1], ["is...", .1], ["that", 3.0], ["creativity", .1], ["begins.", .1],
-            ["Whitehead", .5], ["calls", .1], ["it", .1], ["concrescence.", .1]]
-    pause = await pg.evaluate(run, [talk, {}])
-    C(pause == ["So the thing is...", "that creativity begins.", "Whitehead calls it concrescence."], "phrasing: Pauses splits at a long pause mid-sentence", pause)
-    syn = await pg.evaluate(run, [talk, {"phrasing": "syntax"}])
-    C(syn == ["So the thing is... that creativity begins.", "Whitehead calls it concrescence."], "phrasing: Syntax keeps a sentence whole across its pauses", syn)
-    low = await pg.evaluate(run, [talk, {"phrasing": "syntax", "preset": "Score", "punct": False}])
-    C(len(low) == 2 and low[1].startswith("whitehead"), "phrasing: Syntax reads the transcript even when a look lowercases it and hides punctuation", low)
-    long = [[x, .1] for x in "When the many become one, the novel entity arises from them all.".split()]
-    cut = await pg.evaluate(run, [long, {"phrasing": "syntax", "maxLines": 1}])
-    C(cut[0] == "When the many become one," and " ".join(cut) == " ".join(x for x, _ in long), "phrasing: a sentence too long for the screen splits at its comma", cut)
-    page = await pg.evaluate(run, [talk, {"phrasing": "syntax", "preset": "Manuscript"}])
-    C(not any(L.startswith("¶") for L in page), "phrasing: on a Page, Syntax starts no paragraph mid-sentence", page)
-    page = await pg.evaluate(run, [talk, {"preset": "Manuscript"}])
-    C(any(L.startswith("¶that") for L in page), "phrasing: on a Page, Pauses starts a paragraph at the long pause", page)
     # the control
     for name, w, h, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
         if mob: await b.close(); b, pg, errs = await open_studio(p, base, w, h, mob)
@@ -2323,13 +2302,11 @@ async def t_box(p, base):
     s4 = await pg.evaluate(ST); r3 = s3["px"][2] / s3["px"][3]; r4 = s4["px"][2] / s4["px"][3]
     C(abs(r3 - r4) < 0.03 and s4["px"][2] > s3["px"][2] + 20 and near(s4["land"][:2], s3["land"][:2]), "box: a corner with Shift keeps the box's proportion, from the corner across", [r3, r4])
     size = await pg.evaluate("P.size")
-    for side in ("left", "right"):
+    for side in ("left", "right"):   # the control reaches the engine; that the side holds in every layout is checked in test_engine.py
         await pg.evaluate(f"document.querySelector('#txctl [data-k=snap][data-v={side}]').click()"); await pg.wait_for_timeout(350)
-        for lay in ("block", "page", "ticker", "editorial"):
-            r = await pg.evaluate("""([lay, side]) => { const sc = VC.buildScene(data, Object.assign({}, P, { placement: lay }), measure), L = sc.land;
-              const rows = (lay === 'page' ? sc.lines : sc.phrases.flatMap((p) => p.lines)).filter((l) => l.words.length);
-              return rows.every((l) => Math.abs(side === 'left' ? l.words[0].x - L.x0 : l.words[0].x + l.width - L.x1) < 1.5); }""", [lay, side])
-            C(r, f"box: snap {side} holds in the {lay} layout")
+        r = await pg.evaluate("""(side) => { const L = scene.land, rows = scene.phrases.flatMap((p) => p.lines).filter((l) => l.words.length);
+          return [P.snap, rows.length > 0 && rows.every((l) => Math.abs(side === 'left' ? l.words[0].x - L.x0 : l.words[0].x + l.width - L.x1) < 1.5)]; }""", side)
+        C(r == [side, True], f"box: the snap control puts the lines on the picture to the {side}", r)
     C(await pg.evaluate("P.size") == size, "box: sizing the box never scales the letters")
     await pg.screenshot(path=f"{H.OUT}/box-desk.png")
     await pg.dblclick("#tx .xland .bx", position={"x": 30, "y": 30}); await pg.wait_for_timeout(400)
@@ -2350,14 +2327,49 @@ async def t_box(p, base):
 GROUPS = {"box": t_box, "keep": t_keep, "ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
 
 
+SLOW = ["track", "transcript", "timeline", "lines", "sunset", "keep", "log", "panels", "stage", "ground"]  # started first, so the last worker is not left with a long one
+
+
 async def main(names):
     base = H.serve()
     async with async_playwright() as p:
         for n in names:
-            print(n); await GROUPS[n](p, base)
+            print(n, flush=True); await GROUPS[n](p, base)
     print(f"\n{C.n - len(C.fails)} of {C.n} checks passed" + ("" if not C.fails else ":\n  " + "\n  ".join(C.fails)))
     sys.exit(1 if C.fails else 0)
 
 
+def side_by_side(names, jobs):
+    """Each group in a process of its own (its own page server and stand-in Drive), `jobs` at a time. A group's lines print
+    together when it ends. The checks are the same as one after another; only the waiting is shared."""
+    import re, time
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    def one(n):
+        t = time.time()
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "-j", "1", n], capture_output=True, text=True)
+        return n, r, time.time() - t
+    t0, n_ok, n_all, fails = time.time(), 0, 0, []
+    order = [n for n in SLOW if n in names] + [n for n in names if n not in SLOW]
+    with ThreadPoolExecutor(jobs) as ex:
+        for f in as_completed([ex.submit(one, n) for n in order]):
+            n, r, dt = f.result()
+            m = re.search(r"^(\d+) of (\d+) checks passed", r.stdout, re.M)
+            body = r.stdout[:m.start()].rstrip() if m else r.stdout.rstrip()
+            print(body + f"\n  ({n}: {dt:.0f} s)", flush=True)
+            if m: n_ok += int(m.group(1)); n_all += int(m.group(2))
+            fails += [x[7:] for x in r.stdout.splitlines() if x.startswith("  FAIL ")]
+            if not m or r.returncode not in (0, 1) or (r.returncode == 1) != (int(m.group(1)) < int(m.group(2))):   # it stopped before its last check
+                fails.append(f"{n}: the group did not finish"); print("  FAIL " + fails[-1] + "\n" + r.stderr[-1500:], flush=True)
+    print(f"\n{n_ok} of {n_all} checks passed in {time.time() - t0:.0f} s, {jobs} groups at a time" + ("" if not fails else ":\n  " + "\n  ".join(fails)))
+    sys.exit(1 if fails else 0)
+
+
 if __name__ == "__main__":
-    asyncio.run(main([a for a in sys.argv[1:] if a in GROUPS] or list(GROUPS)))
+    args = sys.argv[1:]; jobs = None
+    if "-j" in args: k = args.index("-j"); jobs = int(args[k + 1]); del args[k:k + 2]
+    names = [a for a in args if a in GROUPS] or list(GROUPS)
+    unknown = [a for a in args if a not in GROUPS]
+    if unknown: sys.exit("no such group: " + ", ".join(unknown) + "\ngroups: " + ", ".join(GROUPS))
+    if jobs is None: jobs = int(os.environ.get("VC_TEST_JOBS") or min(4, os.cpu_count() or 1))
+    if jobs > 1 and len(names) > 1: side_by_side(names, jobs)
+    asyncio.run(main(names))
