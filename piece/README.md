@@ -162,3 +162,8 @@ His words: the stalks "look too outside of the texture of the rest of the grass"
 - "boost/shift the base strength and glow by .3" on a phone: `WAVE.strength` 0.81, `WAVE.glow` 0.99 with a coarse pointer or a tall window.
 - "there's a point on the grass scroll that stays lit into the dark/dusk. Can instead the current location retain this highlighted texture?": no place keeps a light of its own (the orange mark at a wait is gone). `SUN.lift` may answer `w`, the share of its own colour against the sun's; as the hour passes into dusk the talk's place takes the mark's orange, its width (at least 0.012) and its strength (at least 0.8).
 - Asked, not built: a tall view drawn from further back. The ground is a world 900 units tall whose width follows the picture's shape; everything in it is placed by rule from the seed, so a wider slice with more sky above is possible, as a change to `sunset.js`.
+
+## The phone: "style" as a minus mark, the field from further back (18 Dec 2026)
+
+- "just into a little minimize dot (like the circle w a minus) so the knobs aren't pushed down in the frame": on an upright phone, with the controls out, "style" is a 28 px mark at the left edge in the same border as before with a minus in it, and the row stands on its line. Reading chosen here: the mark keeps the face's border (square), not a circle.
+- "let's try somewhere like 1.3-1.4": on the tall picture the page sets the look key `sunZoom` to 1.35 (new in `sunset.js`, the meadow only, 1 = as made, up to 2). The frame is that much taller and wider than the world's 900; the world stands at its foot, the added height is sky, the stars and the high clouds spread into it. Shader places, the cursor's wind and the words' boxes are mapped through `HZ` and `OFF`.

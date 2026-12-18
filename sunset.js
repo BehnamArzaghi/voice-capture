@@ -10,6 +10,9 @@
   "use strict";
   const doc = root.document; if (!doc) return;
   const H = 900, TAU = Math.PI * 2; let W = 1600;
+  /* seen from further back (look key sunZoom, 1 = as made, the meadow only; a public piece asks for it on a tall picture): the
+     frame is Z times as tall and as wide as the world's 900; the world stands at its foot and the added height (OFF) is sky */
+  let Z = 1, HZ = H, OFF = 0;
   const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
   const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -100,7 +103,7 @@
   let gl = null, RW = 640, RH = 360, OW = 0, OH = 0;
   const want = { resize: true };
   function resize() {
-    RW = Math.max(96, Math.round(W / S.pix)); RH = Math.max(96, Math.round(H / S.pix));
+    RW = Math.max(96, Math.round(W / S.pix)); RH = Math.max(96, Math.round(HZ / S.pix));
     for (const c of [cA, cD, cF]) { c.width = RW; c.height = RH; }
     if (gl) { gl.bindTexture(gl.TEXTURE_2D, TX.scene); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, RW, RH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
     want.resize = false; want.scene = true;
@@ -644,7 +647,7 @@ void main(){
   /* the cursor as moving air: it leans the grass, pushes the mist and, in a turn, the flames */
   const STIR = { inside: false, last: null, t: 0, v: [0, 0] }, WIND = { p: [.9, .5], v: [0, 0], c: 0 };
   function stir(fx, fy) {
-    const p = [fx * W / H, fy], n = performance.now() / 1000; STIR.inside = true;
+    const p = [fx * W / HZ, fy], n = performance.now() / 1000; STIR.inside = true;
     if (STIR.last && n - STIR.t < .25) { const dt = Math.max(.008, n - STIR.t); for (let i = 0; i < 2; i++) STIR.v[i] += ((p[i] - STIR.last[i]) / dt - STIR.v[i]) * .35; }
     else STIR.v[0] = STIR.v[1] = 0;
     STIR.last = p; STIR.t = n;
@@ -662,8 +665,8 @@ void main(){
   const WORDS = { boxes: [], seen: new Set(), rings: [] };
   function couple(boxes, scene, jump) {
     if (!S.couple) { WORDS.boxes = []; WORDS.rings.length = 0; WORDS.seen = new Set(); return; }
-    const kx = W / scene.W, ky = H / scene.H, seen = new Set(), B = boxes || [];
-    WORDS.boxes = B.map((b) => ({ x: (b.x + b.w / 2) * kx, y: (b.y + b.h / 2) * ky, w: b.w * kx / 2 }));
+    const kx = W / scene.W, ky = HZ / scene.H, seen = new Set(), B = boxes || [];
+    WORDS.boxes = B.map((b) => ({ x: (b.x + b.w / 2) * kx, y: (b.y + b.h / 2) * ky - OFF, w: b.w * kx / 2 }));
     B.forEach((b, j) => { seen.add(b.i); if (!jump && !WORDS.seen.has(b.i)) WORDS.rings.push({ x: WORDS.boxes[j].x, y: WORDS.boxes[j].y, t0: clock }); });
     WORDS.seen = seen; WORDS.rings = WORDS.rings.filter((r) => clock - r.t0 < 3).slice(-24);
   }
@@ -683,12 +686,13 @@ void main(){
     const src = () => { gD.globalCompositeOperation = 'source-over'; };
     BOIL = 0;
     const g = gA.createLinearGradient(0, 0, 0, Y0 + 24); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
-    gA.fillStyle = g; gA.fillRect(0, 0, W, Y0 + 32); src(); gD.fillStyle = dcol(.34, 0, .5); gD.fillRect(0, 0, W, Y0 + 32);
+    gA.fillStyle = g; gA.fillRect(0, -OFF, W, Y0 + 32 + OFF); src(); gD.fillStyle = dcol(.34, 0, .5); gD.fillRect(0, -OFF, W, Y0 + 32 + OFF);
     const sa = at(STAR) * Math.min(1.4, .3 + .7 * life);
-    if (sa > .01) for (const s of LAY.stars) { if (s.m > sa) continue; const z = Math.max(S.pix, 2.2) * s.z, x = Math.round(s.x * W / z) * z, y = Math.round(s.y * (Y0 - 70) / z) * z;
+    if (sa > .01) for (const s of LAY.stars) { if (s.m > sa) continue; const z = Math.max(S.pix, 2.2) * s.z, x = Math.round(s.x * W / z) * z, y = Math.round((s.y * (Y0 - 70 + OFF) - OFF) / z) * z;
       gA.fillStyle = s.c; gA.fillRect(x, y, z, z); gD.fillStyle = dcol(0, 0, clamp((sa - s.m) * 5) * (.6 + .4 * Math.sin(clock * s.f + s.p)) * s.b); gD.fillRect(x, y, z, z); }
     const cloud = (c, body, litc, o) => { const cw = 400 * c.s, span = W + cw * 1.1, x = ((c.x * span + c.sp * t) % span) - cw * .55;
-      X(x, c.y + 4 * Math.sin(t * .05 + c.x * 9), 0, c.flip ? -c.s : c.s, c.s * c.sy, () => drawCel(c.name, Object.assign({ room: 1, kc: 'r', swap: { cloud: css(body), 'cloud-lit': css(litc) } }, o))); };
+      const cy = OFF && c.y < 290 ? 290 - (290 - c.y) * (290 + OFF * .8) / 290 : c.y;   // the high clouds spread into the added sky
+      X(x, cy + 4 * Math.sin(t * .05 + c.x * 9), 0, c.flip ? -c.s : c.s, c.s * c.sy, () => drawCel(c.name, Object.assign({ room: 1, kc: 'r', swap: { cloud: css(body), 'cloud-lit': css(litc) } }, o))); };
     for (const c of LAY.veils) { const v = mix(skyAt(K, c.y / Y0), [1, 1, 1], .16); cloud(c, v, mix(v, K.f, .12), { glow: .5, kq: .2, fq: 0 }); }
     if (sy < Y0 + 46) { BOIL = b0 * .35; emis(ell(sx, sy, 27, 27, 14), css(mix(K.f, [1, 1, 1], .6)), 1); BOIL = 0; src(); }
     for (const c of LAY.clouds) cloud(c, mix(K.g, K.h, c.yf), mix(mix(K.g, K.b, .6), K.i, c.yf), { glow: .5, kq: .35, fq: 0 });
@@ -703,7 +707,7 @@ void main(){
     src();
     const band = (y0, y1, a, pk = .45) => { for (const [g_, c] of [[gA, K.j], [gD, [.16, .3, .46]]]) { const q = g_.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, rgba(c, 0)); q.addColorStop(pk, rgba(c, a)); q.addColorStop(1, rgba(c, 0)); g_.fillStyle = q; g_.fillRect(0, y0, W, y1 - y0); } };
     band(Y0 - 30, Y0 + 96, .62 * mist, .4);
-    const wpx = WIND.p[0] * H, wpy = WIND.p[1] * H;
+    const wpx = WIND.p[0] * HZ, wpy = WIND.p[1] * HZ - OFF;
     for (const w of LAY.wisps) { const span = W + w.rx * 2.4, wy = w.y + 5 * Math.sin(t * .07 + w.p), x0 = ((w.x * span + w.sp * t) % span) - w.rx * 1.2, x = x0 + WIND.v[0] * H * 2.4 * Math.exp(-((x0 - wpx) ** 2 + (wy - wpy) ** 2) / 67600) + wordLean(x0, wy) * 160;
       const p = mk(ell(x, wy, w.rx, w.ry, 10).map((v, i) => v + (i % 2 ? w.ry * .5 : w.rx * .12) * Math.sin(t * .11 + i * 1.3 + w.p)), 1), a = clamp(w.al * mist * 1.5);
       gA.fillStyle = rgba(K.j, a); gA.fill(p); gD.fillStyle = rgba([.16, .3, .46], a); gD.fill(p); }
@@ -970,7 +974,7 @@ void main(){
     if (!S.desert && LAYKEY !== S.seed + ':' + W) layout();
     FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
     gF.setTransform(1, 0, 0, 1, 0, 0); gF.clearRect(0, 0, RW, RH);
-    for (const g of [gA, gD, gF]) g.setTransform(RW / W, 0, 0, RH / H, 0, 0);
+    for (const g of [gA, gD, gF]) g.setTransform(RW / W, 0, 0, RH / HZ, 0, S.desert ? 0 : OFF * RH / HZ);
     windFeel(); BOIL = mv('boil') * 1.5;
     if (S.desert) {
       gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
@@ -982,12 +986,12 @@ void main(){
     gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, RW, RH);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);                       // the scene cannot be read while it is drawn into
     const f1 = (n, x) => gl.uniform1f(U(n), x), f3 = (n, a) => gl.uniform3f(U(n), a[0], a[1], a[2]);
-    f1('AR', W / H); f1('uT', clock); f1('uSeed', S.seed % 97);
-    gl.uniform3f(U('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(U('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
-    gl.uniform3f(U('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(U('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
+    f1('AR', W / HZ); f1('uT', clock); f1('uSeed', S.seed % 97);
+    gl.uniform3f(U('uL1'), R.L1[0] / HZ, (R.L1[1] + OFF) / HZ, R.L1[2] / HZ); gl.uniform4f(U('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
+    gl.uniform3f(U('uL2'), R.L2[0] / HZ, (R.L2[1] + OFF) / HZ, R.L2[2] / HZ); gl.uniform4f(U('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
     f3('uAmb', pal.amb.map((x) => x / mv('shadow'))); f3('uTintS', pal.ts); f3('uTintL', pal.tl); f1('uSat', pal.sat * (M.sat || 1));
     f1('uHalo', R.halo || 0); f1('uTrans', k); gl.uniform1i(U('uKind'), kind); f3('uC1', hue[0]); f3('uC2', hue[1]); f3('uC3', hue[2]);
-    gl.uniform2f(U('uSwC'), R.swc[0] / H, R.swc[1] / H); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key'));
+    gl.uniform2f(U('uSwC'), R.swc[0] / HZ, (R.swc[1] + OFF) / HZ); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key'));
     f1('uVeil', .02 * (Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35)); f1('uBlow', S.blow);
     windTick(); gl.uniform4f(U('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -1004,11 +1008,11 @@ void main(){
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
     gl.useProgram(comp); gl.viewport(0, 0, tw, th);
     const pal = PAL[S.palette] || PAL.umber, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6), a = pal.amb.map((x) => x / mv('shadow'));
-    gl.uniform1f(UCo('AR'), W / H); gl.uniform1f(UCo('uDesert'), S.desert ? 1 : 0);
-    gl.uniform3f(UCo('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
-    gl.uniform3f(UCo('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
+    gl.uniform1f(UCo('AR'), W / HZ); gl.uniform1f(UCo('uDesert'), S.desert ? 1 : 0);
+    gl.uniform3f(UCo('uL1'), R.L1[0] / HZ, (R.L1[1] + OFF) / HZ, R.L1[2] / HZ); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
+    gl.uniform3f(UCo('uL2'), R.L2[0] / HZ, (R.L2[1] + OFF) / HZ, R.L2[2] / HZ); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
     gl.uniform3f(UCo('uAmb'), a[0], a[1], a[2]); gl.uniform4f(UCo('uMist'), R.mist[0], R.mist[1], R.mist[2], R.mistA);
-    gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
+    gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18 + OFF) / HZ, .11 / Z); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
     gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
     gl.uniform1f(UCo('uObjOn'), obj ? 1 : 0); gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
     gl.uniform1f(UCo('uCouple'), S.couple); gl.uniform1f(UCo('uGust'), (gustNow() - .4) * S.react); gl.uniform4f(UCo('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
@@ -1078,7 +1082,7 @@ void main(){
       { const tr = paceSum(scene, videoTime(scene, t)); desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
       return raw(ctx,scene,t);
     }
-    const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
+    const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * (Y0 + OFF) / HZ;
     ctx.save(); const g = ctx.createLinearGradient(0, 0, 0, y0); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
     ctx.fillStyle = g; ctx.fillRect(0, 0, sw, y0); ctx.fillStyle = css(mix(K.j, [0, 0, 0], .55)); ctx.fillRect(0, y0, sw, sh - y0); ctx.restore();
     return raw(ctx, scene, t);
@@ -1089,9 +1093,12 @@ void main(){
      the wall clock at the look's hold (12 drawings a second at hold 2) and the words at the page's rate; in a render (no clock)
      both follow the recording's time, so a render repeats exactly. */
   let flight = 0;
+  function zoomFor(scene) { const P = scene.P || {}, z = +P.sun === 2 ? 1 : clamp(+P.sunZoom || 1, 1, 2);
+    if (z !== Z) { Z = z; HZ = H * Z; OFF = HZ - H; want.resize = true; LAYKEY = ''; }
+    return Math.round(HZ * scene.W / scene.H); }
   function draw(ctx, scene, t, raw) {
     styleFrom(scene.P || {}, autoAt(scene, t));
-    const cv = ctx.canvas, nW = Math.round(H * scene.W / scene.H);
+    const cv = ctx.canvas, nW = zoomFor(scene);
     if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
     const main = cv.id === 'cv' || (typeof OffscreenCanvas !== 'undefined' && cv instanceof OffscreenCanvas);   // the studio's picture, or a render's frame
     if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw);
@@ -1141,7 +1148,7 @@ void main(){
     if (cv.width < 600 || (!gl && !glInit())) return plain(ctx, scene, t, raw);
     const keep = { lastT, lastNow, clock, wc, flight, turn, W, boxes: WORDS.boxes, rings: WORDS.rings, seen: WORDS.seen };
     try {
-      const nW = Math.round(H * scene.W / scene.H);
+      const nW = zoomFor(scene);
       if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
       if (!Object.keys(CELS).length) bootCels();
       turn = null; clock = t; wc = t * S.wind; flight = t; WORDS.rings = [];
