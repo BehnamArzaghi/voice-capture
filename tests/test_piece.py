@@ -322,6 +322,15 @@ def main():
                 ok(abs(bk["strength"] - 0.51) < 0.02 and abs(bk["tint"] - 0.81) < 0.03, "desktop: let go, the wave is the preset again", bk)
                 sk = pg.evaluate("(() => { const a = document.getElementById('au'); return a.currentTime / a.duration; })()")
                 ok(abs(sk - (0.6 - 0.07) / 0.86) < 0.03, "desktop: dragging it along the foot moves the talk there", sk)
+                # higher up, the blades lit for the talk's place can be taken hold of; a hover there brings the highlight up
+                if pg.evaluate("document.getElementById('stage').classList.contains('infield')"):
+                    px = pg.evaluate("(() => { const p = window.__piece, a = document.getElementById('au'); return p.grass.x0 + p.grass.xw * a.currentTime / a.duration; })()"); yh = rc[1] + rc[3] * 0.72
+                    pg.mouse.move(rc[0] + rc[2] * (px + 0.2), yh, steps=2); pg.wait_for_timeout(150); off = pg.evaluate("window.__piece.seek.near")
+                    pg.mouse.move(rc[0] + rc[2] * px + 3, yh, steps=2); pg.wait_for_timeout(700); on = pg.evaluate("[window.__piece.seek.near, window.__piece.seek.a, window.__piece.dnd.hot]")
+                    ok(not off and on[0] and on[1] > 0.5, "desktop: over the lit blades above the foot the highlight comes up, and beside them it does not", [off, on])
+                    t0 = pg.evaluate("document.getElementById('au').currentTime"); pg.mouse.down(); pg.mouse.move(rc[0] + rc[2] * (px - 0.2), yh, steps=4); pg.wait_for_timeout(300); pg.mouse.up(); pg.wait_for_timeout(300)
+                    t1 = pg.evaluate("document.getElementById('au').currentTime"); ok(t1 < t0 - 1, "desktop: and a drag from there moves the talk", [t0, t1])
+                    pg.mouse.move(rc[0] + rc[2] * 0.5, rc[1] + rc[3] * 0.3)
                 if pg.evaluate("document.getElementById('stage').classList.contains('dnd')"):
                     pg.mouse.move(rc[0] + rc[2] * 0.85, rc[1] + rc[3] * 0.2); pg.wait_for_timeout(700); o0 = pg.evaluate("window.__piece.dnd.open")
                     pg.mouse.down(); pg.wait_for_timeout(700); o1 = pg.evaluate("window.__piece.dnd.open"); pg.mouse.up()
@@ -348,6 +357,17 @@ def main():
                 pg.evaluate("document.activeElement.blur()"); pg.locator("body").press(" "); pg.wait_for_timeout(300)
                 ok(not pg.evaluate("document.getElementById('au').paused"), "desktop: Space plays")
                 pg.locator("body").press(" ")
+            # the knobs in the field: the glass is made by the words' own pass and the window's picture laid over it; both go with the
+            # words in the wind; the windows hold the hour's sky, which is another by the end
+            if pg.evaluate("document.getElementById('stage').classList.contains('infield')"):
+                kn = pg.evaluate("""(() => { const p = window.__piece, n = (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) k++; return k / (c.width * c.height); };
+                    const all = [p.pad, ...Object.values(p.wheels), p.faces, p.go].filter(Boolean);
+                    return [all.length, all.every((b) => b.glass && b.win && b.glass !== b.canvas), all.map((b) => +n(b.glass).toFixed(3)), all.map((b) => +n(b.win).toFixed(3)), window.SUN.thingsSway, window.SUN.swayAt(0.5, 0.5).length, p.style.skyGet()]; })()""")
+                ok(kn[0] >= 5 and kn[1] and all(g > 0.08 for g in kn[2]) and all(0.02 < w < g for w, g in zip(kn[3], kn[2])), f"{name}: every knob has its glass and its window apart, the begin knob too", kn[:4])
+                ok(kn[4] == 1 and kn[5] == 2, f"{name}: the layer of things goes with the words in the wind", kn[4:6])
+                pg.evaluate("(() => { const a = document.getElementById('au'); a.pause(); a.currentTime = a.duration * 0.93; })()"); pg.wait_for_timeout(2600)
+                sk = pg.evaluate("window.__piece.style.skyGet()"); lum = lambda c: sum(int(c[i:i + 2], 16) for i in (1, 3, 5))
+                ok(sk != kn[6] and sum(map(lum, sk)) < sum(map(lum, kn[6])), f"{name}: the windows take the sky's colours, darker toward night", [kn[6], sk])
             # the end: the opening comes back
             pg.evaluate("(() => { const a = document.getElementById('au'); a.currentTime = a.duration - 0.4; a.play(); })()")
             pg.wait_for_function("document.getElementById('au').ended", timeout=15000); pg.wait_for_timeout(300)

@@ -78,6 +78,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
 #stage.infield .pball canvas { opacity: 0; }
 .pball canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .pball:focus-visible { outline: 2px solid #f6efe4; outline-offset: 2px; }
+#stage.infield #style .pball:focus-visible { outline: none; }   /* in the field the ring is painted with the knob */
 #stage.onwords { cursor: grab; } #stage.moving { cursor: grabbing; }
 #cv { touch-action: none; }
 .pwheels { display: flex; flex-direction: column; gap: 8px; }
@@ -218,7 +219,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
       if (!au.paused && frame.t0 != null) for (const w of PIECE.waits || []) if (frame.t0 < w && t >= w && t - w < 1.5) { HELD = w; au.pause(); break; }
       frame.t0 = t;
       const closed = stage.classList.contains("closed"), waiting = au.paused && !closed && HELD == null, now = performance.now() / 1000;   // paused: the play mark stands where the words would
-      LBL = true;
+      LBL = true; PNOW = now; skyStep(now);
       try { if (closed || exiting(now)) { if (hasSun()) SUN.draw(ctx, scene, t, (g) => titleDraw(g, now)); else { VC.draw(ctx, scene, -1); titleDraw(ctx, now); } }   // before the talk, and after it: the title, alive in the field
         else if (waiting && hasSun()) SUN.draw(ctx, scene, t, (g) => { PS.mark(g, scene, now); return []; });
         else if (!captions && hasSun()) SUN.draw(ctx, scene, t, () => []); else { boxes = VC.draw(ctx, scene, t); if (waiting) PS.mark(ctx, scene, now); }
@@ -299,7 +300,37 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
     const p0 = out(dx0, dy0), p1 = out(dx1, dy1), p2 = out(dx2, dy2), bx = Math.floor(Math.min(sx0, sx1, sx2)) - 1, by = Math.floor(Math.min(sy0, sy1, sy2)) - 1, bw = Math.ceil(Math.max(sx0, sx1, sx2)) + 1 - bx, bh = Math.ceil(Math.max(sy0, sy1, sy2)) + 1 - by;
     w.save(); w.beginPath(); w.moveTo(p0[0], p0[1]); w.lineTo(p1[0], p1[1]); w.lineTo(p2[0], p2[1]); w.closePath(); w.clip(); w.transform(A, B, Cc, D, E, F);
     const x0 = Math.max(0, bx), y0 = Math.max(0, by), w0 = Math.min(img.width - x0, bw), h0 = Math.min(img.height - y0, bh); if (w0 > 0 && h0 > 0) w.drawImage(img, x0, y0, w0, h0, x0, y0, w0, h0); w.restore(); }
-  function warp(cnv, g) { warpMesh(cnv, g); if (LBL) { LBL = false; label(cnv, g); } }
+  function warp(cnv, g) { warpMesh(cnv, g); if (LBL) { LBL = false; label(cnv, g); knobsIn(cnv, g); } else knobsInk(cnv, g); }
+  /* The knobs are made by the very pass that makes the letters (Behnam, 18 Dec 2026, 3:32 PM: "can the artistic style of the
+     translucent part of the knobs feel like or actually have the same rendering mechanism as whatever the current font is? ...
+     with certain settings the words gain a contrast component, but the silhouetted translucence of the knobs doesn't change,
+     let's make them perfectly agree, and also have moving the cursor over them move the knobs like how the letters move (which
+     the "style" box does currently do very nicely) ... And the exterior ring when selected needs to share the same darkening
+     palette"). They are painted onto the words' own canvas after the words (and after the tug's mesh, so a tug never bends
+     them), as the word "style" is: the field then cuts, pits, inks, lights, floors and sways them exactly as it does the
+     letters, and the cursor's wind moves them. The ring round the knob in hand is painted with it. */
+  function knobsIn(cnv, g) { if (!scene) return; const r0 = cv.getBoundingClientRect(); if (!r0.width) return; const kx = scene.W / r0.width, ky = scene.H / r0.height, now = performance.now() / 1000, t = recT(), list = [];
+    if (stage.classList.contains("styled")) list.push(...BALLS()); if (goBall && (stage.classList.contains("closed") || exiting(now))) list.push(goBall); if (!list.length) return;
+    g.save(); g.setTransform(cnv.width / scene.W, 0, 0, cnv.height / scene.H, 0, 0); g.globalCompositeOperation = "source-over";
+    for (const b of list) { const r = b.node.getBoundingClientRect(); if (!r.width) continue; const pd = (b.pad || 0) * r.width, x = (r.left - r0.left) * kx, y = (r.top - r0.top) * ky, w = r.width * kx, h = r.height * ky;
+      g.globalAlpha = b === goBall && exiting(now) ? EXIT.a : 1; paintBall(g, b, x - pd * kx, y - pd * ky, w + 2 * pd * kx, h + 2 * pd * ky, t, { src: b.glass, real: true, key: "_kg" });
+      if (b !== goBall && document.activeElement === b.node && b.node.matches(":focus-visible")) { g.globalAlpha = 1; g.beginPath(); g.arc(x + w / 2, y + h / 2, w / 2 + 3 * kx, 0, 2 * Math.PI); g.lineWidth = 2 * kx; g.strokeStyle = "#f6efe4"; g.stroke(); } }
+    g.restore(); }
+  /* cel letters carry an ink line, drawn on a canvas of its own (the second one the field hands over in a frame): the knobs get
+     theirs there, round the rim */
+  function knobsInk(cnv, g) { if (!scene || !stage.classList.contains("styled")) return; const r0 = cv.getBoundingClientRect(); if (!r0.width) return; const kx = scene.W / r0.width, ky = scene.H / r0.height;
+    g.save(); g.setTransform(cnv.width / scene.W, 0, 0, cnv.height / scene.H, 0, 0); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1; g.strokeStyle = "#000"; g.lineWidth = 2.2 * kx;
+    for (const b of BALLS()) { if (b.die) continue; const r = b.node.getBoundingClientRect(); if (!r.width) continue; g.beginPath(); g.arc((r.left + r.width / 2 - r0.left) * kx, (r.top + r.height / 2 - r0.top) * ky, (r.width / 2 - 3) * kx, 0, 2 * Math.PI); g.stroke(); }
+    g.restore(); }
+  /* the windows hold the evening's own sky (18 Dec 2026, 3:32 PM: "have the gradient interior of the knobs not just get darker,
+     but change in hue/gradient to match the sky as it gets darker"): read from the field a few times a second, top, middle and
+     low; when it has moved, every knob is drawn again */
+  let SKYAT = 0;
+  function skyStep(now) { if (!hasSun() || !SUN.skyOf || now - SKYAT < 0.5) return; SKYAT = now; let c;
+    /* a step deeper than the sky itself and a little fuller in colour, so the window stands out of the sky behind it and its picture reads */
+    const deep = (v) => { const m = (v[0] + v[1] + v[2]) / 3; return v.map((x) => Math.max(0, Math.min(255, Math.round((m + (x - m) * 1.25) * 0.82)))); };
+    try { c = [0.12, 0.56, 0.96].map((p) => "#" + deep(SUN.skyOf(p).match(/\d+/g).slice(0, 3).map(Number)).map((v) => v.toString(16).padStart(2, "0")).join("")); } catch (e) { return; }
+    if (!PS.skySet(c)) return; for (const b of BALLS().concat(goBall ? [goBall] : [])) if (b && b.redraw) b.redraw(); dirty = true; }
   function warpMesh(cnv, g) { const m = MESH; if (!m.live || !scene) return;
     if (WT.width !== cnv.width || WT.height !== cnv.height) { WT.width = cnv.width; WT.height = cnv.height; } const w = WT.getContext("2d"); w.setTransform(1, 0, 0, 1, 0, 0); w.clearRect(0, 0, WT.width, WT.height);
     const kx = cnv.width / m.W, ky = cnv.height / m.H, B = (stage.classList.contains("closed") || exiting(performance.now() / 1000)) && TL.bb ? TL.bb : wordsBox(), S = scene.S || scene.H * 0.08, pd = S * 1.1, C = m.cols;
@@ -361,14 +392,18 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   const loudNow = (t) => { const e = scene.env; if (!e || !e.loud || au.paused) return 0; const v = e.loud[Math.max(0, Math.min(e.loud.length - 1, Math.round(t * (e.hz || 50))))]; return Math.max(0, Math.min(1, +v || 0)); };
   /* every control wears both (Behnam, 18 Dec 2026: "have all three spheres effected by the full environmental changes"): made as
      the letters are, moved as the words move */
-  function paintBall(g, b, x, y, w, h, t) {
-    const cx = x + w / 2, cy = y + h / 2, now = performance.now() / 1000, P = scene.P, src = b.canvas, n0 = src.width, n1 = src.height, flat = !!b.flat, u0 = Math.min(w, h);   // flat: not a ball (the music's string, the face's name)
+  /* o.src: which picture of the thing (a ball's glass or its window; else the whole); o.real: it is going onto the words' own
+     canvas, where the field makes it as it makes the letters, so nothing here imitates that; o.key: where this picture keeps
+     its working canvases and after-images, so two pictures of one ball do not share them */
+  function paintBall(g, b, x, y, w, h, t, o) {
+    const real = !!(o && o.real), K = o && o.key ? (b[o.key] || (b[o.key] = {})) : b;
+    const cx = x + w / 2, cy = y + h / 2, now = PNOW || performance.now() / 1000, P = scene.P, src = (o && o.src) || b.canvas, n0 = src.width, n1 = src.height, flat = !!b.flat, u0 = Math.min(w, h);   // flat: not a ball (the music's string, the face's name)
     const m = wheels.letters ? wheels.letters.mix : null, amt = {};
-    if (m && m.k >= 0.01) { const Wl = PS.WHEELS.letters; amt[modeOf(Wl.at[m.a])] = m.k * (1 - m.u); amt[modeOf(Wl.at[m.b])] = (amt[modeOf(Wl.at[m.b])] || 0) + m.k * m.u; }
+    if (!real && m && m.k >= 0.01) { const Wl = PS.WHEELS.letters; amt[modeOf(Wl.at[m.a])] = m.k * (1 - m.u); amt[modeOf(Wl.at[m.b])] = (amt[modeOf(Wl.at[m.b])] || 0) + m.k * m.u; }
     let C = src;
-    if ((amt.stamped || 0) > 0.02 || (amt.sown || 0) > 0.02 || (amt.ember || 0) > 0.02) { C = b._c || (b._c = document.createElement("canvas")); C.width = n0; C.height = n1; const q = C.getContext("2d");
+    if ((amt.stamped || 0) > 0.02 || (amt.sown || 0) > 0.02 || (amt.ember || 0) > 0.02) { C = K._c || (K._c = document.createElement("canvas")); C.width = n0; C.height = n1; const q = C.getContext("2d");
       const st = amt.stamped || 0, cells = st > 0.02 ? Math.max(9, Math.round(n0 / (1 + st * ((flat ? (b.unit || n1) / 8 : n0 / 13) - 1)))) : n0;                 // stamped: in blocks
-      if (cells < n0) { const D = b._d || (b._d = document.createElement("canvas")); D.width = cells; D.height = Math.max(1, Math.round(cells * n1 / n0)); D.getContext("2d").drawImage(src, 0, 0, D.width, D.height); q.imageSmoothingEnabled = false; q.drawImage(D, 0, 0, n0, n1); q.imageSmoothingEnabled = true; }
+      if (cells < n0) { const D = K._d || (K._d = document.createElement("canvas")); D.width = cells; D.height = Math.max(1, Math.round(cells * n1 / n0)); D.getContext("2d").drawImage(src, 0, 0, D.width, D.height); q.imageSmoothingEnabled = false; q.drawImage(D, 0, 0, n0, n1); q.imageSmoothingEnabled = true; }
       else q.drawImage(src, 0, 0);
       if ((amt.sown || 0) > 0.02) { q.globalCompositeOperation = "destination-out"; let sd = Math.floor(now * 7) * 7919 + 13; const rnd = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);   // sown: pitted, sown again as the boil runs
         if (flat) { const un = b.unit || n1; for (let i = 0; i < 14 * amt.sown * n0 * n1 / (un * un); i++) { q.beginPath(); q.arc(rnd() * n0, rnd() * n1, un * (0.03 + 0.05 * rnd()), 0, 6.283); q.fill(); } }
@@ -379,23 +414,30 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
     if (b === goBall && !CALM) { const a = now - JIG.t0; if (a >= 0 && a < 0.9) { const e = Math.exp(-a / 0.28); L = Math.max(L, e * (0.55 + 0.45 * Math.sin(a * 2 * Math.PI * 6))); rip = Math.max(rip, 0.9); shi = Math.max(shi, 0.7); glo = Math.max(glo, 0.8); dirty = true; } }   // a tap: the motion knob's swell and shimmer, by a pulse that dies away
     const k = 1 + 0.16 * rip * L + 0.02 * rip * Math.sin(now * 5 + x * 0.01), jx = shi * L * u0 * 0.035 * Math.sin(now * 47 + y), jy = shi * L * u0 * 0.035 * Math.sin(now * 53 + 1 + x), sw = w * k, sh = h * k;
     const put = (img, ox, oy, kk) => g.drawImage(img, cx - w * kk / 2 + ox, cy - h * kk / 2 + oy, w * kk, h * kk);
-    if (lin > 0.02) { const gh = (b._gh = (b._gh || []).filter((q) => now - q[0] < 0.5).slice(-5)); gh.push([now, k, jx, jy]);                       // linger: an after-image
-      for (const q of gh) { g.globalAlpha = 0.2 * lin * (1 - (now - q[0]) / 0.5); put(src, q[2], q[3], q[1] * (1 + (now - q[0]) * 0.5)); } g.globalAlpha = 1; } else b._gh = null;
-    if ((amt.cel || 0) > 0.02) { const I = b._i || (b._i = document.createElement("canvas")); I.width = n0; I.height = n1; const q = I.getContext("2d"); q.drawImage(src, 0, 0); q.globalCompositeOperation = "source-in"; q.fillStyle = "#1c0e0a"; q.fillRect(0, 0, n0, n1);
+    if (lin > 0.02) { const gh = (K._gh = (K._gh || []).filter((q) => now - q[0] < 0.5).slice(-5)); gh.push([now, k, jx, jy]);                       // linger: an after-image
+      for (const q of gh) { g.globalAlpha = 0.2 * lin * (1 - (now - q[0]) / 0.5); put(src, q[2], q[3], q[1] * (1 + (now - q[0]) * 0.5)); } g.globalAlpha = 1; } else K._gh = null;
+    if ((amt.cel || 0) > 0.02) { const I = K._i || (K._i = document.createElement("canvas")); I.width = n0; I.height = n1; const q = I.getContext("2d"); q.drawImage(src, 0, 0); q.globalCompositeOperation = "source-in"; q.fillStyle = "#1c0e0a"; q.fillRect(0, 0, n0, n1);
       const lw = Math.max(1.5, u0 * 0.03); g.globalAlpha = amt.cel; for (const d of [[lw, 0], [-lw, 0], [0, lw], [0, -lw]]) put(I, jx + d[0], jy + d[1], k); g.globalAlpha = 1; }   // cel: an ink line round it
     if ((amt.ember || 0) > 0.02) { g.save(); g.shadowColor = `rgba(255,140,50,${(0.9 * amt.ember).toFixed(3)})`; g.shadowBlur = u0 * 0.35 * amt.ember * (0.8 + 0.2 * Math.sin(now * 3)); put(C, jx, jy, k); g.restore(); }
     else put(C, jx, jy, k);
-    if (!flat && glo * L > 0.02) { const gr = g.createRadialGradient(cx, cy, w * 0.1, cx, cy, sw * 0.62); gr.addColorStop(0, `rgba(255,170,80,${(0.26 * glo * L).toFixed(3)})`); gr.addColorStop(1, "rgba(255,170,80,0)"); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, sw * 0.62, 0, 2 * Math.PI); g.fill(); }
+    /* in the words' pass the scene's texture hardens every edge ("on words": what is under half there fades, what is over turns
+       solid), which would take the glass's faint body away; it is laid on again by as much as that takes off, short of half */
+    if (real && !flat && P.sunLetters !== "stamped" && P.sunLetters !== "sown") { const tx = clampN(+P.sunWordTex || 0, 0, 1), bo = Math.min(1, tx * tx * 1.6); if (bo > 0.02) { const ga = g.globalAlpha; g.globalAlpha = ga * bo; put(C, jx, jy, k); g.globalAlpha = ga; } }
+    if (!flat && !real && glo * L > 0.02) { const gr = g.createRadialGradient(cx, cy, w * 0.1, cx, cy, sw * 0.62); gr.addColorStop(0, `rgba(255,170,80,${(0.26 * glo * L).toFixed(3)})`); gr.addColorStop(1, "rgba(255,170,80,0)"); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, sw * 0.62, 0, 2 * Math.PI); g.fill(); }
   }
   function things(g, sc, t) {
     const r0 = cv.getBoundingClientRect(), kx = scene.W / r0.width, ky = scene.H / r0.height, now = performance.now() / 1000;
-    let n = grassDraw(g, kx, now); if (stage.classList.contains("styled")) for (const b of BALLS().concat(FLATS())) { const r = b.node.getBoundingClientRect(); if (!r.width) continue; const pd = (b.pad || 0) * r.width; paintBall(g, b, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t); n++; }
-    if (goBall && (stage.classList.contains("closed") || exiting(now))) { const r = goBall.node.getBoundingClientRect(); if (r.width) { const pd = (goBall.pad || 0) * r.width; g.save(); g.globalAlpha = exiting(now) ? EXIT.a : 1; paintBall(g, goBall, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t); g.restore(); n++; } }
+    let n = grassDraw(g, kx, now); if (stage.classList.contains("styled")) for (const b of FLATS()) { const r = b.node.getBoundingClientRect(); if (!r.width) continue; const pd = (b.pad || 0) * r.width; paintBall(g, b, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t); n++; }
+    /* each knob's window, its picture, over the glass the words' pass has made (knobsIn): a picture keeps its own colours, where
+       the words' contrast floor would press it into one tone; it goes with the glass as the wind moves it (SUN.thingsSway) */
+    { const list = []; if (stage.classList.contains("styled")) list.push(...BALLS()); if (goBall && (stage.classList.contains("closed") || exiting(now))) list.push(goBall);
+      for (const b of list) { const r = b.node.getBoundingClientRect(); if (!r.width || !b.win) continue; const pd = (b.pad || 0) * r.width;
+        g.globalAlpha = b === goBall && exiting(now) ? EXIT.a : 1; paintBall(g, b, (r.left - pd - r0.left) * kx, (r.top - pd - r0.top) * ky, (r.width + 2 * pd) * kx, (r.height + 2 * pd) * ky, t, { src: b.win, key: "_kw" }); n++; } g.globalAlpha = 1; }
     n += puffDraw(g, kx, now);
     n += dndDraw(g, kx, now, t);
     return n > 0;
   }
-  if (window.SUN && SUNNY) { SUN.things = things; SUN.warp = warp; SUN.lift = lift; stage.classList.add("infield"); }
+  if (window.SUN && SUNNY) { SUN.things = things; SUN.warp = warp; SUN.lift = lift; SUN.thingsSway = 1; stage.classList.add("infield"); }
 
 
   /* ---------- the opening (Behnam, 18 Dec 2026: "when it does load, can the page immediately be live, with the title and
@@ -426,7 +468,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      knob go to dandelion seeds that leave with that spring and are blown off by the evening's air. */
   const EXIT = { t0: null, dur: 0.42, a: 1 }, HINT = { t0: 0, txt: "(spin me to begin)", taps: 0 }, JIG = { t0: -9 }, c01 = (v) => Math.min(1, Math.max(0, v));
   const exiting = (now) => EXIT.t0 != null && now - EXIT.t0 < EXIT.dur;
-  let goBall = null, PUFF = [], PUFFT = 0;   // PUFFT: when the seeds last moved (not PUFF.at, which every array already has)
+  let goBall = null, PUFF = [], PUFFT = 0, PNOW = 0;   // PNOW: the one clock of a frame's paintings, so a ball's glass and its window move as one   // PUFFT: when the seeds last moved (not PUFF.at, which every array already has)
   const PUFFC = document.createElement("canvas");
   /* the seeds: drawn from the title's letters and the knob as they stand, each leaving a moment after the release with the
      spring's motion where it was, then slowed and carried off by a light wind */
@@ -550,7 +592,13 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
       const cell = Math.round((1 + Math.max(0, ST.dials.matter - 0.5) * 8) * dpr);   // matter above as made: coarser
       if (cell > dpr) { const d = DNC.d; d.width = Math.ceil(c.width / cell); d.height = Math.ceil(c.height / cell); const dq = d.getContext("2d"); dq.clearRect(0, 0, d.width, d.height); dq.drawImage(c, 0, 0, d.width, d.height);
         q.clearRect(0, 0, c.width, c.height); q.imageSmoothingEnabled = false; q.drawImage(d, 0, 0, d.width * cell, d.height * cell); q.imageSmoothingEnabled = true; }
-      DNC.unit = 34 * dpr; DNC.cell = cell; paintBall(g, DNC, (DND.x - ox) * k, (DND.y - oy) * k, cw * k, ch * k, t || 0); n++; }
+      /* by night it goes darker still, toward the night's own blue (18 Dec 2026, 3:32 PM: "the dandelion cursor can get even
+         darker as the night comes about") */
+      { const nt = nightNow(); if (nt > 0.01) { q.globalCompositeOperation = "source-atop"; q.fillStyle = `rgba(30,24,58,${(0.72 * nt).toFixed(3)})`; q.fillRect(0, 0, c.width, c.height); q.globalCompositeOperation = "source-over"; } }
+      /* the layer of things goes with the words in the cursor's wind now; the cursor's own mark is set back by as much, so it
+         stays under the hand */
+      let sx = 0, sy = 0; if (hasSun() && SUN.swayAt) { const r0 = cv.getBoundingClientRect(); try { const sw = SUN.swayAt(DND.x / r0.width, DND.y / r0.height); sx = sw[0] * r0.width; sy = sw[1] * r0.height; } catch (e) {} }
+      DNC.unit = 34 * dpr; DNC.cell = cell; paintBall(g, DNC, (DND.x - sx - ox) * k, (DND.y - sy - oy) * k, cw * k, ch * k, t || 0); n++; }
     return n; }
 
   /* ---------- where the talk is: grass at the foot of the picture (18 Dec 2026: "a transparent silhouette (same embedded styling as
@@ -562,7 +610,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      And one more, for the hand ("when you bring the cursor down, the stalk should make itself visible, and you should be able
      to click+drag it to a new location lef/right"): with the pointer near the foot, a taller stalk stands where the talk is;
      dragged left or right it takes the talk with it, and the others grow or sink to follow. */
-  const GR = { n: 11, h: null, sd: [], marks: [], live: false, at: 0, x0: 0.07, xw: 0.86, zone: 0.86 }, SEEK = { near: false, a: 0, drag: false, p: 0, moved: false, id: null, at: 0, g: 0, u: 0, ut: 0 };
+  const GR = { n: 11, h: null, sd: [], marks: [], live: false, at: 0, x0: 0.07, xw: 0.86, zone: 0.86, top: 0.5 }, SEEK = { near: false, a: 0, drag: false, p: 0, moved: false, id: null, at: 0, g: 0, u: 0, ut: 0 };
   function visGrass() { GR.x0 = (1 - VIS.f) / 2 + 0.07 * VIS.f; GR.xw = 0.86 * VIS.f; } visGrass();
   const durNow = () => au.duration || PIECE.duration || 1, progNow = () => (SEEK.drag && SEEK.moved ? SEEK.p : clampN(au.currentTime / durNow(), 0, 1));
   function grassDraw(g, k, now) { if (!scene || stage.classList.contains("closed")) { GR.live = false; return 0; } const N = GR.n, p = progNow(), draw = !hasSun();   // on the Sunset ground the field's own grass shows the place (lift); these glass stalks are for a plain ground
@@ -595,6 +643,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   if (window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(max-aspect-ratio: 3/4)").matches) { WAVE.strength = Math.min(1, WAVE.strength + 0.3); WAVE.glow += 0.3; }   // "on mobile the grass as timing indicator might just need to be brighter/more glowing overall, can you boost/shift the base strength and glow by .3?"
   const WAVE_LO = { width: 0.005, tail: 0, strength: 0.9, height: 0.5, glow: 0.55, tint: 0, ripple: 0, speed: 0 }, WAVE_HI = { width: 0.03, tail: 1, strength: 1, height: 0.6, glow: 1.5, tint: 1, ripple: 0.5, speed: 0.5 }, WV = Object.assign({}, WAVE);
   function waveNow() { const g = SEEK.g || 0, u = SEEK.u || 0; for (const k in WAVE) WV[k] = WAVE[k] + (WAVE_LO[k] + (WAVE_HI[k] - WAVE_LO[k]) * u - WAVE[k]) * g; return WV; }
+  const nightNow = () => { let u = 0; try { u = hasSun() ? SUN.hourAt(scene, recT()) : 0; } catch (e) {} const nt = clampN((u - 0.3) / 0.4, 0, 1); return nt * nt * (3 - 2 * nt); };
   function lift(xf) { if (!scene || stage.classList.contains("closed")) return 0;
     /* no place keeps a light of its own any more; the talk's place keeps the lit, orange look into dusk and night, when the
        sun's own colour has gone dark (18 Dec 2026: "there's a point on the grass scroll that stays lit into the dark/dusk. Can
@@ -604,7 +653,13 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
     const amp = Math.min(1, V.strength + 0.2 * h) * (CALM ? 1 : 1 - V.ripple + V.ripple * Math.sin(now * V.speed - xf * 46)), a = Math.exp(-d * d) * (amp + (Math.max(amp, 0.8) - amp) * w);   // by night it is as wide and as bright as the old mark was
     return a < 0.004 ? 0 : { a, c: [1, 0.5, 0.12], w, h: V.height, g: V.glow, m: V.tint }; }
   const seekAt = (e) => { const r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; };
-  const inZone = (e) => { if (!scene || stage.classList.contains("closed") || (e.target.closest && e.target.closest("#style, #styleb, a"))) return false; const q = seekAt(e); return q.fy >= GR.zone && q.fy <= 1 && q.fx >= 0 && q.fx <= 1; };
+  /* the foot of the picture, all the way across; and, higher, the blades that are lit for the talk's place (18 Dec 2026, 3:32 PM:
+     "have the Grass scrubber element be more easily grabblable at a higher height, pretty much whenever the cursor his directly
+     over a stalk or blade that is part of the current set of grass that corresponds to playback location, and have the hover
+     trigger the highlight feature"): from where the grass stands (GR.top of the picture's height) down, wherever the wave lifts
+     the blades by a fifth or more, and never narrower than 22 px to either side of the place. Words there keep their own pull. */
+  const overLit = (q) => { if (q.fy < GR.top || !hasSun()) return false; const px = GR.x0 + GR.xw * progNow(); if (Math.abs(q.fx - px) * cv.getBoundingClientRect().width < 22) return true; const l = lift(q.fx); return !!l && l.a >= 0.2; };
+  const inZone = (e) => { if (!scene || stage.classList.contains("closed") || (e.target.closest && e.target.closest("#style, #styleb, a"))) return false; const q = seekAt(e); if (!(q.fy <= 1 && q.fx >= 0 && q.fx <= 1)) return false; return q.fy >= GR.zone || (overLit(q) && !onWords(e)); };
   const seekTo = (p, hard) => { const now = performance.now(); if (!hard && now - SEEK.at < 140) return; SEEK.at = now; const D = durNow(); if (au.duration) { au.currentTime = Math.min(D - 0.05, Math.max(0, p * D)); dirty = true; } };
   stage.addEventListener("pointermove", (e) => { if (SEEK.drag) return; const z = e.pointerType !== "touch" && inZone(e); if (z !== SEEK.near) { SEEK.near = z; dirty = true; } });
   stage.addEventListener("pointerleave", () => { if (SEEK.near) { SEEK.near = false; dirty = true; } });
@@ -644,7 +699,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   au.addEventListener("play", () => { HELD = null; stage.classList.remove("paused", "closed"); $("open").classList.add("out"); });
   au.addEventListener("seeking", () => { HELD = null; frame.t0 = null; });
   au.addEventListener("pause", () => { stage.classList.add("paused"); });
-  au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); EXIT.t0 = null; meshRest(); HINT.t0 = performance.now() / 1000; HINT.taps = 0; HINT.txt = "(spin me to begin)"; styleSet(false, true); });
+  au.addEventListener("ended", () => { $("gol").textContent = "again"; $("open").classList.remove("out"); stage.classList.add("closed"); EXIT.t0 = null; meshRest(); HINT.t0 = performance.now() / 1000; HINT.taps = 0; HINT.txt = "(spin me to begin)"; if (goBall) goBall.set(0.5, 0.5); styleSet(false, true); });
   au.addEventListener("seeked", () => { dirty = true; });
   const start = () => { if ($("go").disabled) return; if (au.ended) au.currentTime = 0; play(); };
   stage.addEventListener("click", (e) => { if (e.target.closest("#style, #styleb, a")) return; if (swallow) { swallow = false; return; } if (stage.classList.contains("closed")) { if (e.target.closest("#go")) begin([0, 160]); else hintNow(); } else toggle(); });
@@ -781,7 +836,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   await fontsReady();
   build(); resize(); for (const w of Object.values(wheels)) w.redraw(); requestAnimationFrame(frame);
   goBall = PS.ball($("open"), { size: 108, value: [0.5, 0.5], label: "drag and release to begin", text: () => "drag and release to begin", goo: () => TUG, onDraw: () => { dirty = true; }, onInput: () => {},
-    bare: (g, R) => PS.markAt(g, R * 0.6, ST.font, (scene && scene.pal && (scene.pal.accent || scene.pal.ink)) || "#f6efe4") });
+    window: (g, r) => { winSky(g, r); g.save(); g.shadowColor = "rgba(20,8,14,.5)"; g.shadowBlur = r * 0.14; PS.markAt(g, r * 0.6, ST.font, "#fff8ec"); g.restore(); } });
   { const gn = goBall.node; let gd = null; gn.id = "gob"; gn.setAttribute("role", "button");
     const sp = (e) => { const r = cv.getBoundingClientRect(); return [scene.W / (r.width || 1), scene.H / (r.height || 1)]; };
     gn.addEventListener("pointerdown", (e) => { if (e.button || !scene) return; gd = { x: e.clientX, y: e.clientY, moved: false, k: sp(e) }; });

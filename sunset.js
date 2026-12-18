@@ -215,10 +215,12 @@ float bayer(vec2 p){ ivec2 i=ivec2(mod(p,4.)); int b[16]=int[16](0,8,2,10,12,4,1
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 // things: a layer a page may put in the field beside the words (SUN.things), in its own colours. The two lights fall on it, the
 // mist reaches it, the scene's pixels, colour steps and tint cut it as far as "on words" has them, and the nearest seed heads cross it
-uniform sampler2D uObj; uniform float uObjOn;
+// uObjSway (SUN.thingsSway, 0 unless a page sets it): how far the layer goes with the words when the gusts, the cursor's wind and
+// the scene's flow move them (gD: where the words were read from, less where they stand), so a thing can keep with a word
+uniform sampler2D uObj; uniform float uObjOn,uObjSway; vec2 gD;
 vec3 things(vec3 c){
   if(uObjOn<.5) return c;
-  vec2 R=mix(1./uTexel,uRes,uTex*.85), ov=mix(v,(floor(v*R)+.5)/R,step(.001,uTex));
+  vec2 ou=v+gD*uObjSway, R=mix(1./uTexel,uRes,uTex*.85), ov=mix(ou,(floor(ou*R)+.5)/R,step(.001,uTex));
   vec4 ob=texture(uObj,ov); if(ob.a<.004) return c;
   vec3 al=ob.rgb/max(ob.a,.001); vec2 p=vec2(ov.x*AR,ov.y);
   float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
@@ -235,14 +237,16 @@ void main(){
   vec3 bg=texture(uScene,sv).rgb;
   // with texture on the words, they are read through the scene's own making: its flow and boil move them, its grain cuts them
   // into its pixels (toward the scene's pixel size as uTex rises), and at the end its colour steps and tint fall on them too
-  vec2 tv=v, p0=vec2(v.x*AR,v.y);
+  vec2 tv=v, p0=vec2(v.x*AR,v.y); gD=vec2(0.);
   if(uCouple>0.){                                                     // the gusts sway the words; the cursor's wind pushes them
     vec2 w=vec2(vn(p0*2.3+vec2(uT*.55,0.)),vn(p0*2.3+vec2(9.,uT*.4)))-.5, r=p0-uWind.xy;
     tv-=(vec2(uGust*.007+w.x*.007,w.y*.005)+uWind.zw*1.4*exp(-dot(r,r)/.05))*uCouple/vec2(AR,1.);
+    gD=tv-v;
   }
   if(uTex>0.){
     tv+=(vec2(fbm(p0*1.6+uT*.25),fbm(p0*1.6+4.+uT*.25))-.5)*.008*uLiquid*uTex/vec2(AR,1.);
     tv+=(vec2(vn(p0*7.+uStep*3.17),vn(p0*7.+uStep*3.17+9.3))-.5)*uBoil*1.5*uTex/vec2(uRes.y*AR,uRes.y);
+    gD=tv-v;
     vec2 R=mix(1./uTexel,uRes,uTex); tv=(floor(tv*R)+.5)/R;
   }
   vec4 tx=texture(uText,tv); float ia=0.,edge=0.,tone=1.;
@@ -1014,7 +1018,7 @@ void main(){
     gl.uniform3f(UCo('uAmb'), a[0], a[1], a[2]); gl.uniform4f(UCo('uMist'), R.mist[0], R.mist[1], R.mist[2], R.mistA);
     gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18 + OFF) / HZ, .11 / Z); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
     gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
-    gl.uniform1f(UCo('uObjOn'), obj ? 1 : 0); gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
+    gl.uniform1f(UCo('uObjOn'), obj ? 1 : 0); gl.uniform1f(UCo('uObjSway'), obj ? clamp(+SUN.thingsSway || 0) : 0); gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
     gl.uniform1f(UCo('uCouple'), S.couple); gl.uniform1f(UCo('uGust'), (gustNow() - .4) * S.react); gl.uniform4f(UCo('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
     gl.uniform1f(UCo('uTex'), clamp(S.wordTex, 0, 1)); gl.uniform1f(UCo('uT'), clock); gl.uniform1f(UCo('uLiquid'), mv('liquid')); gl.uniform1f(UCo('uBoil'), mv('boil'));
     gl.uniform1f(UCo('uStep'), bseed % 997); gl.uniform1f(UCo('uLevels'), mv('levels')); gl.uniform1f(UCo('uSat'), pal.sat * (M.sat || 1));
@@ -1180,6 +1184,12 @@ void main(){
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),
+    /* for a page that puts things in the field (the studio uses neither). swayAt(fx, fy): how far the gusts and the cursor's
+       wind now move a word standing at that place of the picture (0..1 across and down), as shares of its width and height;
+       skyOf(p): the sky's colour now, p = 0 at the top of the sky to 1 at the horizon */
+    swayAt(fx, fy) { const ar = W / HZ, rx = fx * ar - WIND.p[0], ry = fy - WIND.p[1], e = 1.4 * Math.exp(-(rx * rx + ry * ry) / .05), c = S.couple || 0;
+      return [((gustNow() - .4) * S.react * .007 + WIND.v[0] * e) * c / ar, WIND.v[1] * e * c]; },
+    skyOf: (p) => css(skyAt(skyNow(SUN.u), clamp(p))),
     fontOf,          // for the tests: the words the field feels
   };
   root.SUN = SUN;
