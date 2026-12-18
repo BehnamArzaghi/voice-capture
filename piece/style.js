@@ -405,7 +405,7 @@
   };
   let sealC = null;
   function mark(g, scene, time) {
-    const P = scene.P, S = scene.S || scene.H * 0.08, cx = scene.W / 2, cy = scene.H * (P.position == null ? 0.5 : +P.position), live = P.after === "live" ? 1 : 0;
+    const P = scene.P, S = scene.S || scene.H * 0.08, cx = scene.W / 2, cy = scene.H > scene.W ? scene.H * (0.15 + 0.5 * (P.position == null ? 0.5 : +P.position)) : scene.H * (P.position == null ? 0.5 : +P.position), live = P.after === "live" ? 1 : 0;
     const R = S * 1.15, k = 1 + 0.04 * Math.sin(time * 2.2) + 0.06 * (+P.ripple || 0) * live * Math.max(0, Math.sin(time * 5));
     const dy = Math.sin(time * 1.6) * S * (0.05 + 0.22 * (+P.sway || 0) * live) + Math.sin(time * 31) * S * 0.03 * (+P.shimmer || 0) * live;
     const pal = scene.pal || {}, glow = (+P.glow || 0) * live * (0.5 + 0.5 * Math.sin(time * 2.6)), ink = glow > 0.5 && pal.accent ? pal.accent : pal.ink || "#f6efe4";
