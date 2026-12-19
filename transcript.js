@@ -2499,8 +2499,27 @@
         ? lined(fxCard(key, { label, tip, min, max, step: .01, log: true, value: P[key] == null ? VC.DEFAULTS[key] : +P[key], format: (x) => `${+x.toPrecision(2)}×`,
           set: (x, g) => dialSet(key, label, x, `${+x.toPrecision(2)}×`, g) }), key)
         : card(key, label, tip, min, max, .05)));
-      const desertGrid = dialGrid(SUN.desertDials), riverGrid = dialGrid(SUN.riverDials);
-      riverGrid.style.gridTemplateColumns = desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+      const desertGrid = dialGrid(SUN.desertDials);
+      desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+      const riverGroup = (title, dials, open=false) => {
+        const grid = dialGrid(dials);
+        grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+        return h("details", {open}, h("summary", {style:"cursor:pointer;padding:8px 0"},title), grid);
+      };
+      const material = /(?:Alpha|Reflect|Crystal)$/;
+      const riverGrid = h("div", {},
+        riverGroup("River & skyline", SUN.riverDials.filter(([k])=>!material.test(k)&&!k.startsWith("sunFig")),true),
+        riverGroup("Strangler fig", SUN.riverDials.filter(([k])=>k.startsWith("sunFig")&&!material.test(k)),true),
+        ...Object.entries({Sky:"Sky",Bank:"Banks",Water:"Water",Leaf:"Foliage",Vine:"Vines",Tower:"City",Fig:"Fig roots"})
+          .map(([key,title])=>riverGroup(title,SUN.riverDials.filter(([k])=>k.startsWith("sun"+key)&&material.test(k))
+            .map(([k,label,...rest])=>[k,label.split(" ").pop(),...rest]))),
+        h("button",{type:"button",onclick:()=>{
+          if(!scene)return;
+          const svg=SUN.amazonSVG(scene,au.currentTime||0);
+          const url=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml"}));
+          h("a",{href:url,download:"Amazon-Mirage.svg"}).click();
+          setTimeout(()=>URL.revokeObjectURL(url),30000);
+        }},"Save landscape SVG"));
       host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
           card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
