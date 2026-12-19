@@ -1080,6 +1080,45 @@ void main(){
    draw(ctx);
    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${defs.join('')}</defs>${out.join('')}</svg>`;
  }
+ // Sample from an unchanged copy, in backing pixels. Never tint or composite
+ // another shape. The margin keeps bilinear samples inside the read region.
+ function refractWater(ctx,wake){
+   const {left,right,top,bottom,span,cols,field}=wake;
+   const {a:sx,d:sy,e:ox,f:oy}=ctx.getTransform();
+   if(sx<=0||sy<=0)return;
+   const x0=Math.max(0,Math.floor((left-2)*sx+ox)-1),y0=Math.max(0,Math.floor((top-2)*sy+oy)-1);
+   const width=Math.min(ctx.canvas.width,Math.ceil((right+2)*sx+ox)+1)-x0;
+   const height=Math.min(ctx.canvas.height,Math.ceil((bottom+2)*sy+oy)+1)-y0;
+   if(width<=0||height<=0)return;
+   const image=ctx.getImageData(x0,y0,width,height),dst=image.data,src=dst.slice();
+   const row=width*4;
+   for(let y=0;y<height;y++){
+     const gy=((y+y0+.5-oy)/sy-top)/span;
+     if(gy<0||gy*span>bottom-top)continue;
+     const j=Math.floor(gy),v=gy-j;
+     for(let x=0;x<width;x++){
+       const gx=((x+x0+.5-ox)/sx-left)/span;
+       if(gx<0||gx*span>right-left)continue;
+       const i=Math.floor(gx),u=gx-i,k=2*(j*cols+i),m=k+2*cols;
+       const dx=sx*((1-v)*((1-u)*field[k]+u*field[k+2])+v*((1-u)*field[m]+u*field[m+2]));
+       const dy=sy*((1-v)*((1-u)*field[k+1]+u*field[k+3])+v*((1-u)*field[m+1]+u*field[m+3]));
+       if(Math.abs(dx)+Math.abs(dy)<.002)continue;
+       const X=x-dx,Y=y-dy,l=Math.floor(X),t=Math.floor(Y);
+       if(l<0||t<0||l>=width-1||t>=height-1)continue;
+       const fx=X-l,fy=Y-t,base=t*row+4*l,out=y*row+4*x;
+       // Weight by alpha so transparent glyph edges don't acquire dark fringes.
+       const a=(1-fx)*(1-fy)*src[base+3],b=fx*(1-fy)*src[base+7];
+       const c=(1-fx)*fy*src[base+row+3],d=fx*fy*src[base+row+7],sum=a+b+c+d;
+       dst[out+3]=sum;
+       if(sum>0)for(let q=0;q<3;q++){
+         const n=base+q;
+         dst[out+q]=(a*src[n]+b*src[n+4]+c*src[n+row]+d*src[n+row+4])/sum;
+       }
+     }
+   }
+   ctx.save();ctx.setTransform(1,0,0,1,0,0);
+   ctx.putImageData(image,x0,y0);ctx.restore();
+ }
 function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
  const {sin,cos,pow,floor,abs,max,min,PI}=Math, tau=2*PI;
  const sat=x=>min(1,max(0,x)), ease=x=>sat(x)**2*(3-2*sat(x)), blend=(x,y,f)=>x+(y-x)*f;
@@ -1442,35 +1481,61 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
  poly(ice[j%5],waterGlass*(.07+.42*r),X-l,y,X+l,y-1,X+.33*l,y-l*(high?.6:.18));
  flash(X,y,waterGlass*r*S.sunGlint*min(7,l*.52),.95)}
  }
- const rings=[];
- // Project the cursor onto the channel. Paint before land so banks and
- // overhanging foliage occlude the spreading wavefronts.
- if(touches.length && alpha){
-   g.save();
-   g.beginPath();
-   for(const row of rows)g.lineTo(row.x-row.b,row.y);
-   for(let j=rows.length-1;j>=0;j--)g.lineTo(rows[j].x+rows[j].b,rows[j].y);
-   g.closePath();g.clip();
-   for(const p of touches){
-     if(p.y<=rows[0].y)continue;
-     const d=alt*focal/(p.y-h);
-     if(abs(p.x-center(d))>width(Z+d)*focal/d)continue;
-     const squash=high?.82:low?.24:.43;
-     for(let j=0;j<3;j++){
-       const age=p.age-j*.125;
-       if(age<0||age>=1.06)continue;
-       const radius=2+(33+74*p.strength)*pow(age,.74);
-       const x=p.x+p.vx*p.strength*age*14,y=p.y+age*(5+8*p.vy*p.strength);
-       const power=alpha*p.strength*(1-age)**2/(1+j*.48);
-       rings.push({x,y,squash,radius,power});
-       g.globalAlpha=power*.62;g.strokeStyle=shadow;g.lineWidth=1.3+2*p.strength;
-       g.beginPath();g.ellipse(x,y+1,radius,radius*squash,0,0,tau);g.stroke();
-       g.globalAlpha=power*(.7+.3*mirror);g.strokeStyle=sun;g.lineWidth=.65+1.55*p.strength;
-       g.beginPath();g.ellipse(x,y,radius,radius*squash,0,0,tau);g.stroke();
+ // Refract only pixels already in the channel. A constant-colour patch stays
+ // constant. Reuse the same displacement for the floating type and its echo.
+ const wakes=[];
+ for(const p of touches){
+   if(!alpha || p.age>=1.18 || p.y<=rows[0].y)continue;
+   const bank=channel(p.y);
+   if(abs(p.x-bank.x)>=bank.width/2)continue;
+   const strength=p.strength, age=p.age;
+   wakes.push({x:p.x+p.vx*strength*age*9,y:p.y+age*(4+p.vy*strength*5),
+     radius:3+(40+37*strength)*age, power:strength*ease(age/.08)*(1-age/1.18)**2});
+ }
+ const squash=high?.82:low?.26:.46;
+ // Accumulate a soft travelling wave on a sparse grid in picture coordinates.
+ // Saturation bounds the refraction even after a long, fast scrub.
+ function wakeField(){
+   if(!wakes.length)return null;
+   const span=3;
+   let left=w,right=0,top=540,bottom=0;
+   for(const p of wakes){
+     const reach=p.radius+27;
+     left=min(left,p.x-reach);right=max(right,p.x+reach);
+     top=min(top,p.y-reach*squash);bottom=max(bottom,p.y+reach*squash);
+   }
+   left=max(0,floor(left/span)*span);top=max(0,floor(top/span)*span);
+   right=min(w,right);bottom=min(540,bottom);
+   const cols=Math.ceil((right-left)/span)+2,rowsN=Math.ceil((bottom-top)/span)+2;
+   const field=new Float32Array(cols*rowsN*2);
+   for(const p of wakes){
+     const reach=p.radius+27;
+     const first=max(0,floor((p.x-reach-left)/span)),last=min(cols-1,Math.ceil((p.x+reach-left)/span));
+     for(let j=0;j<rowsN;j++){
+       const dy=(top+j*span-p.y)/squash;
+       if(abs(dy)>reach)continue;
+       for(let i=first;i<=last;i++){
+         const dx=left+i*span-p.x,d=Math.sqrt(dx*dx+dy*dy),offset=d-p.radius;
+         if(abs(offset)>=27)continue;
+         const a=p.power*sin(offset*.23)*ease(1-abs(offset)/27)/max(6,d);
+         const k=2*(j*cols+i);
+         field[k]+=a*dx;field[k+1]+=a*dy;
+       }
      }
    }
-   g.restore();
+   for(let j=0;j<rowsN;j++){
+     const y=top+j*span,bank=channel(y);
+     for(let i=0;i<cols;i++){
+       const k=2*(j*cols+i),edge=bank.width/2-abs(left+i*span-bank.x);
+       const f=ease(edge/14)*ease((y-rows[0].y)/14);
+       field[k]=f*1.35*Math.tanh(field[k]);
+       field[k+1]=f*.88*Math.tanh(field[k+1]);
+     }
+   }
+   return {left,right,top,bottom,span,cols,field};
  }
+ const wake=wakeField();
+ if(wake)refractWater(g,wake);
  // Reuse detailed crown silhouettes. The lighter upper lobes catch the same sun as the glass.
  if(amazon.seed!==S.seed){amazon.seed=S.seed;amazon.leaves=Array.from({length:16},(_,m)=>[0,1,2].map(a=>{
  let path=new Path2D();path.svg="";
@@ -1602,7 +1667,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
    const left=max(0,cx-half),right=min(w,cx+half);
    return {x:(left+right)/2,width:max(0,right-left)};
  }
- const water={channel,rings,flow,mirror,view:v,opacity:mat.Water.opacity,glass:mat.Water.crystal};
+ const water={channel,wake,flow,mirror,view:v,opacity:mat.Water.opacity,glass:mat.Water.crystal};
  return {water,L1:[sx*H/540,sy*H/540,630,...unit(gold),1-.65*night],L2:[W*.5,-240,1600,...unit(haze),.95],swc:[W*.5,max(0,h)*H/540],mist:unit(haze),mistA:.18*S.mist,horizon:max(0,h)*H/540,halo:.1}
 }
 
@@ -1736,7 +1801,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
   function floatText(ctx, scene, t, boxes, water, inkPass=false) {
     if (!water || !boxes || !boxes.length) return boxes;
     const {width:tw,height:th}=ctx.canvas, pixel=th/540, {W:sw,H:sh}=scene;
-    const {flow,channel,rings,mirror,opacity,glass,view}=water;
+    const {flow,channel,wake,mirror,opacity,glass,view}=water;
     if (riverCopy.width!==tw || riverCopy.height!==th) {
       riverCopy.width=tw; riverCopy.height=th;
     }
@@ -1780,22 +1845,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
       const start=Math.max(bank.x-bank.width/2,cx-midX*scale);
       const end=Math.min(bank.x+bank.width/2,cx+(sw-midX)*scale);
       if(end<=start)return;
-      // Split only the strips crossed by a wake. Sample the same elliptical
-      // wavefront as the water, including its second and third crests.
-      const active=rings.filter(r=>Math.abs(py/pixel-r.y)<(r.radius+10)*r.squash);
-      const stride=active.length?7:end-start;
-      for(let x=start;x<end-.0001;x+=stride){
-        const len=Math.min(stride,end-x);
-        let shift=0;
-        for(const r of active){
-          const dist=Math.hypot(x+len*.5-r.x,(py/pixel-r.y)/r.squash)-r.radius;
-          if(Math.abs(dist)<10)shift+=r.power*Math.sin(dist*.39)*(1-Math.abs(dist)/10);
-        }
-        const sx=(midX+(x-cx-dx-clamp(shift,-1,1)*6)/scale)*tw/sw;
-        const sy=(midY+(y-centerY-clamp(shift,-1,1)*3)/ys)*th/sh;
-        const left=Math.round(x*pixel),right=Math.round((x+len)*pixel);
-        if(right>left)ctx.drawImage(riverCopy,sx,sy,len*tw/(scale*sw),Math.max(1,540/(sh*ys)),left,py,right-left,1);
-      }
+      const sx=(midX+(start-cx-dx)/scale)*tw/sw;
+      const sy=(midY+(y-centerY)/ys)*th/sh;
+      const left=Math.round(start*pixel),right=Math.round(end*pixel);
+      if(right>left)ctx.drawImage(riverCopy,sx,sy,(end-start)*tw/(scale*sw),Math.max(1,540/(sh*ys)),left,py,right-left,1);
     }
     if(mirror && !inkPass){
       const length=Math.min(55,height*ys*.52);
@@ -1806,6 +1859,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
     }
     ctx.globalAlpha=opacity;
     for(let py=first;py<last;py++)strip(py,py/pixel,false);
+    if(wake){
+      ctx.setTransform(pixel,0,0,pixel,0,0);
+      refractWater(ctx,wake);
+    }
     ctx.restore();
     return mapped;
   }
