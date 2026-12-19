@@ -91,6 +91,9 @@
     ['sunGlass','glass','Translucent facets in the foliage, water and towers.',0,1],
     ['sunGlint','glints','Strength of glints on the current and at the tips of crystals.',0,2],
     ['sunTowers','height','Height of the skyline above the canopy.',0,1.6],
+    ['sunSetback','setback','Offset terraces, stagger structural tubes and taper crowns.',0,1.5],
+    ['sunGardens','gardens','Planted edges on residential roofs and sky terraces.',0,1.5],
+    ['sunQuays','quays','Visibility of piers and covered riverside markets.',0,1],
     ['sunDensity','density','Number of towers beyond the first terraces.',0,1],
     ['sunChannel','width','Width of the river between the banks.',.65,1.65],
     ['sunSpeed','speed','Camera speed and day length. Shimmer follows the recording.',.01,3,true]
@@ -1145,12 +1148,172 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
  const cluster=.58+.4*sin(z*.027+side*2+j*.21);
  // No growth clock here. A tower is either present at its full world height or absent.
  const built=z>=cityStart && j<11 && j%3===1 && n%2===0 && r(6)<S.sunDensity;
- const ht=built?(26+99*cluster*pow(r(7),2))*k*S.sunTowers:0;
- if(top-ht-2*size>545)continue; trees.push({X,top,size,id,ht,j,side});
+ const district=floor(n/12), family=floor(rand(district,side+476)*6);
+ const kind=r(470)<.52?family:floor(r(471)*6);
+ const ht=built?(26+99*cluster*pow(r(7),2))*k*S.sunTowers*[1,1.28,.73,.89,.47,1.22][kind]:0;
+ if(top-ht-2*size>545)continue; trees.push({X,top,size,id,ht,j,side,kind});
  }}
  rows.push({x,y,b,k,fog,trees,n,d});
  }
  const iceRGB=[[152,255,235],[255,217,152],[148,191,250],[255,226,250],[239,255,238]].map(tint),ice=iceRGB.map(css);
+ // A neighbourhood shares a construction system, but individual lots
+ // vary their proportions. The lot is stable as the camera passes it.
+ function building(kind,X,top,B,id,ht,side,fade,fog){
+   const r=n=>rand(id,n),tower=mat.Tower, roof=top-ht;
+   const radius=B*(.61+.36*r(23)), A=fade*(1-fog), cut=S.sunSetback;
+   const ground=css(mix(ink,haze,fog)),plant=css(mix(jade,lime,.22+.51*r(56)));
+   const glass=css(mix(jade,mix(haze,zen,.32),tower.reflect));
+   const stone=css(mix(mix(gold,ink,.26+.24*r(19)),haze,fog));
+   const wall=css(mix(mix(jade,gold,.49),iceRGB[id&3],tower.crystal*.78));
+   const depth=high?.55:low?.115:.24;
+   const cap=(x,y,R,D,c)=>{
+     g.globalAlpha=A*alpha;g.fillStyle=c;g.beginPath();g.ellipse(x,y,R,D,0,0,tau);g.fill();
+   };
+   const garden=(x,y,width)=>{
+     const size=S.sunGardens*width;
+     if(size<=0)return;
+     rect(plant,A,x,y-size*.065,width,size*.11);
+     for(let l=0;l<4;l++){
+       const h=size*(.07+.18*r(151+l));
+       rect(l%2?plant:ground,A,x+l*width/4,y-h,width*.19,h+size*r(51+l)*.15);
+     }
+   };
+   // Projected slab with a recessed glazed face, return wall and roof plane.
+   function block(x,y,w,h,c){
+     const dx=w*.23,dy=dx*depth;
+     rect(ground,fade,x,y,w,h);
+     rect(c,A,x,y,w*.75,h);
+     poly(glass,A,x+w*.75,y,x+w,y-dy,x+w,y+h-dy,x+w*.75,y+h);
+     poly(stone,A,x,y,x+dx,y-dy,x+w,y-dy,x+w*.75,y);
+     poly(ice[id&3],A*tower.crystal*.68,x,y,x+w*.74,y,x,y+h*.81);
+     rect(sun,A*tower.reflect,x+w*.08,y,w*.075,h);
+   }
+   if(kind===0){
+     // WOHA: inhabited horizontal gardens around a compact core.
+     const tiers=max(3,min(12,Math.round(ht/B*1.9)));
+     rect(ground,fade,X-radius*.42,roof,radius*.84,ht);
+     for(let q=0;q<tiers;q++){
+       const f=q/tiers,Y=top-ht*f,D=ht/tiers,R=radius*(1-.39*f*f+.12*cos(7*f+id));
+       const cx=X+radius*.31*cut*sin(3*f+id);
+       rect(ground,fade,cx-R,Y-D,2*R,D+.5);
+       rect(glass,A,cx-R,Y-D,1.72*R,D+.5);
+       rect(ice[id&3],A*tower.crystal,cx-.6*R,Y-D,.53*R,D);
+       rect(sun,A*tower.reflect,cx-.7*R,Y-D,.12*R,D);
+       cap(cx,Y-D,R*1.19,R*depth,q%2?stone:sun);
+       if(q%2)garden(cx-R,Y-D,1.64*R);
+     }
+   }else if(kind===1){
+     // Fazlur Khan: staggered bundles, with each tube ending independently.
+     for(const l of [2,1,0]){
+       const H=ht*(l===1?1:1-cut*(.14+.29*r(310+l)));
+       const x=X+radius*(l*.63-1);
+       block(x,top-H,radius*.81,H,l===1?glass:wall);
+       for(let f=0;f<4;f++)rect(shadow,A*.64,x+radius*(f*.14+.03),top-H,radius*.052,H);
+       for(let f=1;f<8;f++)rect(sun,A*.34,x,top-H*f/8,radius*.6,B*.022);
+       if(l===1)rect(sun,A,X,roof-B*.54,B*.036,B*.59);
+     }
+   }else if(kind===2){
+     // Moshe Safdie: staggered prefabricated homes, planted on exposed roofs.
+     const levels=max(3,min(8,Math.round(ht/B*1.25))),D=ht/levels;
+     block(X-radius*.35,roof,.7*radius,ht,stone);
+     for(let q=0;q<levels;q++){
+       const x=X+radius*cut*(r(204+q)-.5)*.95,Y=top-(q+1)*D;
+       for(const side of [-1,1]){
+         if(side===1&&q%3===1)continue;
+         const xx=x+(side===1?0:-1)*radius;
+         block(xx,Y,radius,D,wall);
+         rect(ground,A,xx+radius*.17,Y+D*.23,radius*.54,D*.52);
+         rect(ice[id&3],A*tower.reflect,xx+radius*.21,Y+D*.25,radius*.27,D*.46);
+         if(q%2===0)garden(xx,Y,radius*.7);
+       }
+     }
+   }else if(kind===3){
+     // Lina Bo Bardi: two solid service and assembly volumes, joined in air.
+     const L=X-radius*1.26,R=X+radius*.45, rise=ht*(1-.22*cut);
+     block(L,roof,1.05*radius,ht,stone);
+     block(R,top-rise,.73*radius,rise,wall);
+     for(let q=1;q<=6;q++){
+       const y=top-q*ht/7;
+       rect(ground,A,L+.16*radius,y,.5*radius,B*.092);
+       if(q%2===0)continue;
+       const Y=top-q*rise/7;
+       poly(stone,A,L+.8*radius,y,R+.1*radius,Y,R+.1*radius,Y+B*.14,L+.8*radius,y+B*.14);
+       poly(sun,A,L+.8*radius,y,R+.1*radius,Y,R+.1*radius,Y-B*.045,L+.8*radius,y-B*.045);
+     }
+   }else if(kind===4){
+     // Oscar Niemeyer: a floating public bowl carried on a flared pedestal.
+     const R=radius*(1.35+.46*cut),Y=roof+ht*.22;
+     poly(ground,fade,X-R*.53,top,X-R*.14,Y,X+R*.14,Y,X+R*.53,top);
+     poly(stone,A,X-R*.53,top,X-R*.14,Y,X,Y,X-R*.15,top);
+     poly(wall,A,X-R,Y,X+R,Y,X+R*.26,Y+ht*.31,X-R*.26,Y+ht*.31);
+     poly(glass,A,X-R,Y,X+R,Y,X+R*.72,Y+ht*.11,X-R*.72,Y+ht*.11);
+     cap(X,Y,R,min(ht*.21,R*depth),stone);
+     cap(X,Y,R*.72,min(ht*.16,R*depth*.74),glass);
+     cap(X,roof+ht*.16,R*.51,ht*.16,sun);
+     poly(stone,A,X-R*.2,Y+ht*.33,X+R*1.3,top,X+R*1.07,top,X-R*.32,Y+ht*.35);
+   }else{
+     // Diagonal bracing spanning a faceted, tapering envelope.
+     const steps=8;
+     function ring(q){
+       const f=q/steps, b=radius*(.7+.35*sin(PI*f)-cut*.52*f**4);
+       const cx=X+radius*.29*cut*sin(f*PI);
+       return [cx-b,cx+b,top-ht*f,cx];
+     }
+     for(let q=0;q<steps;q++){
+       const [l,h,y,c]=ring(q),[L,H,Y,C]=ring(q+1);
+       poly(ground,fade,l,y,h,y,H,Y,L,Y);
+       poly(glass,A,l,y,c,y,C,Y,L,Y);
+       poly(wall,A,c,y,h,y,H,Y,C,Y);
+       poly(ice[id&3],A*tower.crystal*.57,l,y,C,Y,L,Y);
+       // Floor plates can be seen through the exterior diagonal grid.
+       for(let floor=1;floor<4;floor++){
+         const f=floor/4;
+         const left=blend(l,L,f),right=blend(h,H,f),yy=blend(y,Y,f);
+         rect(ground,A*.46,left,yy,right-left,B*.018);
+         rect(sun,A*tower.reflect*.64,left+(right-left)*r(340+floor+q)*.66,yy,(right-left)*.22,B*.014);
+       }
+       for(const [a,b] of [[l,C],[c,L],[c,H],[h,C]])
+         poly(sun,A*(.48+.52*tower.reflect),a,y,b,Y,b+B*.036,Y,a+B*.036,y);
+     }
+   }
+   flash(X,roof,tower.reflect*S.sunGlint*A*(1+5*pow(.5+.5*cos(t*1.9+id),9)),A);
+ }
+ // River infrastructure sits below the crowns. A pier, a colonnade and
+ // folded market roofs use a fraction of the bank width, clear of the channel.
+ function quay(x,y,k,side,id,fade){
+   const length=(8+6*rand(id,301))*k, H=length*.58;
+   const a=fade*S.sunQuays, surf=css(mix(jade,gold,.48)),dx=length/4;
+   const end=x-side*length*.22, start=end+side*length;
+   // Severiano Porto's climatic approach: a ventilated timber hall
+   // on piles under one oversailing roof, open at both ends.
+   const hall=rand(id,445)<.52;
+   if(hall){
+     for(let i=0;i<8;i++){
+       const u=i/8, v=(i+1)/8;
+       const X=end+side*length*u, X1=end+side*length*v;
+       const eave=f=>y-H*(.92+.33*sin(f*PI*1.5+.4)+.29*f);
+       const Y=eave(u),Y1=eave(v);
+       rect(shadow,a,X,Y,k*.57,y-Y+k*2);
+       rect(surf,a,X,Y,k*.21,y-Y);
+       poly(surf,a,X,Y,X1,Y1,X1+side*dx*.68,Y1-H*.42,X+side*dx*.68,Y-H*.42);
+       poly(sun,a*.85,X,Y,X1,Y1,X1,Y1+k*.33,X,Y+k*.33);
+       if(i%2===0)poly(shadow,a,X,Y,X1,Y1,X1+side*dx*.68,Y1-H*.42);
+     }
+     rect(surf,a,min(end,start),y-H*.28,length,k*.33);
+   }else for(let i=0;i<=4;i++){
+     const X=end+side*i*dx;
+     rect(shadow,a,X,y-H,k*.45,H+k*1.45);
+     if(i<4){
+       const c=rand(id,310+i)>.55?surf:ice[id&3];
+       rect(surf,a,min(X,X+side*dx),y-H*.41,dx,k*.52);
+       poly(c,a,X,y-H,X+side*dx*.52,y-H*1.46,X+side*dx,y-H);
+       poly(shadow,a,X,y-H,X+side*dx*.52,y-H*1.46,X+side*dx*.28,y-H);
+     }
+   }
+   rect(surf,a,min(end,start),y-k*.7,length,k);
+   rect(sun,a,min(end,start),y-k,length,k*.29);
+   rect(shadow,a*.32*mirror*mat.Water.opacity,min(end,start),y+k,length,H*.58);
+ }
  // A seed germinates in a fork or a roof garden. Separate roots descend,
  // bind around the host, then spread buttresses towards the river.
  function strangler(X,top,y,B,id,side,ht,j,fade,back){
@@ -1160,6 +1323,29 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
    const stone=mat.Fig.crystal, start=top-(ht>0?ht:(.35+.52*r(31))*B);
    const height=y-start, R=B*(ht?.75:.49), phase=r(1)*tau;
    const visibility=fade*ease((B-10)/14)*mat.Fig.opacity;
+   // Local elastic response. A loose tip follows the pointer more than
+   // a bound section. Phase delay increases along the length of the root.
+   const gusts=touches.filter(p=>p.age<1.22 && p.y>start-100 && p.y<y+110 &&
+     abs(p.x-X)<100+B*(2+S.sunFigReach));
+   function sway(x,y,f,looseness,strand){
+     if(!gusts.length||f<=0||looseness<=0)return [x,y];
+     let strongest=0,dx=0,dy=0;
+     const reach=49+min(64,B*.77);
+     for(const p of gusts){
+       const d2=(x-p.x)**2+(y-p.y)**2;
+       if(d2>=reach*reach)continue;
+       const age=p.age-.053*f;
+       if(age<0)continue;
+       const force=p.strength*(1-d2/(reach*reach))**2*Math.exp(-3.5*age)*ease((1.22-p.age)*3)*ease(age*28);
+       if(force<=strongest)continue;
+       strongest=force;
+       const phase=age*(10+4*r(470+strand)+4*stone);
+       const amp=force*min(37,B*.81)*looseness*(1-.47*stone);
+       dx=amp*(p.vx*cos(phase)+p.vy*.38*sin(phase));
+       dy=amp*(p.vy*.49*cos(phase)+p.vx*.14*sin(phase));
+     }
+     return [x+dx,y+dy];
+   }
    const bark=mix(mix(ink,gold,.32),iceRGB[id&3],stone);
    const edge=css(mix(bark,gold,.56+.4*mat.Fig.reflect));
    const body=css(mix(bark,haze,.5*mat.Fig.reflect));
@@ -1190,8 +1376,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
        const spread=ht?(.6+.45*f):(.42+.78*ease((f-.65)*3));
        const dx=spiral?sin(a)*1.14:sin(turn)*.87+.14*sin(a*1.6);
        const foot=ease((f-.77)/.23);
-       const x=X+R*spread*dx+R*.1*sin(phase+f*7)+B*foot*(r(44+l)-.65)*side*1.6;
-       const Y=start+height*f+foot*B*.13;
+       const restX=X+R*spread*dx+R*.1*sin(phase+f*7)+B*foot*(r(44+l)-.65)*side*1.6;
+       const restY=start+height*f+foot*B*.13;
+       const flex=ease(f*4)*(1-foot)*(spiral?.29:ht?.48:.86);
+       const [x,Y]=sway(restX,restY,f,flex,l);
        if(behind===back)points.push([x,Y]);
        else if(points.length){points.push([x,Y]);cord(points,width,l%4===0);points=[]}
        if(f===end){
@@ -1208,24 +1396,33 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
    // A mature root projects beyond the bank and drops feeders over the water.
    if(!back&&j===0&&age>.48){
      const length=B*S.sunFigReach*(.35+.8*r(35))*ease((age-.48)/.52);
-     const arc=f=>[X-side*f*length,top+B*(.12+(.13+.48*r(36))*sin(PI*f)+.12*f)];
+     const arc=f=>sway(X-side*f*length,top+B*(.12+(.13+.48*r(36))*sin(PI*f)+.12*f),f,.5*f,18);
      const points=Array.from({length:13},(_,q)=>arc(q/12));
      cord(points,max(.6,B*.063),false);
      for(let q=1;q<12;q++){
        const [x,Y]=points[q], D=min(max(0,y-Y),length*(.14+r(70+q)*.7));
-       cord([[x,Y],[x-side*B*.1,Y+D*.4],[x+B*.07,Y+D]],max(.45,B*.019),q%4===0);
+       cord([[x,Y],sway(x-side*B*.1,Y+D*.4,.4,.57,20+q),sway(x+B*.07,Y+D,1,1,20+q)],max(.45,B*.019),q%4===0);
      }
    }
    g.restore();
  }
 
- for(const {y,k,trees} of rows)for(const {X,size,top,ht,j,id} of trees){
+ for(const {y,k,trees} of rows)for(const {X,size,top,ht,j,id,kind} of trees){
  if(j>4||y>540)continue;
  rect(shadow,.44*mirror*mat.Leaf.opacity,X-size,y,size*2,(y-top+size)*.87);
  if(ht>0 && mirror){
    for(let q=0;q<9;q++){
      const dx=sin(q*2+id+flow)*size*.16;
-     rect(ice[id&3],.47*mirror*mat.Tower.opacity,X-size*.56+dx,y+q*ht*.085,size*1.1,ht*.084);
+     const f=q/9, a=.48*mirror*mat.Tower.opacity*(1-f*.55);
+     const half=size*[.78-.29*f,.76-.38*floor(f*3)/2,.73,.95,f<.55?.26:1.08,.72+.19*sin(f*PI)-.48*f**4][kind];
+     const Y=y+q*ht*.085;
+     if(kind===3){
+       rect(ice[id&3],a,X-half+dx,Y,half*.68,ht*.08);
+       rect(mist,a,X+half*.32+dx,Y,half*.57,ht*.08);
+     }else{
+       rect(ice[id&3],a,X-half+dx,Y,half*2,ht*.082);
+       rect(sun,a*mat.Tower.reflect,X-half*.55+dx,Y,half*.24,ht*.077);
+     }
    }
  }
  }
@@ -1298,32 +1495,12 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
  }
  for(const {x,y,k,b,fog,trees,d,n} of rows){
  const ground=css(mix(ink,haze,fog)),fringe=css(mix(jade,haze,fog));
- for(const {X,top,size:B,id,ht,j,side} of trees){
+ for(const {X,top,size:B,id,ht,j,side,kind} of trees){
  let r=q=>rand(id,q),fade=ease((far-d)/80),L=css(mix(mix(jade,lime,sat(.29+(r(12)-.5)*.69*S.sunWild)),haze,fog));
  use('Fig');
  strangler(X,top,y,B,id,side,ht,j,fade,true);
  use('Tower');
- if(ht>.05){
- // Tapered glass drums with planted balconies and a sunlit rim.
- const radius=B*(.55+.5*r(23)), roof=top-ht, A=fade*(1-fog);
- const tiers=max(2,min(12,Math.round(ht/(5*k))));
- const tower=mat.Tower;
- const glass=css(mix(jade,mix(haze,zen,.32),tower.reflect));
- for(let q=0;q<tiers;q++){
- const f=q/tiers,Y=top-ht*f,D=ht/tiers,R=radius*(1-.46*f*f+.085*cos(7*f+id));
- const cx=X+radius*.24*sin(3*f+id);
- rect(ground,fade*ease(ht/4),cx-R,Y-D,2*R,D+1);
- rect(glass,A,cx-R,Y-D,1.72*R,D+.5);
- rect(ice[id&3],A*tower.crystal,cx-.6*R,Y-D,.53*R,D);
- rect(sun,A*tower.reflect,cx-.7*R,Y-D,.12*R,D);
- rect(shadow,A*.41,cx+.23*R,Y-D,.74*R,D);
- poly(ice[(id+1)&3],A*tower.crystal*.7,cx-R,Y,cx+R,Y-D,cx-R,Y-D);
- g.globalAlpha=A*alpha;g.fillStyle=q%3===1?L:sun;g.beginPath();
- g.ellipse(cx,Y-D,R*1.09,R*(high?.45:.12),0,0,tau);g.fill();
- if(R>6 && q%3===1)for(let l=0;l<7;l++)rect(fringe,A,cx-R+l*R*.29,Y-D,1.5,D*r(32+l));
- }
- flash(X,roof,tower.reflect*S.sunGlint*A*(1+6*pow(.5+.5*cos(t*1.9+id),9)),A)
- }
+ if(ht>.05 && alpha)building(kind,X,top,B,id,ht,side,fade,fog);
  use('Leaf');
  // Local damped bend with a slightly delayed swing in the lianas.
  // Keep the trunk rooted and the tower and strangler supports stationary.
@@ -1404,6 +1581,14 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
  if(bendX||bendY)g.restore();
  use('Fig');
  strangler(X,top,y,B,id,side,ht,j,fade,false);
+ }
+ if(n*step>=cityStart && n%3===0 && y<580 && S.sunQuays){
+   use('Tower');
+   for(const side of [-1,1]){
+     const id=n*211+side,edge=x+side*b;
+     if(rand(id,499)<S.sunDensity && edge>-18*k && edge<w+18*k)
+       quay(edge,y,k,side,id,(1-fog)*ease((far-d)/80));
+   }
  }
  }
  use('Sky');
