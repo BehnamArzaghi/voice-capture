@@ -63,11 +63,13 @@ def make():
     cap = {"audioId": AID, "title": "Test walk: creativity, concrescence and the rhizome", "recordedAt": "2026-01-01", "duration": dur,
            "rev": 1, "listen": None, "video": None, "remap": None, "notion": "https://www.notion.so/00000000000000000000000000000009", "v": 1, "data": data}
     paths = {"captions": os.path.join(OUT, "sample.captions.json"), "audio": os.path.join(OUT, "sample.m4a"), "glossary": os.path.join(OUT, "glossary.json")}
-    json.dump(cap, open(paths["captions"], "w"))
-    json.dump(G, open(paths["glossary"], "w"), ensure_ascii=False)
+    def put(path, write):   # written beside the file, then moved into place: test groups running side by side never read half a file
+        tmp = f"{path}.{os.getpid()}.tmp"; write(tmp); os.replace(tmp, path)
+    put(paths["captions"], lambda f: json.dump(cap, open(f, "w")))
+    put(paths["glossary"], lambda f: json.dump(G, open(f, "w"), ensure_ascii=False))
     if not os.path.exists(paths["audio"]) or os.path.getmtime(paths["audio"]) < os.path.getmtime(__file__):
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=170:duration={dur}", "-af", "tremolo=f=3:d=0.6",
-                        "-ac", "1", "-c:a", "aac", "-b:a", "32k", paths["audio"]], check=True)
+        put(paths["audio"], lambda f: subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=170:duration={dur}", "-af", "tremolo=f=3:d=0.6",
+                                                      "-ac", "1", "-c:a", "aac", "-b:a", "32k", "-f", "ipod", f], check=True))
     return dict(paths, aid=AID, title=cap["title"], duration=dur)
 
 

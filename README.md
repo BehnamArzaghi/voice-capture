@@ -125,7 +125,7 @@ The standard setup is fully in the cloud. A Claude chat in the "Voice Capture" p
 **Tools.** Python 3.10+, ffmpeg, and `python3 tools/notes.py setup` (speech model, aligner, fonts; it needs Chrome or `playwright install chromium`). The scheduled nightly run stays in the cloud unless it is set to require this computer, which must then be awake.
 
 ## Tests
-`python3 tests/test_tools.py` (pipeline checks) and `python3 tests/run_tests.py` (browser tests for the Library and studio). Both use a synthetic recording, so no personal data is in the repo. See `CLAUDE.md`.
+`python3 tests/test_tools.py` (pipeline checks), `python3 tests/test_engine.py` (the caption engine's rules, in Node, about a second) and `python3 tests/run_tests.py` (browser tests for the Library and studio, four groups at a time; `-j 1` for one after another). All use a synthetic recording, so no personal data is in the repo. See `CLAUDE.md`.
 
 ## Design
 Every page is drawn with the Arzaghi2.0 design system (`design/`, copied from its artifact): eight styles (Typewriter, Manuscript, Poster, Mission, Night, Score, Ticker, Plain) and two idioms (Studio: rounded lines; Game: pixel frames), picked in the Library's Settings and remembered on each device. Choices show as tinted tiles, settings as meters (as effect cards in the studio's looks), help as tips on hover (on a computer) and as a line under each setting, and a destructive control asks once in its own place ("sure? tap again"). Cards and sheets arrive and leave with the system's timings; a sheet on a phone can be dragged down to close. Reduced motion is honoured.
