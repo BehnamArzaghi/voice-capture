@@ -714,7 +714,7 @@
   function sunLabel(wake) {
     if (!sunUI) return; const on = SUNON() && !thumbOn; sunUI.st.classList.toggle("xsun", on); if (!on) return;
     const A = paraStarts(), t = au.currentTime || 0, k = Math.max(0, paraAt(t)), u = scene ? SUN.pictureHour(scene, t) : 0;
-    const phase = +P.sun === 2 ? SUN.desertPhases[SUN.phaseIndex(u)] : SUN.phaseOf(u);
+    const phase = +P.sun >= 2 ? SUN.desertPhases[SUN.phaseIndex(u)] : SUN.phaseOf(u);
     const txt = HOLD.wait >= 0 ? `${phase} · ¶ ${HOLD.wait + 1} waits · tap to go on` : `${phase} · ¶ ${k + 1} of ${A.length}`; if (sunUI.lab.textContent !== txt) sunUI.lab.textContent = txt;
     sunUI.pv.disabled = k <= 0 && t - (A[0] || 0) <= 2.5; sunUI.nx.disabled = k >= A.length - 1 && HOLD.wait < 0;
     if (wake) { sunUI.st.classList.add("xwake"); clearTimeout(sunLabel.t); sunLabel.t = setTimeout(() => sunUI.st.classList.remove("xwake"), 2200); }
@@ -2256,7 +2256,7 @@
   /* a look: its name in its own face, on its own ground, with its accent's dot */
   function lookCard(name, pp, saved) {
     const pal = VC.PALETTES[pp.palette] || VC.PALETTES.Blush, acc = VC.themeColors(pal, 1)[0], nm = saved ? saved.name : name;
-    const sky = +pp.sun === 2 ? "linear-gradient(180deg,#32365d,#ffac78 42%,#a84432 48%,#f1a047 70%,#371932)" : +pp.sun ? "linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : pal.bg, lin = +pp.sun ? "#fbf3e4" : pal.ink;  // a sunset look: its sky, and the words in their light ink
+    const sky = +pp.sun === 3 ? "linear-gradient(#ffbf88,#287356 45%,#082738 65%,#67bfb4)" : +pp.sun === 2 ? "linear-gradient(180deg,#32365d,#ffac78 42%,#a84432 48%,#f1a047 70%,#371932)" : +pp.sun ? "linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : pal.bg, lin = +pp.sun ? "#fbf3e4" : pal.ink;  // a sunset look: its sky, and the words in their light ink
     const el = h("button", { type: "button", class: "lk", "data-look": saved ? saved.id : name, style: `--lbg:${sky};--lin:${lin};--c:${acc};font-family:'${pp.font}'`,
       "data-tip": `${nm}\n\n${saved ? "A look saved in the studio." : NOTES[name] || "A look."}` }, h("i", { "aria-hidden": "true" }), nm);
     const own = saved ? "sun" in (saved.params || {}) : "sun" in (VC.PRESETS[name] || {});
@@ -2409,8 +2409,8 @@
     const pals = h("div", { class: "pals" });
     Object.entries(VC.PALETTES).forEach(([n, pal]) => { const b = h("button", { type: "button", class: "pal", "data-k": "palette", "data-v": n, "aria-label": n, "data-tip": n.toLowerCase(), "aria-pressed": "false", style: `--g:conic-gradient(${pal.bg} 0 50%, ${VC.themeColors(pal, 1)[0]} 50% 75%, ${pal.ink} 75%)` });
       pick(b, () => look({ palette: n }, `colour · ${n.toLowerCase()}`)); hoverLook(b, () => ({ palette: n })); pals.append(b); });
-    const grounds = window.SUN ? ctlOpts("ground", "sun", [[0, "plain", "The look's own paper under the captions."], [1, "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. Any look keeps it until plain is chosen."], [2, "Infinite Desert", "Fly over new dunes through daylight, dust and starlight. Phase markers set the hour by hand."]], null,
-      (b, v) => b.prepend(h("i", { class: "xgsw", "aria-hidden": "true", style: +v === 2 ? "background:linear-gradient(180deg,#32365d,#ffac78 42%,#a84432 48%,#f1a047 70%,#371932)" : v ? "background:linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : "background:var(--pbg,var(--surface))" }))) : null;
+    const grounds = window.SUN ? ctlOpts("ground", "sun", [[0, "plain", "The look's own paper under the captions."], [1, "sunset", "A meadow at sunset under the captions, lit by it: gold at the first word, night at the last. Any look keeps it until plain is chosen."], [2, "Infinite Desert", "Fly over new dunes through daylight, dust and starlight. Phase markers set the hour by hand."], [3, "Amazon Mirage", "Fly the river as a crystalline city emerges from the forest."]], null,
+      (b, v) => b.prepend(h("i", { class: "xgsw", "aria-hidden": "true", style: +v === 3 ? "background:linear-gradient(#ffc996,#237857 44%,#082738 66%,#75cfce)" : +v === 2 ? "background:linear-gradient(180deg,#32365d,#ffac78 42%,#a84432 48%,#f1a047 70%,#371932)" : v ? "background:linear-gradient(180deg,#5a3cb8,#c45a8a 38%,#f6a21c 66%,#2a2a1c 70%,#141712)" : "background:var(--pbg,var(--surface))" }))) : null;
     host.append(sec("colour", "colour", "The ground, the ink and the accent of the captions. On the sunset ground the lighter of the palette's two inks writes the words.", grounds, pals));
     // type: every face as Aa in itself; the name of the one under the pointer (or the chosen one) on the line under them
     const fonts = h("div", { class: "fonts" }), fname = h("p", { class: "fnm", "aria-live": "polite" });
@@ -2486,25 +2486,28 @@
     if (window.SUN) { const on = () => +P.sun > 0;
       /* a dial with a line in the day row (P.sunAuto, the Infinite Desert): its card shows the value at the playhead, and
          moving the card moves the whole line by as much (the speed's by as many times) */
-      const lineOf = (key) => { const A = +P.sun === 2 && P.sunAuto && P.sunAuto[key]; return Array.isArray(A) && A.length && typeof scene !== "undefined" && scene && SUN.dialAt ? A : null; };
+      const lineOf = (key) => { const A = +P.sun >= 2 && P.sunAuto && P.sunAuto[key]; return Array.isArray(A) && A.length && typeof scene !== "undefined" && scene && SUN.dialAt ? A : null; };
       const dialSet = (key, label, x, txt, g) => { const A = lineOf(key);
         if (!A) return look({ [key]: x }, `${label} · ${txt}`, `fx:${key}:${g}`);
-        const d = SUN.LINE_KEYS.find((q) => q[0] === key), now = SUN.dialAt(scene, key, au.currentTime || 0);
+        const d = SUN.linesFor(P.sun).find((q) => q[0] === key), now = SUN.dialAt(scene, key, au.currentTime || 0);
         const K = A.map(([t, v]) => [t, d[4] ? +clamp(v * x / Math.max(now, 1e-6), d[2], d[3]).toPrecision(3) : Math.round(clamp(+v + x - now, d[2], d[3]) * 1000) / 1000]);
         look({ sunAuto: Object.assign({}, P.sunAuto, { [key]: K }) }, `${label} line · ${txt} here`, `fx:${key}:${g}`); };
       const lined = (c, key) => { c._eff = () => { const A = lineOf(key); c.classList.toggle("lined", !!A); return A ? SUN.dialAt(scene, key, au.currentTime || 0) : P[key]; }; return c; };
       const card = (key, label, tip, min, max, step) => lined(fxCard(key, { label, tip, min, max, step, value: P[key] == null ? VC.DEFAULTS[key] : +P[key],
         set: (x, g) => dialSet(key, label, x, fmtV(x, step), g) }), key);
-      const desertGrid = fxGrid(...SUN.desertDials.map(([key, label, tip, min, max, log]) => log
+      const dialGrid = dials => fxGrid(...dials.map(([key, label, tip, min, max, log]) => log
         ? lined(fxCard(key, { label, tip, min, max, step: .01, log: true, value: P[key] == null ? VC.DEFAULTS[key] : +P[key], format: (x) => `${+x.toPrecision(2)}×`,
           set: (x, g) => dialSet(key, label, x, `${+x.toPrecision(2)}×`, g) }), key)
         : card(key, label, tip, min, max, .05)));
-      desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+      const desertGrid = dialGrid(SUN.desertDials), riverGrid = dialGrid(SUN.riverDials);
+      riverGrid.style.gridTemplateColumns = desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
       host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
           card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
         onlyIf(desertGrid, () => +P.sun === 2),
+        onlyIf(ctlOpts("view","sunView",[[0,"waterline"],[1,"canopy"],[2,"aerial"]]), () => +P.sun === 3),
+        onlyIf(riverGrid, () => +P.sun === 3),
         onlyIf(ctlOpts("palette", "sunPal", [["", "night's", "The palette the night dial chooses."]].concat(SUN.palettes.map((n) => [n, n]))), on),
         onlyIf(ctlOpts("words", "sunDepth", [["among", "among", "The nearest seed heads cross in front of the words."], ["front", "in front", "Nothing stands in front of the words."]]), on),
         onlyIf(ctlOpts("letters", "sunLetters", [["drawn", "drawn", "The browser's letters, lit by the scene."],
@@ -2530,7 +2533,7 @@
   function ctlSync0(noUI) {
     const host = $("#txctl"); if (!host || !host.firstChild) return;
     const title = host.querySelector("[data-sec=sunset] summary .nm");
-    if (title) title.textContent = +P.sun === 2 ? "Infinite Desert" : "sunset";
+    if (title) title.textContent = +P.sun === 3 ? "Amazon Mirage" : +P.sun === 2 ? "Infinite Desert" : "sunset";
     $$("[data-k]", host).forEach((el) => {
       const k = el.dataset.k, v = el._eff ? el._eff() : P[k];
       if (el._m) { if (v != null && !isNaN(+v)) el._m.set(+v); }

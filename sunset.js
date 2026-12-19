@@ -52,7 +52,18 @@
     ['sunHeight', 'height', 'How high the camera flies above the terrain.', .5, 2],
     ['sunSpeed', 'speed', 'The pace of the whole desert: the forward flight, the sun\'s day and the drifting weather. At 1× a day lasts three minutes (or the recording, if shorter); at the slow end, a hundred times longer.', .01, 3, true]
   ];
-  for (const [key] of desertDials) KEYS[key] = root.VC.DEFAULTS[key];
+  const riverDials = [
+    ['sunGrowth','growth','Starting transformation. Set rise to zero to draw the entire journey by hand.',0,1],
+    ['sunRise','rise','Amount added to growth across the edited recording. One reaches the city at the end.',0,2],
+    ['sunGlass','glass','Translucent facets in the foliage, water and towers.',0,1],
+    ['sunGlint','glints','Strength of glints on the current and at the tips of crystals.',0,2],
+    ['sunTowers','height','Height of the skyline above the canopy.',0,1.6],
+    ['sunDensity','density','How much of the forest produces buildings.',0,1],
+    ['sunChannel','width','Width of the river between the banks.',.65,1.65],
+    ['sunSpeed','speed','Camera speed and day length. Growth follows the voice note independently.',.01,3,true]
+  ];
+  KEYS.sunView = 1;
+  for (const [key] of desertDials.concat(riverDials)) KEYS[key] = root.VC.DEFAULTS[key];
   /* A: the dials' values at this moment where a line sets them (autoAt). A change that comes only from the lines leaves the
      scene's own cadence alone: the next drawing picks the new values up. */
   let SBASE = '';
@@ -62,14 +73,14 @@
     if (A) Object.assign(v, A);
     const key = A ? base + JSON.stringify(A) : base; if (key === SKEY) return S; SKEY = key; SBASE = base;
     const s = Object.assign({}, DEF, macro(MACROS.sunTex, num(v.sunTex, .55)), macro(MACROS.sunNight, num(v.sunNight, .7)), macro(MACROS.sunFlow, num(v.sunFlow, .6)));
-    if (+P.sun === 2 && !v.sunPal) s.palette = 'umber';
+    if (+P.sun >= 2 && !v.sunPal) s.palette = 'umber';
     if (v.sunPal && PAL[v.sunPal]) s.palette = v.sunPal;
     s.wind *= num(v.sunWind, 1); s.mist = num(v.sunMist, 1); s.life = num(v.sunLife, 1); s.seed = num(v.sunSeed, 492) | 0;
     s.wordTex = num(v.sunWordTex, 0); s.couple = clamp(num(v.sunCouple, 0), 0, 1); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
     s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
     if (s.pix !== S.pix) want.resize = true;
-    for (const [key,,, min, max] of desertDials) s[key] = clamp(num(v[key], KEYS[key]), min, max);   // speed 0 (the old resting camera) reads as the slowest pace
-    s.desert = +P.sun === 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
+    for (const [key,,, min, max] of desertDials.concat(riverDials)) s[key] = clamp(num(v[key], KEYS[key]), min, max);   // speed 0 (the old resting camera) reads as the slowest pace
+    s.amazon = +P.sun === 3; s.sunView = Math.round(clamp(num(v.sunView,1),0,2)); s.desert = +P.sun >= 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
   function hash(i, j) {
@@ -726,10 +737,12 @@ void main(){
      A dial with points follows straight lines between them, measured in the video's time so a cut never makes a step, and
      holds the first value before the first point and the last after the last. LINE_KEYS lists the dials that can have one. */
   const LINE_KEYS = [['sunTex', 'texture', 0, 1], ['sunNight', 'night', 0, 1], ['sunFlow', 'flow', 0, 1]].concat(desertDials.map(([k, l,, a, b, log]) => [k, l, a, b, !!log]));
+  const riverLines = LINE_KEYS.slice(0,3).concat(riverDials.map(([k,l,,a,b,log])=>[k,l,a,b,!!log]));
+  const linesFor = ground => +ground === 3 ? riverLines : LINE_KEYS;
   function linesOf(scene) {
     if (scene._sunA !== undefined) return scene._sunA;
     const A = scene.P && scene.P.sunAuto, out = {}; let n = 0;
-    if (A && typeof A === 'object' && +scene.P.sun === 2) for (const [key,, min, max] of LINE_KEYS) {
+    if (A && typeof A === 'object' && +scene.P.sun >= 2) for (const [key,, min, max] of linesFor(scene.P.sun)) {
       const pts = (Array.isArray(A[key]) ? A[key] : []).filter((p) => Array.isArray(p) && isFinite(+p[0]) && isFinite(+p[1]))
         .map((p) => [videoTime(scene, +p[0]), clamp(+p[1], min, max)]).sort((x, y) => x[0] - y[0]);
       if (pts.length) { out[key] = pts; n++; }
@@ -759,7 +772,7 @@ void main(){
     return sum;
   }
   function pictureHour(scene, t) {
-    if (+scene.P.sun !== 2 || scene.P.sunKeys?.length) return hourAt(scene, t);
+    if (+scene.P.sun < 2 || scene.P.sunKeys?.length) return hourAt(scene, t);
     const start = videoTime(scene, scene.onsets?.[0] || 0), end = videoTime(scene, scene.duration || 180);
     return Math.max(0, paceSum(scene, videoTime(scene, t)) - paceSum(scene, start)) / Math.min(180, Math.max(1, end - start)) % 1;
   }
@@ -942,7 +955,133 @@ void main(){
       swc:[sx,h],mist:haze,mistA:.24*S.mist,horizon:h,halo:.12 };
   }
 
-  function sceneFrame(u, k, flight) {
+// Amazon · distances belong to the landscape, so a pause, seek or export needs no simulation history.
+function amazon(g,W,H,t,u,S,progress){
+ const {sin,cos,pow,floor,abs,max,min,PI}=Math, tau=2*PI;
+ const sat=x=>min(1,max(0,x)), ease=x=>sat(x)**2*(3-2*sat(x)), blend=(x,y,f)=>x+(y-x)*f;
+ function rand(i,j=0){let k=Math.imul(i,374761393)+Math.imul(j+S.seed,668265263)|0;k=Math.imul(k^k>>>13,1274126177);return ((k^k>>>16)>>>0)/4294967296}
+ const mix=(a,b,f)=>a.map((c,i)=>blend(c,b[i],f)), css=c=>'rgb('+c.map(Math.round).join(',')+')', unit=c=>c.map(x=>x/255);
+ const colors=['524279 ffa580 072837 15605a a6bf65 134253 fff2ab','197994 ffe7af 062932 117357 b7d457 086872 fff9cd','453169 ff8153 141836 185456 c69849 253659 ffdb80','060d29 536296 040e23 10314a 448388 101b40 bbeaff'].map(s=>s.split(' ').map(h=>h.match(/../g).map(x=>parseInt(x,16))));
+ const p=u*4%4,i=floor(p),[zen,haze,ink,jade,lime,deep,gold]=colors[i].map((c,j)=>mix(c,colors[(i+1)%4][j],ease(p-i)));
+ const night=ease(1-abs(p-3)),v=S.sunView, high=v===2, low=v===0;
+ const growth=sat(S.sunGrowth+S.sunRise*progress), prism=S.sunGlass*ease(growth*2.4), city=ease((growth-.28)/.72);
+ const w=W*540/H, mid=w/2, h=low?274:high?-334:158, alt=low?12:high?404:69, focal=570;
+ const Z=t*(high?17:low?3:7), bend=z=>115*sin(z*.0063+.2)+64*sin(z*.0107+2)+15*sin(z*.019+1);
+ const eye=bend(Z), width=z=>(56+11*sin(z*.015)+5*sin(z*.049))*S.sunChannel;
+ const aim=(bend(Z+145)-eye)/145*.68;
+ const center=d=>mid+focal*((bend(Z+d)-eye)/d-aim), Y=d=>h+alt*focal/d;
+ const sx=mid+w*(.17*cos(PI*p/2)-.045),sy=h-56-108*abs(sin(p*PI/2));
+ g.save();g.scale(H/540,H/540);
+ function poly(c,a,...q){g.globalAlpha=sat(a);g.fillStyle=c;g.beginPath();g.moveTo(q[0],q[1]);for(let j=2;j<q.length;j+=2)g.lineTo(q[j],q[j+1]);g.closePath();g.fill()}
+ function rect(c,a,x,y,b,l){g.globalAlpha=sat(a);g.fillStyle=c;g.fillRect(x,y,b,l)}
+ function grad(y,b,...stops){let f=g.createLinearGradient(0,y,0,b);stops.forEach((c,j)=>f.addColorStop(j/(stops.length-1),css(c)));return f}
+ function glow(x,y,r,c,a){let f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,css(c));f.addColorStop(1,'transparent');rect(f,a,x-r,y-r,2*r,2*r)}
+ function flash(x,y,r,a){if(r<.45)return;glow(x,y,r*2,gold,a*.36);poly('#ffffeb',a,x-r,y,x-.12*r,y-.12*r,x,y-1.55*r,x+.12*r,y-.12*r,x+r,y,x+.12*r,y+.12*r,x,y+1.55*r,x-.12*r,y+.12*r)}
+ const sun=css(gold),mist=css(haze),shadow=css(ink);
+ rect(grad(0,h,zen,haze),1,0,0,w,540);
+ if(!high){
+ for(let j=0;j<130;j++)rect(sun,night*rand(j,13),rand(j)*w,rand(j,1)*h,1.2,1.2);
+ glow(sx,sy,185,gold,.64);g.globalAlpha=.96;g.fillStyle=sun;g.beginPath();g.arc(sx,sy,24-11*night,0,tau);g.fill();
+ for(let j=0;j<44;j++){let x=(rand(j,2)*(w+450)+t*(.6+rand(j,8)))%(w+450)-290,y=h*rand(j,4),b=30+240*rand(j,9);poly(mist,.18,x,y,x+.3*b,y-1,x+.5*b,y-6*rand(j,6),x+b,y-2,x+b*.53,y+2)}
+ for(let j=0;j<4;j++)for(let x=0;x<w;x+=3){let y=h-(46-11*j)*(1+.42*sin(x*.014+j*4)+.13*cos(x*.037+j)+.105*rand(x,j));rect(css(mix(haze,jade,.16+j*.125)),1,x,y,3.1,h-y+2)}
+ }
+ rect(grad(h,540,haze,mix(deep,haze,.3),deep),1,0,h,w,540-h);
+ // Ground samples, ordered back to front. Draw the reflected grove first.
+ const rows=[], far=high?740:low?620:1140, step=high?15:13;
+ for(let n=floor((Z+far)/step);n*step-Z>alt*focal/((high?1610:730)-h);n--){
+ let z=n*step,d=z-Z,k=focal/d,x=center(d),y=Y(d),b=width(z)*k;
+ let fog=.88*ease((d/far-.11)/.89), trees=[];
+ for(let side of [-1,1]){
+ let edge=x+side*b;
+ for(let j=0;j<min(high?65:28,4+max(0,side*((side>0?w:0)-edge))/(13*k));j++){
+ let id=n*211+side*(j+1),r=a=>rand(id,a),X=edge+side*(j*13+5+r(1)*9)*k;
+ if(X< -36*k||X>w+36*k)continue;
+ let size=(8+6*r(2))*k,top=y-(7+13*r(3)+4*cos(z*.082+j*.3))*k;
+ let cluster=.64+.35*sin(z*.027+side*2+j*.21),a=ease((city*S.sunDensity*1.26-r(6))/.32);
+ let ht=a*(12+83*cluster*pow(r(7),2))*k*S.sunTowers;
+ if(top-ht-2*size>545)continue; trees.push({X,top,size,id,ht,a,j});
+ }}
+ rows.push({x,y,b,k,fog,trees,n,d});
+ }
+ const ice=['#98ffeb','#ffd998','#94bffa','#ffe2fa','#efffee'];
+ for(const {y,k,trees} of rows)for(const {X,size,top,ht,j,id} of trees){
+ if(j>4||y>540)continue;
+ rect(shadow,.25,X-size,y,size*2,(y-top+size)*.87);
+ if(ht>0)rect(ice[id&3],.29*prism,X-size*.52,y,size*.86,ht*.87);
+ }
+ for(let j=0;j<1050;j++){
+ let f=rand(j,18),y=max(0,h)+(540-max(0,h))*f,x=rand(j,21)*w+sin(t*.81+j)*5,b=(2+rand(j,23)*35)*(.1+f);
+ let spec=high?.15:pow(max(0,1-abs(x-sx)/(14+f*130)),3),wave=.5+.5*sin(t*1.4+j);
+ rect(j%4?sun:shadow,(.13+spec*.83)*wave,x,y,b,.3+f*1.3);
+ }
+ for(const {x,y,b,k,n} of rows){
+ if(!prism||y>550)continue;
+ for(let j=0;j<8;j++){let X=x+b*(rand(n,j+32)*2-1),l=min(85,k*(4+rand(n,j+48)*14)),r=pow(.5+.5*cos(n*71+j*13+t*1.45),8);
+ poly(ice[j%5],prism*(.07+.42*r),X-l,y,X+l,y-1,X+.33*l,y-l*(high?.6:.18));
+ flash(X,y,prism*r*S.sunGlint*min(7,l*.52),.95)}
+ }
+ // Reuse detailed crown silhouettes. The lighter upper lobes catch the same sun as the glass.
+ if(!amazon.leaves)amazon.leaves=Array.from({length:16},(_,m)=>[0,1,2].map(a=>{
+ let path=new Path2D();
+ for(let j=0;j<32;j++){
+ const angle=tau*j/32, R=.8+.2*rand(m*48+j,74)+.086*sin(5*angle+m);
+ const x=cos(angle)*R-a*.06,y=sin(angle)*R*(.82-.13*a)-a*.2;
+ if(!j)path.moveTo(x,y);else path.lineTo(x,y)}
+ path.closePath();return path}));
+ let prev={x:rows[0].x,b:rows[0].b,y:rows[0].y,k:0};
+ if(!high)rect(css(mix(haze,jade,.41)),1,0,h-3,w,rows[0].y-h+5);
+ for(const row of rows){
+ const {x,y,k,b,fog,trees,d,n}=row;
+ const ground=css(mix(ink,haze,fog)),fringe=css(mix(jade,haze,fog));
+ if(prev){for(let s of [-1,1]){
+ let e=x+s*b,E=prev.x+s*prev.b,L=s<0?-5000:w+5000;
+ poly(ground,1,L,prev.y-1,E,prev.y-1,e,y+1,L,y+1);
+ poly(sun,.36,E,prev.y,e,y,e+s*k*2,y,E+s*prev.k*2,prev.y);
+ }}prev=row;
+ }
+ for(const {x,y,k,b,fog,trees,d,n} of rows){
+ const ground=css(mix(ink,haze,fog)),fringe=css(mix(jade,haze,fog));
+ for(const {X,top,size:B,id,ht,a,j} of trees){
+ let r=q=>rand(id,q),fade=ease((far-d)/80),L=css(mix(mix(jade,lime,r(12)*.69),haze,fog));
+ if(ht>.05){
+ let b=B*(.4+r(23)*.45),l=top-ht,peak=l-b*(.3+r(15)*1.8),m=X+b*(r(24)-.5),A=a*fade*(.38+.62*prism);
+ rect(fringe,.84*A,X-b,l,2*b,ht+B);
+ poly(ice[id&3],A*.64,X-b,l,m,peak,m,top+B,X-b,top);
+ poly('#133956',A*.74,m,peak,X+b,l+b*.4,X+b,top+B,m,top);
+ poly(ice[(id&3)+1],A*(.21+.2*sin(t*.37+id)),m,peak,X+b,l+b*.4,m,top);
+ poly(sun,A*.8,X-b,l,m,peak,X+b,l+b*.4,m,l+b*.7);
+ poly('#fffce0',A*.8,m,peak,m+.65,peak+1,m,top);
+ for(let q=1;q<12;q++){let Y=l+ht*q/12;rect(q%4?sun:shadow,A*(.18+.62*r(30+q)),X-b,Y,b*(.2+r(50+q)),min(.95,k*.48))}
+ flash(m,peak,S.sunGlint*A*(1+6*pow(.5+.5*cos(t*1.9+id),9)),A)
+ }
+ rect(ground,fade,X-B*.135,top,B*.27,y-top);
+ g.save();g.translate(X,top);g.scale(B,B*(high?1:.86));g.globalAlpha=fade;
+ const paths=amazon.leaves[id&15];g.fillStyle=ground;g.fill(paths[0]);g.fillStyle=fringe;g.fill(paths[1]);g.fillStyle=L;g.fill(paths[2]);
+ if(B>16){for(let l=0;l<9;l++){let xx=r(140+l)*1.4-.75,yy=r(170+l)*.57-.75;poly(l%3?sun:shadow,.29*fade,xx,yy,xx+.15,yy-.045,xx+.03,yy+.054)}}g.restore();
+ if(B>6&&r(17)<.064&&!high){
+ let T=top-1.46*B;
+ poly(ground,fade,X,top,X+B*.09,top,X+B*.07,T);
+ for(let q=-4;q<=4;q++){let dx=q*B*.28,D=B*(.4*r(90+q)+abs(q)*.15-.54);poly(q%2?fringe:ground,fade,X,T,X+dx*.47,T-.33*B,X+dx,T+D,X+dx*.46,T-.14*B)}
+ }
+ if(prism>0){
+ let A=fade*prism*r(62),Q=top-B*.98,f=pow(.5+.5*sin(id+t*1.32),8);
+ poly(ice[id&3],A*(.25+f*.5),X-B,top,X,Q,X+B*.3,top+B*.42);
+ poly(sun,A*.36,X,Q,X+B*.88,top-B*.48,X+B*.3,top+B*.42);
+ poly('#edfffd',A,X-B,top,X,Q,X-B+.8,top);
+ flash(X,Q,A*S.sunGlint*f*min(8,B),A);
+ }
+ }
+ }
+ if(!high)glow(sx,sy,240,gold,.24);
+ const vign=g.createRadialGradient(mid,240,w*.14,mid,240,max(w*.64,330));vign.addColorStop(0,'transparent');vign.addColorStop(1,shadow);rect(vign,.43,0,0,w,540);
+ g.restore();
+ return {L1:[sx*H/540,sy*H/540,630,...unit(gold),1-.65*night],L2:[W*.5,-240,1600,...unit(haze),.95],swc:[W*.5,max(0,h)*H/540],mist:unit(haze),mistA:.18*S.mist,horizon:max(0,h)*H/540,halo:.1}
+}
+
+  function riverProgress(scene,t) {
+    return clamp(videoTime(scene,t)/Math.max(.001,videoTime(scene,scene.duration || 180)));
+  }
+  function sceneFrame(u, k, flight, progress) {
     if (want.resize) resize();
     if (!S.desert && LAYKEY !== S.seed + ':' + W) layout();
     FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
@@ -951,7 +1090,7 @@ void main(){
     windFeel(); BOIL = mv('boil') * 1.5;
     if (S.desert) {
       gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
-      R = desert(gA, u, flight, flight*S.wind, gF);
+      R = S.amazon ? amazon(gA,W,H,flight,u,S,progress) : desert(gA, u, flight, flight*S.wind, gF);
     } else R = meadow(u);
     up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
     const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
@@ -1051,7 +1190,7 @@ void main(){
   function plain(ctx, scene, t, raw) {
     if (S.desert) {
       ctx.save(); ctx.scale(scene.W/W,scene.H/H);
-      { const tr = paceSum(scene, videoTime(scene, t)); desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
+      { const tr = paceSum(scene, videoTime(scene, t)); if(S.amazon) amazon(ctx,W,H,tr,pictureHour(scene,t),S,riverProgress(scene,t)); else desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
       return raw(ctx,scene,t);
     }
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
@@ -1085,7 +1224,7 @@ void main(){
     const step = Math.max(1, S.hold) / 24, clk = render ? tc : now;
     // flight is the video's time plus whatever the picture has drifted on while paused; the desert has come the speed's sum that far
     const far = S.desert ? paceSum(scene, tc) + (flight - tc) * S.sunSpeed : flight;
-    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, far); lastScene = clk; want.scene = false; SUN.u = u; }
+    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, far, riverProgress(scene,t)); lastScene = clk; want.scene = false; SUN.u = u; }
     // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
     const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
     if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
@@ -1112,7 +1251,7 @@ void main(){
       if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
       if (!Object.keys(CELS).length) bootCels();
       turn = null; clock = t; wc = t * S.wind; flight = t; WORDS.rings = [];
-      sceneFrame(pictureHour(scene, t), 0, S.desert ? paceSum(scene, videoTime(scene, t)) : flight);
+      sceneFrame(pictureHour(scene, t), 0, S.desert ? paceSum(scene, videoTime(scene, t)) : flight, riverProgress(scene,t));
       const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
       if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
       gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
@@ -1136,7 +1275,7 @@ void main(){
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
-    hourAt, pictureHour, desertPhases, desertDials, LINE_KEYS, dialAt, autoAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
+    hourAt, pictureHour, desertPhases, desertDials, riverDials, linesFor, LINE_KEYS, dialAt, autoAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),

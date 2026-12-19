@@ -126,8 +126,8 @@
   // ---------- the evening (on the Sunset ground): the hour across the recording as a band of its colours, the hours set by hand
   // (P.sunKeys) as markers to drag along it or tap for their phase, and the paragraphs as marks that wait for a tap when held
   // (P.sunHolds). "+ phase" sets the hour at the playhead; "hold all" makes every paragraph wait.
-  const phases = () => +P.sun === 2 ? SUN.desertPhases : SUN.PHASES;
-  const phaseColors = () => +P.sun === 2 ? ["#ffb386","#12669d","#c95233","#171936","#ffb386"] : PHC;
+  const phases = () => +P.sun >= 2 ? SUN.desertPhases : SUN.PHASES;
+  const phaseColors = () => +P.sun >= 2 ? ["#ffb386","#12669d","#c95233","#171936","#ffb386"] : PHC;
   const PHC = ["#f6a21c", "#e8743a", "#c45a8a", "#5a3cb8", "#1d2346"];
   const hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
   function hourCol(u) { const U = SUN.PH_U; let i = 0; while (i < U.length - 2 && u > U[i + 1]) i++; const f = clamp((u - U[i]) / (U[i + 1] - U[i]), 0, 1), a = hx(phaseColors()[i]), b = hx(phaseColors()[i + 1]);
@@ -153,18 +153,18 @@
     const lcv = lined ? [h("canvas", { class: "evcv", id: "tlevcv" })] : [], lane = lined ? [h("div", { class: "evlane", style: `width:${dur * pps}px`, "data-tip": `${LK[1]}\n\nA tap adds a point to the line. Drag a point; a tap on a point takes it away.` }),
       ...linePts(LK).map(([t, v], k) => h("button", { type: "button", class: "evp", "data-k": k, style: `left:${t * pps}px;top:${lineY(LK, v)}px`, "aria-label": `${LK[1]} ${lineFmt(LK, v)} at ${X.tc(t)}`,
         "data-tip": `${LK[1]} ${lineFmt(LK, v)} · ${X.tc(t)}\n\nDrag to set ${LK[1]} here; a tap takes the point away.` }))] : [];
-    ev.replaceChildren(...lcv, h("span", { class: "tlname" }, +P.sun === 2 ? (lined ? `day · ${LK[1]}` : "day") : "evening"), band, ...holds, ...marks, ...lane);
+    ev.replaceChildren(...lcv, h("span", { class: "tlname" }, +P.sun >= 2 ? (lined ? `day · ${LK[1]}` : "day") : "evening"), band, ...holds, ...marks, ...lane);
     if (!bar.firstChild) {
       const add = h("button", { class: "tile", type: "button", id: "tlevadd", "data-tip": "+ phase\n\nSets the hour at the playhead to the nearest phase; tap the marker to choose another." }, "+ phase");
       add.onclick = () => { const t = au.currentTime || 0, u = SUN.PH_U[SUN.phaseIndex(SUN.pictureHour(scene, t))], K2 = keysNow().filter((k) => Math.abs(k[0] - t) > 0.3); K2.push([t, u]);
         setKeys(K2, `evening · ${phases()[SUN.phaseIndex(u)]} at ${X.tc(t)}`); requestAnimationFrame(() => { const i = keysNow().findIndex((k) => Math.abs(k[0] - t) < 0.02); const el = $(`#tlev .skey[data-k="${i}"]`); if (el) openKey(i, el); }); };
       const all = h("button", { class: "tile", type: "button", id: "tlevall", "aria-pressed": "false", "data-tip": "hold all\n\nEvery paragraph waits for a tap before it plays. A tap again lets them all play on." }, "hold all");
       all.onclick = () => X.look({ sunHolds: P.sunHolds === "all" ? [] : "all" }, P.sunHolds === "all" ? "paragraphs · play on" : "paragraphs · each waits");
-      const ln = h("button", { class: "tile", type: "button", id: "tlevline", "aria-pressed": "false", "data-tip": "line\n\nOne of the desert's dials as a line along the video: points set its value, and it glides between them." }, "line");
+      const ln = h("button", { class: "tile", type: "button", id: "tlevline", "aria-pressed": "false", "data-tip": "line\n\nA landscape dial as a line along the video: points set its value, and it glides between them." }, "line");
       ln.onclick = (e) => { e.stopPropagation(); if (evCard && evCard.classList.contains("lines")) closeKey(); else openLines(); };
       bar.append(add, all, ln);
     }
-    const lnb = $("#tlevline"); lnb.hidden = +P.sun !== 2; lnb.textContent = lined ? `line · ${LK[1]}` : "line"; lnb.setAttribute("aria-pressed", String(lined));
+    const lnb = $("#tlevline"); lnb.hidden = +P.sun < 2; lnb.textContent = lined ? `line · ${LK[1]}` : "line"; lnb.setAttribute("aria-pressed", String(lined));
     linePaint();
     $("#tlevall").setAttribute("aria-pressed", String(P.sunHolds === "all"));
   }
@@ -172,7 +172,7 @@
   // (TL.line, chosen from "line" in the bar): its value across the video as a line under the day's band, points to drag, a tap
   // on the lane for a new point, a tap on a point to take it away, as on the added sound's volume line.
   const EVT = 38, EVH = 46;   // the lane: its top inside the row, its height
-  const lineKey = () => (+P.sun === 2 && TL.line && window.SUN && SUN.LINE_KEYS ? SUN.LINE_KEYS.find((d) => d[0] === TL.line) : null) || null;
+  const lineKey = () => (+P.sun >= 2 && TL.line && window.SUN && SUN.LINE_KEYS ? SUN.linesFor(P.sun).find((d) => d[0] === TL.line) : null) || null;
   const autoNow = () => (P.sunAuto && typeof P.sunAuto === "object" ? P.sunAuto : {});
   const linePts = (LK) => (TL.live && TL.live.key === LK[0] ? TL.live.pts : (Array.isArray(autoNow()[LK[0]]) ? autoNow()[LK[0]] : []).map((p) => [+p[0], +p[1]]).filter((p) => isFinite(p[0]) && isFinite(p[1])).sort((x, y) => x[0] - y[0]));
   const linePos = (LK, v) => (LK[4] ? Math.log(v / LK[2]) / Math.log(LK[3] / LK[2]) : (v - LK[2]) / (LK[3] - LK[2]));
@@ -229,7 +229,7 @@
     const item = (label, on, dot, fn, cls) => { const c = h("button", { type: "button", "aria-pressed": String(on), class: cls || "" }, dot ? h("i", {}) : null, label);
       c.addEventListener("pointerdown", (e) => e.stopPropagation()); c.onclick = (e) => { e.stopPropagation(); closeKey(); fn(); }; card.append(c); };
     item("none", !cur, false, () => { TL.line = ""; evening(); });
-    for (const d of SUN.LINE_KEYS) item(d[1], !!cur && cur[0] === d[0], Array.isArray(A[d[0]]) && A[d[0]].length > 0, () => { TL.line = d[0]; evening(); });
+    for (const d of SUN.linesFor(P.sun)) item(d[1], !!cur && cur[0] === d[0], Array.isArray(A[d[0]]) && A[d[0]].length > 0, () => { TL.line = d[0]; evening(); });
     if (cur && linePts(cur).length) item("clear this line", false, false, () => setLine(cur[0], [], `day · ${cur[1]} line cleared`), "rm");
     card.style.left = tlv.scrollLeft + Math.max(4, vw() - 340) + "px"; $("#tlev").append(card); evCard = card;
     setTimeout(() => document.addEventListener("pointerdown", outKey, true), 0);

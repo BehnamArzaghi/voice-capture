@@ -57,6 +57,7 @@
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
     sunRipples: 1, sunHeight: 1, sunSpeed: 1,
+    sunView: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
     sunWordTex: 0,  // how far the scene's grain, flow, boil and colour steps act on the captions (0 = crisp words)
     sunAmb: 0.45,  // the evening's sound (klankbeeld's field recordings, one bed per phase, following the hour): its level, 0 = none
     voiceFx: "clean",  // the voice's processing: a key of VOICE_FX
@@ -120,6 +121,8 @@
       after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 1 },
     "Infinite Desert": { palette: "Paper", font: "Fraunces", size: 92, weight: 360, maxLines: 3, lineHeight: 1.18, position: 0.4, width: 0.72, unit: "word", entrance: "fade", enterMs: 340,
       after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 2, sunAmb: 0 },
+    "Amazon Mirage": { palette: "Paper", font: "Fraunces", size: 92, weight: 360, maxLines: 3, lineHeight: 1.18, position: 0.4, width: 0.72, unit: "word", entrance: "fade", enterMs: 340,
+      after: "live", ghost: 0, weightAmt: 0.5, sizeAmt: 0.12, lift: 0.25, tilt: 0.1, stretch: 0.3, attack: 0.2, emphasis: 0.3, recede: 0.6, linger: 0.45, sway: 0.35, sun: 3, sunAmb: 0 },
     Plain: { palette: "Ink", font: "Inter", size: 72, weight: 450, maxLines: 2, unit: "word", entrance: "fade", enterMs: 120, after: "settle",
       ghost: 0.35, weightAmt: 0, sizeAmt: 0, lift: 0, tilt: 0, stretch: 0, attack: 0, emphasis: 0, semantic: 0, recede: 0, trace: 0 },
   };
