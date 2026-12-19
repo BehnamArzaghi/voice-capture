@@ -488,9 +488,26 @@ async def t_sound(p, base):
     b, pg, errs = await open_studio(p, base)
     await pg.click("#tabs [data-t=voice]"); await pg.wait_for_timeout(300)
     st = await pg.evaluate("() => ({l: __studio.soundLevel, dis: [...document.querySelectorAll('#denoise button')].map(b => b.disabled)})")
-    C(st == {"l": "off", "dis": [False, True, True]}, "sound: without cleaned copies the original plays and Light and Full wait", st)
+    C(st == {"l": "off", "dis": [False, True, True, True]}, "sound: without cleaned copies the original plays and Light, Full and Deep wait", st)
     C(not errs, "sound: no page errors without copies", errs); await b.close()
     H.CLEANCOPIES = True
+    # the deep copy (DeepFilterNet3 and blast ducking): waits on a recording that has none; plays when chosen, never by default
+    b, pg, errs = await open_studio(p, base)
+    await pg.click("#tabs [data-t=voice]"); await pg.wait_for_timeout(300)
+    st = await pg.evaluate("() => ({l: __studio.soundLevel, dis: [...document.querySelectorAll('#denoise button')].map(b => b.disabled)})")
+    C(st == {"l": "full", "dis": [False, False, False, True]}, "sound: a recording without a deep copy keeps Deep waiting", st)
+    await b.close()
+    H.DEEPCOPY = True; H.GETS.clear()
+    b, pg, errs = await open_studio(p, base)
+    await pg.click("#tabs [data-t=voice]"); await pg.wait_for_timeout(600)
+    st = await pg.evaluate("() => ({l: __studio.soundLevel, rec: __studio.REC, dis: document.querySelector('#denoise [data-v=deep]').disabled})")
+    C(st == {"l": "full", "rec": "full", "dis": False} and not any(x.endswith("/CLEANDEEP") for x in H.GETS), "sound: with a deep copy the recommended level still plays, and the deep copy is not downloaded", [st, H.GETS])
+    await pg.click("#denoise [data-v=deep]"); await pg.wait_for_timeout(900)
+    st = await pg.evaluate("() => ({l: __studio.soundLevel, d: __studio.P.denoise, on: [...document.querySelectorAll('#denoise .on')].map(x => x.dataset.v)})")
+    C(st == {"l": "deep", "d": "deep", "on": ["deep"]} and any(x.endswith("/CLEANDEEP") for x in H.GETS), "sound: Deep plays its copy when chosen", [st, H.GETS])
+    await pg.screenshot(path=f"{H.OUT}/sound_deep.png")
+    C(not errs, "sound: no page errors with a deep copy", errs); await b.close()
+    H.DEEPCOPY = False
 
 
 async def t_styles(p, base):

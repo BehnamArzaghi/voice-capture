@@ -19,7 +19,7 @@
         folder, otherwise prints one upload plan for the Drive connector
   notes.py render WORK/ID EDITS.json               render the requested video (+ .srt) with the studio's look. Before `apply` when
                                                    both are due; after it, the look follows its words through the captions' remap
-  notes.py clean WORK/ID AUDIO                    noise-reduced listening copies (light, full) for a recording already transcribed
+  notes.py clean WORK/ID AUDIO                    noise-reduced listening copies (light, full, deep) for a recording already transcribed
   notes.py thumb WORK/ID EDITS.json [--glossary glossary.json]   the studio's thumbnail as a PNG (3840 x 2160 for 16:9)
   notes.py deck WORK/ID DRAFT.json                 Via Voce: store Claude's slide draft (anchored to quotes) in the captions (same rev)
   notes.py media WORK/ID EDITS.json               which Drive files the render needs (Via Voce images/clips, the added sound); joins
@@ -97,17 +97,22 @@ def _kbps(dur):
     return 32
 
 
-def make_clean_copies(src, d, aid, dur, words=None):
-    """Noise-reduced listening copies of SRC at both levels (D/<aid>.light.m4a, D/<aid>.full.m4a), plus D/clean.json with the
-    measured noise and the recommended level. The studio switches between these and the original; Notion gets the recommended one."""
+def make_clean_copies(src, d, aid, dur, words=None, timed=None):
+    """Noise-reduced listening copies of SRC (D/<aid>.light.m4a, D/<aid>.full.m4a, and D/<aid>.deep.m4a when the deep-filter
+    program is installed), plus D/clean.json with the measured noise and the recommended level. The studio switches between
+    these and the original; Notion gets the recommended one. Deep is never the recommended level: it plays when chosen.
+    WORDS (fillers left out) measure the noise; TIMED (every timed word, fillers too) keeps the deep level's ducking off speech."""
     sys.path.insert(0, HERE)
     import vc
     snr, rec = vc.noise_level(_pcm16(src), words)
     kb = _kbps(dur)
     files = {}
-    for level in ("light", "full"):
+    for level in ("light", "full", "deep"):
+        if level == "deep" and not vc.deep_filter_bin():
+            print("deep copy skipped: deep-filter is not installed (notes.py setup fetches it)", file=sys.stderr)
+            continue
         dest = f"{d}/{aid}.{level}.m4a"
-        vc.clean_audio(src, level, dest, ["-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", f"{kb}k", "-movflags", "+faststart"])
+        vc.clean_audio(src, level, dest, ["-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", f"{kb}k", "-movflags", "+faststart"], words=timed or words)
         files[level] = dest
     info = {"snr": snr, "rec": rec, "at": int(time.time() * 1000)}
     json.dump(info, open(f"{d}/clean.json", "w"))
@@ -183,7 +188,7 @@ def cmd_prepare(a):
     open(f"{d}/clean.txt", "w").write(clean)
     dur = data.get("duration") or words[-1]["e"]
     fits = listening_copy(a.audio, f"{d}/listen.m4a", dur)
-    noise, cfiles = make_clean_copies(a.audio, d, a.id, dur, [w for w in words if not w.get("fl")])
+    noise, cfiles = make_clean_copies(a.audio, d, a.id, dur, [w for w in words if not w.get("fl")], words)
     meta = {"audioId": a.id, "title": a.title, "recordedAt": a.recorded, "duration": dur, "rev": 1, "listen": None, "video": None, "remap": None,
             "noise": {"snr": noise["snr"], "rec": noise["rec"]}, "timing": timing_summary(d)}
     write_captions(d, meta, data)
@@ -290,14 +295,14 @@ def _tmp(text):
 
 
 def cmd_clean(a):
-    """Noise reduction for a recording that was already transcribed: two cleaned listening copies, without touching its captions."""
+    """Noise reduction for a recording that was already transcribed: the cleaned listening copies, without touching its captions."""
     d = a.dir
     cap = json.load(open(f"{d}/captions.json"))
     aid = cap.get("audioId") or os.path.basename(d)
     words = [w for w in cap["data"]["words"] if not w.get("fl")]
-    info, files = make_clean_copies(a.audio, d, aid, cap.get("duration") or words[-1]["e"], words)
+    info, files = make_clean_copies(a.audio, d, aid, cap.get("duration") or words[-1]["e"], words, cap["data"]["words"])
     print(json.dumps({"noise": info, "files": {k: {"name": os.path.basename(v), "ref": ref(v), "mb": round(os.path.getsize(v) / 1e6, 2)} for k, v in files.items()},
-                      "next": "upload both to Listening copies (or pass them to publish with --listening)"}, indent=1))
+                      "next": "upload them to Listening copies (or pass them to publish with --listening)"}, indent=1))
 
 
 # what the studio keeps by a word's place: it moves with its word when `apply` changes the words. The same lists as the studio's
@@ -357,6 +362,16 @@ def render_pending(E, cap):
     return bool(at) and at > ((cap.get("video") or {}).get("at") or 0)
 
 
+def _timed_words(cap, params):
+    """Every word's time for the deep level's ducking: Claude's, with the times moved in the studio over them."""
+    W = [{"s": w["s"], "e": w["e"]} for w in cap["data"]["words"]]
+    moved = {} if (params or {}).get("adds") else ((params or {}).get("times") or {})  # with added words the places count them too
+    for k, v in moved.items():
+        if str(k).isdigit() and int(k) < len(W) and isinstance(v, (list, tuple)) and len(v) == 2:
+            W[int(k)] = {"s": v[0], "e": v[1]}
+    return W
+
+
 def render_audio(d, params, cap):
     """The video's sound at the noise-reduction level chosen in the studio ("auto" = the recommended one); None = master.flac as is."""
     level = (params or {}).get("denoise") or "auto"
@@ -368,13 +383,14 @@ def render_audio(d, params, cap):
             snr, rec = vc.noise_level(_pcm16(f"{d}/master.flac"), [w for w in cap["data"]["words"] if not w.get("fl")])
             info = {"snr": snr, "rec": rec}
         level = info["rec"]
-    if level not in ("light", "full"):
+    if level not in ("light", "full", "deep"):
         return None, "off"
     sys.path.insert(0, HERE)
     import vc
     dest = f"{d}/master.{level}.flac"
     if not os.path.exists(dest) or os.path.getmtime(dest) < os.path.getmtime(f"{d}/master.flac"):
-        vc.clean_audio(f"{d}/master.flac", level, dest, ["-ar", "48000", "-ac", "2", "-c:a", "flac"])
+        vc.clean_audio(f"{d}/master.flac", level, dest, ["-ar", "48000", "-ac", "2", "-c:a", "flac"],
+                       words=_timed_words(cap, params))
     return dest, level
 
 
@@ -772,7 +788,7 @@ def cmd_publish(a):
     for x in a.extra or []:
         files.append((x, os.path.basename(x), None))
     listening = []
-    for x in a.listening or []:  # <id>.light.m4a / <id>.full.m4a, described from clean.json beside them
+    for x in a.listening or []:  # <id>.light.m4a / .full.m4a / .deep.m4a, described from clean.json beside them
         cj = os.path.join(os.path.dirname(os.path.abspath(x)), "clean.json")
         info = json.load(open(cj)) if os.path.exists(cj) else {}
         name = os.path.basename(x)

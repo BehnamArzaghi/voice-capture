@@ -2457,7 +2457,7 @@
       const credit = h("p", { class: "xhint xcredit" }, "The evening's sound: field recordings by ", h("a", { href: "https://freesound.org/people/klankbeeld/", target: "_blank", rel: "noopener" }, "klankbeeld"),
         " on freesound.org (Attribution 4.0), one for each phase of the sunset.");
       host.append(sec("sound", "sound", "Noise reduction for the video (the studio plays the matching copy), the voice's processing, the evening's sound on the Sunset ground, and music for your own listening.",
-        ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."]]),
+        ctlOpts("noise", "denoise", [["off", "original", "The recording as it is."], ["light", "light", "A light noise reduction."], ["full", "full", "A full noise reduction."], ["deep", "deep", "A deeper noise reduction that also turns down breath and wind hitting the microphone between words. Only for recordings that have this copy."]]),
         ctlOpts("voice", "voiceFx", fxs, (v) => look(Object.assign({ voiceFx: v }, NODIAL()), `voice · ${VC.VOICE_FX[v].name}`)),
         onlyIf(h("div", { class: "xrow xback" }, (() => { const b = h("button", { type: "button", class: "tile", "data-a": "voiceback", "data-tip": "back to the preset\n\nThe dials go back to where the chosen preset puts them." }, "back to the preset");
           b.onclick = () => look(NODIAL(), `voice · back to ${VC.VOICE_FX[P.voiceFx || "clean"].name}`); return b; })()), () => VC.dialSet(P)),

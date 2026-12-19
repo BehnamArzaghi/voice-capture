@@ -43,14 +43,18 @@ C(os.path.exists(os.path.join(d, "Captions", FX["aid"] + ".captions.json")) and 
 
 # noise reduction: both cleaned copies, the measured noise, and the upload plan for Listening copies
 d2 = tempfile.mkdtemp()
-info, files = notes.make_clean_copies(FX["audio"], d2, FX["aid"], FX["duration"], [w for w in cap["data"]["words"] if not w.get("fl")])
-C(set(files) == {"light", "full"} and all(os.path.getsize(f) > 10000 for f in files.values()) and info["rec"] in ("off", "light", "full"),
+info, files = notes.make_clean_copies(FX["audio"], d2, FX["aid"], FX["duration"], [w for w in cap["data"]["words"] if not w.get("fl")], cap["data"]["words"])
+import vc as _vc  # noqa: E402
+DEEP = bool(_vc.deep_filter_bin())  # the deep-filter program is fetched by `notes.py setup`; without it the deep copy is left out
+if not DEEP: print("  note: deep-filter is not installed, so the deep copy itself is not checked (notes.py setup fetches it)")
+C(set(files) == {"light", "full"} | ({"deep"} if DEEP else set()) and info["rec"] != "deep", "clean: a deep copy is made when deep-filter is installed, and is never the recommended level", list(files))
+C(set(files) >= {"light", "full"} and all(os.path.getsize(f) > 10000 for f in files.values()) and info["rec"] in ("off", "light", "full"),
   "clean: light and full copies made, with a recommended level", info)
 out = subprocess.run([sys.executable, os.path.join(HERE, "..", "tools", "notes.py"), "publish", FX["captions"], "--listening", *files.values()],
                      capture_output=True, text=True, env=dict(os.environ, VN_WORK=d2))
 plan = json.loads(out.stdout or "{}").get("upload", [])
 lp = [x for x in plan if x.get("folder") == "Listening copies"]
-C(len(lp) == 2 and all(json.loads(x["description"])["level"] in ("light", "full") for x in lp), "clean: publish plans both copies for Listening copies", out.stderr[-300:])
+C(len(lp) == len(files) and sorted(json.loads(x["description"])["level"] for x in lp) == sorted(files), "clean: publish plans every copy for Listening copies", out.stderr[-300:])
 big = os.path.join(d2, FX["aid"] + ".full.m4a.big"); open(big, "wb").write(os.urandom(notes.PART_MAX * 2 + 123))
 parts = notes.split_parts(big, FX["aid"] + ".full.m4a")
 C([n for n, _ in parts] == [FX["aid"] + f".full.m4a.p{i}of3" for i in (1, 2, 3)]
@@ -67,6 +71,33 @@ snr, rec = vc.noise_level(x, words)
 C(18 < snr < 30 and rec == "off", "clean: noise measured between words", (snr, rec))
 x2 = x + rng.normal(0, 0.15, len(x)).astype(np.float32)
 C(vc.noise_level(x2, words)[1] == "full", "clean: loud noise calls for Full", vc.noise_level(x2, words))
+
+# blast ducking (the deep level's second step): loud unpitched sound between words goes down 20 dB; words, a blast on a word and
+# pitched sound outside the words (a word the transcript missed) are left alone
+sr = 48000; rng = np.random.default_rng(2); x = rng.normal(0, 0.002, sr * 12).astype(np.float32)
+tone = lambda dur, hz, amp: (np.sin(np.arange(int(dur * sr)) * 2 * np.pi * hz / sr) * amp).astype(np.float32)
+words = [{"s": t, "e": t + 0.4} for t in np.arange(0.5, 11, 1.0)]
+for w in words: x[int(w["s"] * sr):int(w["s"] * sr) + int(0.4 * sr)] += tone(0.4, 180, 0.2)
+burst = lambda dur: np.clip(rng.normal(0, 0.6, int(dur * sr)), -1, 1).astype(np.float32)
+def put(t, v): x[int(t * sr):int(t * sr) + len(v)] += v
+put(2.05, burst(0.35))       # a blast between two words
+put(7.50, burst(0.30))       # a blast on top of a word
+put(4.05, tone(0.35, 150, 0.7))  # loud pitched sound outside the words
+gain, hits = vc.blast_gain(x, sr, words)
+at = lambda t: float(gain[int(t * sr)])
+C(len(hits) == 1 and hits[0][0] <= 2.05 and hits[0][1] >= 2.40 and abs(20 * np.log10(at(2.22)) + 20) < 1, "deep: a blast between words is turned down 20 dB", (hits, at(2.22)))
+C(all(gain[int(w["s"] * sr):int(w["e"] * sr)].min() > 0.999 for w in words), "deep: no word is turned down, a blast on a word included", hits)
+C(at(4.2) > 0.999, "deep: loud pitched sound outside the words is left alone", at(4.2))
+C(vc.blast_gain(x, sr, [])[1] == [] and float(vc.blast_gain(x, sr, None)[0].min()) == 1.0, "deep: without word times nothing is turned down")
+if DEEP:
+    import wave
+    with wave.open(os.path.join(d2, "blast.wav"), "wb") as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr); wf.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+    vc.clean_audio(os.path.join(d2, "blast.wav"), "deep", os.path.join(d2, "blast.deep.wav"), ["-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le"], words=words)
+    y = vc._wav_read(os.path.join(d2, "blast.deep.wav"))[0][:, 0]
+    rms = lambda v, a, b: 10 * np.log10(float((v[int(a * sr):int(b * sr)] ** 2).mean()) + 1e-13)
+    C(abs(len(y) - len(x)) < sr * 0.05 and rms(x, 2.1, 2.35) - rms(x, 3.5, 3.9) > 8 and rms(y, 2.1, 2.35) - rms(y, 3.5, 3.9) < -12,
+      "deep: a blast 8 dB over the voice ends more than 12 dB under it, at the same length", (len(y) - len(x), rms(x, 2.1, 2.35) - rms(x, 3.5, 3.9), rms(y, 2.1, 2.35) - rms(y, 3.5, 3.9)))
 
 # Notion payloads
 C(notion_batch.value("multi_select", ["B"], {"multi_select": [{"name": "A"}]}) == {"multi_select": [{"name": "A"}, {"name": "B"}]},

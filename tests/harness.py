@@ -22,6 +22,7 @@ OUT = os.path.join(HERE, "shots"); os.makedirs(OUT, exist_ok=True)
 SAVES = []  # bodies of every write the page sends to "Drive"
 GETS = []   # paths of every file the page downloads from "Drive"
 CLEANCOPIES = True  # whether Drive has noise-reduced copies of the recording
+DEEPCOPY = False    # whether there is also a deep copy (<id>.deep.m4a: recordings processed since Dec 2026)
 CLEANDESC = True    # whether those copies carry the noise reading in their descriptions (else it comes from library.json)
 BIG = None          # bytes of a large imported recording in a folder inside the inbox (the Library splits it into Parts)
 PARTUPS = []        # metadata of every part the Library uploads
@@ -119,7 +120,8 @@ async def drive(route):
                     + [{"id": "OLDPART", "name": f"{AID}.full.m4a.p1of2", "description": desc("full")}]) if CLEANPARTS \
                 else [{"id": "CLEANFULL", "name": AID + ".full.m4a", "description": desc("full")}]
             lp = [{"id": f"LPART{i}", "name": f"{AID}.m4a.p{i}of3"} for i in (3, 1, 2)] if LISTENPARTS else []
-            return await files((full + [{"id": "CLEANLIGHT", "name": AID + ".light.m4a", "description": desc("light")}] if CLEANCOPIES else []) + lp)
+            return await files((full + [{"id": "CLEANLIGHT", "name": AID + ".light.m4a", "description": desc("light")}] if CLEANCOPIES else [])
+                               + ([{"id": "CLEANDEEP", "name": AID + ".deep.m4a", "description": desc("deep")}] if CLEANCOPIES and DEEPCOPY else []) + lp)
         if "mimeType contains 'audio/'" in q:
             big = [{"id": "BIGREC", "name": BIGNAME, "createdTime": "2026-01-02T16:07:00Z", "size": str(len(BIG))}] \
                 if BIG and "'BIGFOLDER' in parents" in q else []
@@ -153,7 +155,7 @@ async def drive(route):
         if p.path.endswith("/" + fid): return await route.fulfill(path=path, content_type=typ)
     for key, path, typ in (("/CAPFILE", CAPS, "application/json"), ("/GLOSS", GLOSSF, "application/json"), ("/EDITS", EDITS, "application/json"),
                            ("/LIBJSON", LIBJSON, "application/json"), ("/NAMES", NAMES, "application/json"), ("/" + AID, AUDIO, "audio/mp4"),
-                           ("/CLEANFULL", AUDIO, "audio/mp4"), ("/CLEANLIGHT", AUDIO, "audio/mp4")):
+                           ("/CLEANFULL", AUDIO, "audio/mp4"), ("/CLEANLIGHT", AUDIO, "audio/mp4"), ("/CLEANDEEP", AUDIO, "audio/mp4")):
         if path and p.path.endswith(key): return await route.fulfill(path=path, content_type=typ)
     return await route.fulfill(status=404, json={"error": {"message": "not found"}})
 
