@@ -1970,6 +1970,8 @@ async def t_full(p, base):
         await pg.wait_for_timeout(600)
         C(await pg.evaluate(vis) == [False, False, True] and await pg.evaluate(cvw) >= w0, f"full {name}: the timeline and the transcript fold away, the play bar stays, the picture keeps or gains room")
         if not mob: C(await pg.evaluate(cvw) > w0 * 1.3, "full desk: the picture grows into the room")
+        C(await pg.evaluate("(() => { const s = document.getElementById('stage').getBoundingClientRect(), b = document.getElementById('txpb').getBoundingClientRect(); return b.top >= s.bottom - 1 && b.bottom <= innerHeight + 1; })()"), f"full {name}: the play bar sits under the picture, not on it")
+        await pg.screenshot(path=f"{H.OUT}/full_{name}.png")
         if mob: await pg.tap("#stage .xfull")
         else: await pg.keyboard.press("Escape")
         await pg.wait_for_timeout(500)

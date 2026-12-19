@@ -908,6 +908,9 @@ html[data-idiom="game"] #txscope { border-radius: 0; }
 #tx[data-full="1"] #txtl,#tx[data-full="1"] #txtinfo{display:none}
 #tx[data-full="1"][data-col="on"] #txcol,#tx[data-full="1"][data-col="on"] #txgc{display:none!important}
 #tx[data-full="1"] .xstage > #txlogw{display:none}
+/* the whole picture on a computer: the play bar under the picture, at the floating bar's width */
+@media (min-width:900px){#tx[data-full="1"][data-pb="under"] #txpb{align-self:center;width:min(720px,calc(100% - 40px));padding:2px 10px 12px}
+  #tx[data-full="1"][data-pb="under"] #txpb .xscrub{height:20px}}
 @media (max-width:899px){
   #tx[data-full="1"][data-view="video"] #txvid{flex:1!important}
   #tx[data-full="1"][data-view="video"] #txvbox{height:auto;flex:1}
