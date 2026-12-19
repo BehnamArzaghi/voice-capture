@@ -133,6 +133,7 @@ html.ptr :focus-visible, html.ptr .ds-tile:focus-visible, html.ptr .ds-meter:foc
 /* the Library's show and sort rows sit on one line where they fit; a posted mark is a tile with a check (lit when on) */
 .lbars { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center; padding-left: 56px; margin: 0 0 var(--space-3); }
 .lbars .lsort { padding-left: 0; margin: 0; }
+.lbars .lsort .ar { margin-left: 3px; font-size: 10px; opacity: .7; }
 .lbars .lsort .n { opacity: .6; margin-left: 2px; font-variant-numeric: tabular-nums; }
 .item .tile.post { display: inline-flex; align-items: center; gap: 4px; }
 .item .tile.post svg { opacity: .35; }

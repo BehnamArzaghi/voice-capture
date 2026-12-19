@@ -35,7 +35,8 @@ async def t_library(p, base):
     json.dump({"v": 1, "items": {"LIBONLY000000000000000000000000": {"rev": 1, "title": "Summary only in library.json", "duration": 300, "themes": [["axiom", "purple", 9]]}}}, open(lib, "w"))
     H.LIBJSON = lib
     H.STUDIOLIST = [{"id": "E1", "name": H.AID + ".edits.json", "description": json.dumps({"base": 1, "fixes": 3, "times": 5, "cuts": 2, "cutSec": 4.5, "spans": 1, "th": 2,
-                     "themes": [["process", "blue", 40], ["rhizome", "green", 12], ["becoming", "orange", 5], ["axiom", "purple", 3]]})}]
+                     "themes": [["process", "blue", 40], ["rhizome", "green", 12], ["becoming", "orange", 5], ["axiom", "purple", 3]], "updatedAt": 1767600000000})},
+                    {"id": "E2", "name": H.LIB[1][0] + ".edits.json", "description": json.dumps({"base": 1, "updatedAt": 1767950000000})}]
     for name, w, h, mob in (("desk", 1470, 900, False), ("phone", 390, 844, True)):
         b, pg, errs = await H.page(p, w, h, mob)
         await pg.goto(f"{base}/index.html#library")
@@ -69,7 +70,28 @@ async def t_library(p, base):
         hds = await pg.eval_on_selector_all("#libBody .dayhd", "e => e.map(x => x.textContent)")
         C(hds == ["process", "axiom", "no theme yet"] or hds == ["axiom", "process", "no theme yet"], f"library {name}: sort by theme groups recordings under their main theme", hds)
         await pg.screenshot(path=f"{H.OUT}/library_theme_{name}.png")
-        await pg.click("#libBody [data-sort=date]"); await pg.wait_for_timeout(700)
+        # a second tap on the chosen sort turns its order round; a small arrow on it says which way; each sort keeps its own direction
+        names = "[...document.querySelectorAll('#libBody .item .name')].map(x => x.textContent)"
+        st = "(() => { const b = document.querySelector('#libBody [data-sort][aria-pressed=true]'); return [b.dataset.sort, b.dataset.dir, b.querySelector('.ar').textContent, document.querySelectorAll('#libBody .lsort .ar').length]; })()"
+        await pg.click("#libBody [data-sort=length]"); await pg.wait_for_timeout(400)
+        d0, s0 = await pg.evaluate(names), await pg.evaluate(st)
+        await pg.click("#libBody [data-sort=length]"); await pg.wait_for_timeout(400)
+        d1, s1, hd = await pg.evaluate(names), await pg.evaluate(st), await pg.evaluate("document.querySelector('#libBody .dayhd').textContent")
+        C(len(d0) > 1 and d1 == d0[::-1] and s0 == ["length", "desc", "↓", 1] and s1 == ["length", "asc", "↑", 1] and hd == "shortest first",
+          f"library {name}: a second tap on a sort turns its order round, and its arrow says which way", [d0, d1, s0, s1, hd])
+        await pg.click("#libBody [data-sort=recent]"); await pg.wait_for_timeout(400)
+        r0, s2 = await pg.evaluate(names), await pg.evaluate(st)
+        C(r0[0] == "Summary only in library.json" and "Test walk" in r0[1] and s2 == ["recent", "desc", "↓", 1], f"library {name}: sort by recent puts the recording last worked on in the studio first", [r0, s2])
+        await pg.click("#libBody [data-sort=recent]"); await pg.wait_for_timeout(400)
+        r1 = await pg.evaluate(names)
+        await pg.click("#libBody [data-sort=length]"); await pg.wait_for_timeout(400)
+        C(r1 == r0[::-1] and await pg.evaluate(st) == ["length", "asc", "↑", 1], f"library {name}: each sort remembers its own direction", r1)
+        await pg.screenshot(path=f"{H.OUT}/library_sortdir_{name}.png")
+        await pg.click("#libBody [data-sort=length]"); await pg.click("#libBody [data-sort=recent]"); await pg.click("#libBody [data-sort=recent]"); await pg.wait_for_timeout(300)
+        await pg.click("#libBody [data-sort=date]"); await pg.wait_for_timeout(400)
+        dd0 = await pg.evaluate(names); await pg.click("#libBody [data-sort=date]"); await pg.wait_for_timeout(400)
+        dd1 = await pg.evaluate(names); await pg.click("#libBody [data-sort=date]"); await pg.wait_for_timeout(700)
+        C(dd1 == dd0[::-1] and await pg.evaluate(st) == ["date", "desc", "↓", 1], f"library {name}: date turns round to oldest first and back", [dd0, dd1])
         # posted: a check on the row marks it posted; it leaves "to post", waits under "posted", and the notice takes it back
         H.SAVES.clear()
         if not mob: await pg.hover(row)

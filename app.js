@@ -865,21 +865,27 @@
     },
     studio: null,
     parted: {},
-    /* sort: by date (grouped by day), by how much was edited, by length, or by theme (grouped by each recording's main theme) */
-    SORTS: [["date", "date", "Newest first, by day."], ["edits", "edits", "Most edited first: corrections, moved words, cuts, stretches, marks and themes."], ["length", "length", "Longest first."], ["theme", "theme", "Grouped by each recording's main theme."]],
+    /* sort: by date (grouped by day), by when it was last worked on in the studio, by how much was edited, by length, or by theme
+       (grouped by each recording's main theme). A tap on the chosen sort turns its order round; the arrow on it says which way (kept per sort). */
+    SORTS: [["date", "date", "Newest first, by day."], ["recent", "recent", "Last worked on first: the latest saved edit in the studio, or the day it was recorded."], ["edits", "edits", "Most edited first: corrections, moved words, cuts, stretches, marks and themes."], ["length", "length", "Longest first."], ["theme", "theme", "Grouped by each recording's main theme."]],
     sortBy() { const v = S.get("libSort", "date"); return this.SORTS.some((x) => x[0] === v) ? v : "date"; },
-    sortBar() { const v = this.sortBy(); return `<div class="lsort" role="group" aria-label="Sort by"><span class="k">sort</span>${this.SORTS.map(([k, l, tip]) => `<button class="tile" type="button" data-sort="${k}" aria-pressed="${k === v}" data-tip="${esc(l)}&#10;&#10;${esc(tip)}">${l}</button>`).join("")}</div>`; },
+    sortBar() { const v = this.sortBy(), up = this.asc(v); return `<div class="lsort" role="group" aria-label="Sort by"><span class="k">sort</span>${this.SORTS.map(([k, l, tip]) => `<button class="tile" type="button" data-sort="${k}" aria-pressed="${k === v}"${k === v ? ` data-dir="${up ? "asc" : "desc"}" aria-label="${esc(l)}, ${up ? "order turned round" : "usual order"}"` : ""} data-tip="${esc(l)}&#10;&#10;${esc(tip)}${k === v ? ` A tap turns the order round${up ? " (turned round now)" : ""}.` : ""}">${l}${k === v ? `<span class="ar" aria-hidden="true">${up ? "↑" : "↓"}</span>` : ""}</button>`).join("")}</div>`; },
+    /* each sort's direction: "desc" is its usual order (newest, most, longest first), "asc" the other way round */
+    dirs() { const d = S.get("libDir", {}); return d && typeof d === "object" ? d : {}; },
+    asc(k) { return this.dirs()[k || this.sortBy()] === "asc"; },
+    turn(k) { const d = this.dirs(); if (d[k] === "asc") delete d[k]; else d[k] = "asc"; S.set("libDir", d); },
     group(rows) {
-      const v = this.sortBy();
-      if (v === "date") return byDay(rows);
+      const v = this.sortBy(), up = this.asc(v), sg = up ? -1 : 1;
+      if (v === "date") return byDay(rows.slice().sort((a, b) => sg * (b.t - a.t)));
       if (v === "theme") {
         const g = new Map(); rows.slice().sort((a, b) => b.t - a.t).forEach((r) => { const k = r.th ? r.th[0] : ""; if (!g.has(k)) g.set(k, { th: r.th, rows: [] }); g.get(k).rows.push(r.html); });
-        const ks = [...g.keys()].sort((a, b) => (!a) - (!b) || g.get(b).rows.length - g.get(a).rows.length || a.localeCompare(b));
+        const ks = [...g.keys()].sort((a, b) => (!a) - (!b) || sg * (g.get(b).rows.length - g.get(a).rows.length) || a.localeCompare(b));
         return `<div class="days">${ks.map((k) => `<div class="day"><div class="dayhd"${k ? ` style="--c:${notionCol(g.get(k).th[1])}"` : ""}>${k ? esc(k) : "no theme yet"}</div><div class="rows">${g.get(k).rows.join("")}</div></div>`).join("")}</div>`;
       }
-      const key = v === "edits" ? (r) => r.ed : (r) => r.dur;
-      const ls = rows.slice().sort((a, b) => key(b) - key(a) || b.t - a.t);
-      return `<div class="days"><div class="day"><div class="dayhd">${v === "edits" ? "most edited first" : "longest first"}</div><div class="rows">${ls.map((r) => r.html).join("")}</div></div></div>`;
+      const key = v === "edits" ? (r) => r.ed : v === "recent" ? (r) => r.at : (r) => r.dur;
+      const ls = rows.slice().sort((a, b) => sg * (key(b) - key(a)) || b.t - a.t);
+      const hd = { edits: ["most edited first", "least edited first"], recent: ["last worked on first", "longest untouched first"], length: ["longest first", "shortest first"] }[v][up ? 1 : 0];
+      return `<div class="days"><div class="day"><div class="dayhd">${hd}</div><div class="rows">${ls.map((r) => r.html).join("")}</div></div></div>`;
     },
     /* rename: the name turns into a field in place; enter keeps it, esc leaves it */
     rename(it) {
@@ -938,7 +944,9 @@
             <div class="top"><div class="name">${esc(name)}</div><button class="ren" type="button" data-lib="rename" aria-label="Rename ${esc(name)}" data-tip="rename\n\nYour name for this recording, in the app. Enter keeps it; esc leaves it as it was.">${PEN}</button></div>
             <div class="meta">${st}${ed ? edMeter(ed) : ""}${thTags}${notes ? `<span>${esc(notes)}</span>` : ""}</div>
             </div><div class="acts">${tb && !this.splitting ? `<button class="tile acc" type="button" data-lib="prep">prepare for Claude</button>` : ""}${c ? `<button class="tile" type="button" data-lib="open">studio</button><button class="tile post" type="button" data-lib="post" aria-pressed="${!!posted}" aria-label="${posted ? "Posted; tap to take the mark off" : "Mark posted"}: ${esc(name)}" data-tip="${posted ? "posted\n\nMarked posted. A tap takes the mark off." : "mark posted\n\nChecks it off as posted: it leaves the list and waits under show › posted."}">${CHECK}${posted ? "posted" : "post"}</button>` : ""}${cm.notion ? `<a class="tile" href="${esc(cm.notion)}" target="_blank" rel="noopener">notion</a>` : ""}${cm.videoId ? `<a class="tile" href="https://drive.google.com/file/d/${esc(cm.videoId)}/view" target="_blank" rel="noopener">video</a>` : ""}<a class="tile" href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">audio</a></div></div>`;
-        return { t, html, ed: ed ? ed.n : -1, dur, th: ths[0] || null, posted: !!posted };
+        /* last worked on: the latest save of its edits in the studio, else the day it was recorded */
+        const at = Math.max(t || 0, +em.updatedAt || 0, eds[f.id] ? Date.parse(eds[f.id].modifiedTime) || 0 : 0);
+        return { t, at, html, ed: ed ? ed.n : -1, dur, th: ths[0] || null, posted: !!posted };
       });
       const show = this.showBy(), nPosted = rows.filter((r) => r.posted).length, shown = rows.filter((r) => show === "all" || (show === "posted") === r.posted);
       const bars = (nPosted || caps && Object.keys(caps).length ? this.showBar(nPosted) : "") + (shown.length > 1 ? this.sortBar() : "");
@@ -953,7 +961,7 @@
   $("libBody").addEventListener("click", (e) => {
     const b = e.target.closest("[data-lib]"), it = e.target.closest(".item");
     if (e.target.closest("a") || e.target.closest("input")) return;
-    const so = e.target.closest("[data-sort]"); if (so) { S.set("libSort", so.dataset.sort); Lib.load(); return; }
+    const so = e.target.closest("[data-sort]"); if (so) { if (so.dataset.sort === Lib.sortBy()) Lib.turn(so.dataset.sort); else S.set("libSort", so.dataset.sort); if (Lib.last) Lib.render(...Lib.last); else Lib.load(); return; }
     const sh = e.target.closest("[data-show]"); if (sh) { S.set("libShow", sh.dataset.show); if (Lib.last) Lib.render(...Lib.last); else Lib.load(); return; }
     if (b && b.dataset.lib === "post" && it) { Lib.setPosted(it.dataset.aid, !Lib.posted[it.dataset.aid]); return; }
     if (b && b.dataset.lib === "rename") { Lib.rename(it); return; }
