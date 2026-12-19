@@ -3048,11 +3048,12 @@
     // the transcript: in the middle, except in the video view on desktop, where it takes the side column and the picture the middle
     if (v === "video" && !narrow) { if (logw.parentElement !== col) col.append(logw); }
     else if (logw.parentElement !== stage) stage.insertBefore(logw, $("#txvid").nextSibling);
-    // the play bar: over the bottom of the picture in the video view (under it on a phone), at the foot otherwise
+    // the play bar: over the bottom of the picture in the video view (under it on a phone and in the whole picture), at the foot otherwise
     const pb = $("#txpb");
-    if (v === "video") { if (narrow) { if (pb.parentElement !== $("#txvid") || pb.nextElementSibling !== $("#txtl")) $("#txvid").insertBefore(pb, $("#txtl")); } else if (pb.parentElement !== $("#txvbox")) $("#txvbox").append(pb); }
+    const under = narrow || !!prefs.full;   // the whole picture: the bar sits under the picture, never on it
+    if (v === "video") { if (under) { if (pb.parentElement !== $("#txvid") || pb.nextElementSibling !== $("#txtl")) $("#txvid").insertBefore(pb, $("#txtl")); } else if (pb.parentElement !== $("#txvbox")) $("#txvbox").append(pb); }
     else if (pb.parentElement !== stage) stage.append(pb);
-    tx.dataset.pb = v === "video" && !narrow ? "float" : v === "video" ? "under" : "foot";
+    tx.dataset.pb = v === "video" && !under ? "float" : v === "video" ? "under" : "foot";
     // the thumbnail's own controls: the side column on desktop, under the picture on a phone
     if (pt && v === "thumbnail") thumbDress();
     if (pt) { if (v === "thumbnail") { const host = narrow ? $("#txvid") : col; if (pt.parentElement !== host) host.append(pt); pt.classList.add("on"); } else if (pt.parentElement !== document.getElementById("right")) document.getElementById("right").append(pt); }
