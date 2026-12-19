@@ -224,7 +224,7 @@
     const unit = (d) => { const l = Math.hypot(d[0], d[1]); return l > 1 ? [d[0] / l, d[1] / l] : [d[0], d[1]]; };
     const val0 = o.value || (W ? [0, 0] : [0.5, 0.5]);
     const home = W ? [0, 0] : toDisc(val0[0] * 2 - 1, val0[1] * 2 - 1);
-    let d = W ? unit(val0) : home.slice(), drag = null, shown = 0, hot = false, anim = 0, wakeUntil = 0, roll = 0, vel = [0, 0], from = null, fromW = 0, flip = null, facing = 1;
+    let d = W ? unit(val0) : home.slice(), drag = null, shown = 0, hot = false, anim = 0, wakeUntil = 0, roll = 0, vel = [0, 0], from = null, fromW = 0, flip = null, facing = 1, ext = null;
     const r3 = (q) => +(+q).toFixed(3) || 0;
     const value = () => (W ? (from && fromW > 0.001 ? [r3(d[0]), r3(d[1]), r3(from[0]), r3(from[1]), r3(fromW)] : [r3(d[0]), r3(d[1])]) : toSquare(d[0], d[1]).map((q) => +clamp((q + 1) / 2).toFixed(3)));
     /* the name in a wheel's window is one name: it changes once the turn is well past half way between two, and "as made" holds the middle */
@@ -253,7 +253,7 @@
       /* the glass alone (part 1) is for the words' pass, which takes anything over half there as solid: its highlight is kept under that */
       sph.addColorStop(0, part === 1 ? "rgba(255,255,255,.3)" : "rgba(255,255,255,.5)"); sph.addColorStop(0.3, part === 1 ? "rgba(236,228,250,.22)" : "rgba(236,228,250,.2)"); sph.addColorStop(0.8, part === 1 ? "rgba(225,215,245,.18)" : "rgba(225,215,245,.16)"); sph.addColorStop(1, "rgba(255,255,255,.42)");
       g.fillStyle = sph; g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.fill(); }
-      const v = flip ? [flip.n[0] * Math.sin(flip.th), flip.n[1] * Math.sin(flip.th)] : [d[0] * VM, d[1] * VM], nz = flip ? Math.cos(flip.th) : Math.sqrt(Math.max(0, 1 - v[0] * v[0] - v[1] * v[1])), n = [v[0], v[1], nz]; facing = nz;   // going over, the face is anywhere on the sphere, the back included
+      const F = flip || ext, v = F ? [F.n[0] * Math.sin(F.th), F.n[1] * Math.sin(F.th)] : [d[0] * VM, d[1] * VM], nz = F ? Math.cos(F.th) : Math.sqrt(Math.max(0, 1 - v[0] * v[0] - v[1] * v[1])), n = [v[0], v[1], nz]; facing = nz;   // going over, the face is anywhere on the sphere, the back included
       const l = Math.hypot(v[0], v[1]), u = l > 1e-6 ? [v[0] / l * nz, v[1] / l * nz, -l] : [1, 0, 0], w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
       if (body) { g.save(); g.beginPath(); g.arc(C, C, R, 0, 2 * Math.PI); g.clip(); g.lineWidth = 1; g.strokeStyle = "rgba(255,255,255,.34)";
       for (const al of [56, 74, 92, 110, 128]) { ring(n, u, w, rad(al)); g.stroke(); }
@@ -358,7 +358,8 @@
     el.addEventListener("focus", () => { hot = true; wake(); }); el.addEventListener("blur", () => { hot = false; });
     draw();
     return { node: el, canvas: cv, glass: gcv, win: wcv, pad: PAD, get goo() { return { x: goo.x, y: goo.y, held: !!goo.hand, live: !!goo.raf }; }, pull(x, y) { gooPull(x, y); }, free() { gooFree(); }, polar: !!W, get value() { return value(); }, get shown() { return shown; }, get mix() { return W ? wheelMix(W, d) : null; }, get rolling() { return !!roll; }, get facing() { return facing; }, roll(vx, vy) { rollOn([vx, vy]); },
-      set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw(t) { draw(t); } };
+      set(a, b) { stopRoll(); d = W ? unit([a, b]) : toDisc(clamp(a) * 2 - 1, clamp(b) * 2 - 1); draw(); }, redraw(t) { draw(t); },
+      turn(nx, ny, th) { ext = th == null ? null : { n: [nx, ny], th }; } };   // the whole ball turned by th toward (nx, ny), its face going round the back; shown at the next set or redraw. null: as it lies
   }
 
   /* ---------- one play mark for every play knob (Behnam, 18 Dec 2026, 4:18 PM: "have all instances of the play button be the new

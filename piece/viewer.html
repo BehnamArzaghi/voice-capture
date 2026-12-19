@@ -573,7 +573,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      other knobs drop as before"). The knob turns its face toward the hand as a ball does, so the eye moves over the sphere;
      the iris goes the same way inside it. On a phone with the knobs out it sits shut in the corner, a line across it. */
   let eyeBall = null, playBall = null;
-  const EYE = { born: null, c: 1, show: "eye", bl: null, wordAt: 0, gx: 0, gy: 0, open: 1, shut: 0, at: 0, ptr: null, last: "", r: null }, EYE_FORM = 45, DZ_T = 2.2, DZ_N = 3, DZ_B = [0.15, 0.48, 1.3];
+  const EYE = { born: null, c: 1, show: "eye", bl: null, wordAt: 0, gx: 0, gy: 0, open: 1, shut: 0, at: 0, ptr: null, last: "", r: null }, EYE_FORM = 45, DZ_T = 2.2, DZ_N = 3, DZ_K = 2, DZ_B = [0.15, 0.48, 1.3];
   function dizzy(dir) { EYE.dz = { t0: performance.now() / 1000, dir, a0: Math.atan2(EYE.gx, EYE.gy), k: 0 }; EYE.spins = (EYE.spins || 0) + 1; }
   function blink(to, dur) { EYE.bl = { t0: performance.now() / 1000, dur: CALM ? 0.01 : dur || 0.3, to }; EYE.n = (EYE.n || 0) + 1; }
   function eyeStep(now) { if (!eyeBall || !scene) return; if (stage.classList.contains("closed")) { EYE.born = null; EYE.show = "eye"; EYE.bl = null; EYE.dz = null; return; }
@@ -590,7 +590,9 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
        the eye looks fully backwards, rotating along the vertical plane, and analogously in the mobile transition several full
        horizontal revolutions": in place of the whirl the eye rolls as a ball, DZ_N whole turns, fast and then slower: with the
        knobs' way (down as they drop, back up as they leave; sideways on a phone). Its back is all white. On a phone it shuts
-       only once it has rolled. */
+       only once it has rolled.Same day: "can the eye's spins also compound with the entire knob sphere's spinning as
+       well? so both the eye inside the knob and the [entire] knob itself gets dynamically spun": the glass ball turns the same
+       way, DZ_K whole turns, its window with the eye in it going round the back, while the eye rolls in the window. */
     let quickLook = false, whirl = false; EYE.turn = null;
     if (EYE.dz) { const D = EYE.dz, u = now - D.t0;
       if (u < DZ_T) { const q = 1 - u / DZ_T; EYE.turn = D.dir * 2 * Math.PI * DZ_N * (1 - q * q); EYE.gx = 0; EYE.gy = 0; whirl = true; }
@@ -603,7 +605,8 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
     const st = SMALL && styleOn() && !whirl ? 1 : 0; EYE.shut += (st - EYE.shut) * (CALM ? 1 : 1 - Math.exp(-dt / 0.12)); if (Math.abs(st - EYE.shut) < 0.002) EYE.shut = st;
     EYE.open = open * (1 - EYE.shut);
     const key = [EYE.gx.toFixed(3), EYE.gy.toFixed(3), EYE.open.toFixed(3), EYE.show, EYE.c.toFixed(3), EYE.turn == null ? "" : EYE.turn.toFixed(3)].join();
-    if (key !== EYE.last) { EYE.last = key; const l2 = Math.hypot(EYE.gx, EYE.gy), li = Math.max(Math.abs(EYE.gx), Math.abs(EYE.gy)), k = li ? l2 / li : 0; eyeBall.set(0.5 + 0.5 * EYE.gx * k, 0.5 + 0.5 * EYE.gy * k); dirty = true; } }
+    if (key !== EYE.last) { EYE.last = key; const l2 = Math.hypot(EYE.gx, EYE.gy), li = Math.max(Math.abs(EYE.gx), Math.abs(EYE.gy)), k = li ? l2 / li : 0; const tb = EYE.turn == null ? null : EYE.turn * DZ_K / DZ_N; EYE.ball = tb; eyeBall.turn(SMALL ? 1 : 0, SMALL ? 0 : -1, tb);   // the knob itself goes round with it, DZ_K whole turns to the eye's DZ_N
+      eyeBall.set(0.5 + 0.5 * EYE.gx * k, 0.5 + 0.5 * EYE.gy * k); dirty = true; } }
   const eyeWin = (g, r, time, info) => PS.eye(g, r, { open: EYE.open, lx: (info.x - 0.5) * 2, ly: (info.y - 0.5) * 2, word: EYE.show === "word", turn: EYE.turn, side: SMALL,
     drawWord: (q, rr) => PS.letters(q, modeOf(PS.WHEELS.letters.at[0]), "style", 0, 0, fit("style", rr), ST.font, specW(), 1) });
   for (const ev of ["pointermove", "pointerdown"]) window.addEventListener(ev, (e) => { EYE.ptr = { x: e.clientX, y: e.clientY, t: performance.now() / 1000, touch: e.pointerType === "touch", on: true }; }, { passive: true });
