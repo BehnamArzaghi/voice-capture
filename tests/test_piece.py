@@ -130,9 +130,9 @@ def main():
                 tbx = pg.evaluate("(() => { const s = __piece.scene, c = document.getElementById('cv').getBoundingClientRect(), b = __piece.titleBoxes()[0]; return [c.left + (b.x + b.w / 2) * c.width / s.W, c.top + (b.y + b.h / 2) * c.height / s.H]; })()")
                 cdp = ctx.new_cdp_session(pg); tp = lambda kind, x=None, y=None: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if x is None else [{"x": x, "y": y, "id": 1}]})
                 tp("touchStart", tbx[0], tbx[1])
-                for k in range(1, 11): tp("touchMove", tbx[0] + 4 * k, tbx[1] + 20 * k); pg.wait_for_timeout(16)
+                for k in range(1, 11): tp("touchMove", tbx[0] + 1 * k, tbx[1] + 4 * k); pg.wait_for_timeout(16)      # 41 px: a small tug, under the far pull that begins
                 fh = pg.evaluate("__piece.mesh.held"); tp("touchEnd"); pg.wait_for_timeout(200)
-                ok(fh and not pg.evaluate("__piece.mesh.held"), f"{name}: a finger's downward drag on the title tugs it (the browser does not take it for a scroll)", fh)
+                ok(fh and not pg.evaluate("__piece.mesh.held") and pg.evaluate("__piece.exit.t0 == null && document.getElementById('stage').classList.contains('closed')"), f"{name}: a finger's small downward drag on the title tugs it and begins nothing (the browser does not take it for a scroll)", fh)
                 pg.wait_for_function("!__piece.mesh.live", timeout=60000)
             pg.mouse.move(gb[0], gb[1]); pg.mouse.down(); pg.mouse.move(gb[0] - 25, gb[1] + 5, steps=2); pg.mouse.move(gb[0] - 80, gb[1] + 15, steps=2); pg.wait_for_timeout(150)
             kd = [pg.evaluate("__piece.mesh.held"), pg.evaluate("__piece.go.goo")]
