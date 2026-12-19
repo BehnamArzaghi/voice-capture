@@ -2499,34 +2499,53 @@
         ? lined(fxCard(key, { label, tip, min, max, step: .01, log: true, value: P[key] == null ? VC.DEFAULTS[key] : +P[key], format: (x) => `${+x.toPrecision(2)}×`,
           set: (x, g) => dialSet(key, label, x, `${+x.toPrecision(2)}×`, g) }), key)
         : card(key, label, tip, min, max, .05)));
-      const desertGrid = dialGrid(SUN.desertDials);
-      desertGrid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
-      const riverGroup = (title, dials, open=false) => {
+      const landscapeGrid = dials => {
         const grid = dialGrid(dials);
         grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
-        return h("details", {open}, h("summary", {style:"cursor:pointer;padding:8px 0"},title), grid);
+        return grid;
       };
-      const material = /(?:Alpha|Reflect|Crystal)$/;
-      const riverGrid = h("div", {},
-        riverGroup("River & skyline", SUN.riverDials.filter(([k])=>!material.test(k)&&!k.startsWith("sunFig")),true),
-        riverGroup("Strangler fig", SUN.riverDials.filter(([k])=>k.startsWith("sunFig")&&!material.test(k)),true),
-        ...Object.entries({Sky:"Sky",Bank:"Banks",Water:"Water",Leaf:"Foliage",Vine:"Vines",Tower:"City",Fig:"Fig roots"})
-          .map(([key,title])=>riverGroup(title,SUN.riverDials.filter(([k])=>k.startsWith("sun"+key)&&material.test(k))
-            .map(([k,label,...rest])=>[k,label.split(" ").pop(),...rest]))),
-        h("button",{type:"button",onclick:()=>{
-          if(!scene)return;
-          const svg=SUN.amazonSVG(scene,au.currentTime||0);
-          const url=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml"}));
-          h("a",{href:url,download:"Amazon-Mirage.svg"}).click();
-          setTimeout(()=>URL.revokeObjectURL(url),30000);
-        }},"Save landscape SVG"));
+      const desertGrid = landscapeGrid(SUN.desertDials);
+      const amazonOn = () => +P.sun === 3;
+      const materialKey = /(?:Alpha|Reflect|Crystal)$/;
+      const controls = SUN.riverDials.filter(([k]) => !materialKey.test(k));
+      const riverGrid = landscapeGrid(controls.filter(([k]) => !k.startsWith("sunFig")));
+      const figGrid = landscapeGrid(controls.filter(([k]) => k.startsWith("sunFig")));
+      // The selected surface is panel state only. Each dial keeps its own
+      // parameter, undo history and automation line when switching surfaces.
+      const surfaces = { Leaf: "foliage", Vine: "vines", Fig: "fig roots", Water: "water", Bank: "banks", Tower: "city", Sky: "sky" };
+      const choices = h("div", { class: "opts" }), surfacesUI = [];
+      const selectSurface = name => {
+        CTL.surface = name;
+        for (const { key, chip, grid } of surfacesUI) {
+          chip.setAttribute("aria-pressed", String(key === name));
+          grid.hidden = key !== name;
+        }
+      };
+      for (const [key, label] of Object.entries(surfaces)) {
+        const chip = pick(h("button", { type: "button" }, h("span", {}, label)), () => selectSurface(key));
+        choices.append(chip);
+        const grid = landscapeGrid(SUN.riverDials.filter(([k]) => k.startsWith("sun" + key) && materialKey.test(k))
+          .map(([k, title, tip, ...range]) => [k, title.split(" ").pop(), label + " · " + tip, ...range]));
+        grid.setAttribute("role", "group");
+        grid.setAttribute("aria-label", label);
+        surfacesUI.push({ key, chip, grid });
+      }
+      selectSurface(CTL.surface || "Leaf");
+      const saveFrame = h("button", { type: "button", "data-tip": "Save the landscape at the playhead as editable SVG, before caption and WebGL effects." }, h("span", {}, "save SVG"));
+      pick(saveFrame, () => {
+        if (!scene) return;
+        const svg = SUN.amazonSVG(scene, au.currentTime || 0);
+        const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        h("a", { href: url, download: "Amazon-Mirage.svg" }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      });
       host.append(onlyIf(sec("sunset", "sunset", "The landscape under the captions, chosen as the ground under colour. The arrows at the picture's edges, or [ and ], step a paragraph with a turn of flames.",
         onlyIf(fxGrid(card("sunTex", "texture", "From clean and fine to raw, coarse and shivering.", 0, 1, 0.01),
           card("sunNight", "night", "From a warm, open evening to a deep blue one. The hour still runs under it.", 0, 1, 0.01),
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
         onlyIf(desertGrid, () => +P.sun === 2),
-        onlyIf(ctlOpts("view","sunView",[[0,"waterline"],[1,"canopy"],[2,"aerial"]]), () => +P.sun === 3),
-        onlyIf(riverGrid, () => +P.sun === 3),
+        onlyIf(ctlOpts("view", "sunView", [[0, "waterline"], [1, "canopy"], [2, "aerial"]]), amazonOn),
+        onlyIf(riverGrid, amazonOn),
         onlyIf(ctlOpts("palette", "sunPal", [["", "night's", "The palette the night dial chooses."]].concat(SUN.palettes.map((n) => [n, n]))), on),
         onlyIf(ctlOpts("words", "sunDepth", [["among", "among", "The nearest seed heads cross in front of the words."], ["front", "in front", "Nothing stands in front of the words."]]), on),
         onlyIf(ctlOpts("letters", "sunLetters", [["drawn", "drawn", "The browser's letters, lit by the scene."],
@@ -2541,6 +2560,11 @@
           card("sunMist", "mist", "How much mist lies in the field and over the words near the horizon.", 0, 2, 0.05),
           card("sunWind", "wind", "How fast the air moves: clouds, mist, gusts in the grass.", 0, 3, 0.05),
           card("sunLife", "life", "Birds, fireflies and stars: fewer or more.", 0, 2, 0.05)), on)), on));
+      host.append(
+        onlyIf(sec("amazon-fig", "strangler fig", "Roots descend from crowns and rooftops. Growth sets their starting length. Spread adds growth over the recording. Set it to zero to hold the stage.", figGrid), amazonOn),
+        onlyIf(sec("amazon-materials", "materials", "Choose a surface to adjust its opacity, reflection and crystal facets. Each setting can follow its own line in the day row.",
+          row("surface", choices), ...surfacesUI.map(({ grid }) => grid),
+          row("frame", h("div", { class: "opts" }, saveFrame))), amazonOn));
     }
     ctlSync();
   }

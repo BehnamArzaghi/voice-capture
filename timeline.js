@@ -231,6 +231,11 @@
     item("none", !cur, false, () => { TL.line = ""; evening(); });
     for (const d of SUN.linesFor(P.sun)) item(d[1], !!cur && cur[0] === d[0], Array.isArray(A[d[0]]) && A[d[0]].length > 0, () => { TL.line = d[0]; evening(); });
     if (cur && linePts(cur).length) item("clear this line", false, false, () => setLine(cur[0], [], `day · ${cur[1]} line cleared`), "rm");
+    // Keep all surface and fig lines reachable on shorter screens.
+    if (+P.sun === 3) {
+      const room = $("#tlev").getBoundingClientRect().bottom - (cur ? 84 : 34) - 16;
+      Object.assign(card.style, { maxHeight: Math.max(64, Math.min(room, 300)) + "px", overflowY: "auto", overscrollBehavior: "contain" });
+    }
     card.style.left = tlv.scrollLeft + Math.max(4, vw() - 340) + "px"; $("#tlev").append(card); evCard = card;
     setTimeout(() => document.addEventListener("pointerdown", outKey, true), 0);
   }
