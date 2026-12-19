@@ -57,7 +57,7 @@
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
     sunRipples: 1, sunHeight: 1, sunSpeed: 1,
-    sunText: "screen", sunRiverPath: null, sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
+    sunText: "screen", sunRiverMotion: "follow", sunRiverRead: "ahead", sunRiverMaterial: .68, sunRiverPath: null, sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
     sunFigCover: 0.52, sunFigAge: 0.47, sunFigRate: 0.52,
     sunFigRoots: 0.52, sunFigGirth: 1, sunFigWrap: 1.65,
     sunFigReach: 1.7, sunSkyAlpha: 1, sunSkyReflect: 0.04,
@@ -659,13 +659,14 @@
     if (vertical) { const cx = (box.x0 + box.x1) / 2, hw = ((box.x1 - box.x0) / 2) * clamp(P.width / 0.76, 0.6, 1); box.x0 = cx - hw; box.x1 = cx + hw; }
     if (P.region) Object.assign(box, P.region);  // a stage hands the captions its own box (a caption plate)
     // a box set by hand on the picture: the lines keep inside it, and its height says how many lines it holds
-    const fr = !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
+    const fr = !(+P.sun === 3 && P.sunText === "river") && !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
     if (fr) { box.x0 = fr[0] * W; box.y0 = fr[1] * H; box.x1 = fr[2] * W; box.y1 = fr[3] * H; }
     // Break phrases before projection so narrow reaches get shorter lines
     // instead of shrinking a full screen of type into the aerial channel.
     const riverText = +P.sun === 3 && P.sunText === "river" && !P.region;
-    const channelWidth = H * [1.16, .63, .48][Math.round(clamp(+P.sunView || 0, 0, 2))] * clamp(+P.sunChannel || 1, .65, 1.65);
-    const maxW = Math.min(box.x1 - box.x0, riverText ? Math.max(S * 5, channelWidth) : Infinity);
+    // The river page has a fixed typesetting measure. Width moves the
+    // projected margins without rebreaking the transcript on each bend.
+    const maxW = riverText ? Math.min(W,H)*1.05 : box.x1-box.x0;
     const placement = P.placement;
     const align = P.snap === "left" || P.snap === "right" || P.snap === "center" ? P.snap : placement === "editorial" || placement === "ticker" ? "left" : P.align;
     const maxLines = placement === "ticker" ? 1 : fr ? clamp(Math.floor((box.y1 - box.y0) / (P.lineHeight * S) + 0.02), 1, 12) : P.maxLines;
@@ -907,6 +908,19 @@
       scene.spans = spans.map((sp, k) => Object.assign({}, sp, { scene: buildScene(data, spanParams(P, sp, k), measure) }));
       scene.runs = runT.map((t0, r) => ({ t0, k: runK[r] }));
     }
+    if(riverText && !scene.vv){
+      const sections=scene.runs ? scene.runs.map(r=>r.k<0?scene:scene.spans[r.k].scene) : [scene];
+      const page=[];
+      for(const part of new Set(sections)){
+        const groups=part.placement==="page" ? part.lines.map(L=>[L]) : part.phrases.map(p=>p.lines);
+        for(const group of groups)for(const [index,line] of group.entries()){
+          const first=line.words[0],last=line.words[line.words.length-1];
+          page.push({line,index,count:group.length,start:first.s,end:last.e,part:part===scene?null:part});
+        }
+      }
+      page.sort((a,b)=>a.start-b.start);
+      scene.riverPage={lines:page,measure:maxW};
+    }
     return scene;
   }
   /* inline marks typed into a word: ~~just~~ strikes it, ^myth^ sets it in the accent italic, [DIG HERE] stamps it as a tag */
@@ -919,17 +933,21 @@
   }
 
   // ---------- drawing
-  function charState(c, w, t, scene) {
+  function charState(c, w, t, scene, preview) {
     const P = w.Q || scene.P, SS = scene.S * (w.k || 1);   // a styled word moves by its own look, at its own size
     const ta = P.unit === "letter" ? c.onset : P.unit === "syllable" ? c.sOn : w.s;
     let alpha = 1, dy = 0, sc = 1, blur = 0;
-    if (t < ta) { if (P.ghost <= 0) return null; alpha = P.ghost; }
+    if (preview!=null && t<ta) {
+      if(!preview)return null;
+      alpha=preview;
+    } else if (t < ta) { if (P.ghost <= 0) return null; alpha = P.ghost; }
     else if (P.entrance !== "instant" && P.entrance !== "none") {
       const p = (t - ta) / Math.max(0.02, P.enterMs / 1000), e = ease(p);
       if (P.entrance === "fade") alpha = P.ghost + (1 - P.ghost) * e;
       else if (P.entrance === "rise") { alpha = P.ghost + (1 - P.ghost) * e; dy = (1 - e) * 0.22 * SS; }
       else if (P.entrance === "scale") { alpha = P.ghost + (1 - P.ghost) * Math.min(1, e * 1.6); sc = 0.55 + 0.45 * e; }
       else if (P.entrance === "blur") { alpha = P.ghost + (1 - P.ghost) * e; blur = (1 - e) * 0.12 * SS; }
+      if(preview)alpha=Math.max(alpha,preview);
     }
     // loudness driving weight/size
     let a = c.a;
@@ -972,7 +990,7 @@
     if (w.emph) x += 140; if (w.quiet) x -= 120; if (w.fn) x -= P.recede * 90;
     return Math.round(clamp(x, wmin, wmax) / 10) * 10;
   }
-  function drawWord(ctx, w, t, scene, y0, fade, boxes, over) {
+  function drawWord(ctx, w, t, scene, y0, fade, boxes, over, preview) {
     const P = w.Q || scene.P, S = scene.S * (w.k || 1);
     const cx = w.x + w.width / 2, cy = y0 + w.base - S * 0.3;
     let drew = false;
@@ -986,7 +1004,7 @@
     let lastFont = "";
     const fam = w.fam || P.font, sty = w.style || "";
     for (const c of w.chars) {
-      const st = charState(c, w, t, scene); if (!st) continue;
+      const st = charState(c, w, t, scene, preview); if (!st) continue;
       const wt = w.fixW || weightFor(st.a, w, scene);
       const size = w.fixW ? S * st.sc : S * (1 + P.sizeAmt * (st.a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? P.recede * 0.06 : 0)) * st.sc;
       const f = `${sty}${wt} ${size.toFixed(1)}px "${fam}"`; if (f !== lastFont) { ctx.font = f; lastFont = f; }
@@ -1461,7 +1479,14 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
-  const api = { sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  function riverLine(ctx,scene,row,t,preview,boxes){
+    const part=row.part||scene;
+    let lo=0,hi=part.onsets.length;
+    while(lo<hi){const m=(lo+hi)>>1;if(part.onsets[m]<=t)lo=m+1;else hi=m}
+    part.cur=lo-1;
+    for(const w of row.line.words)drawWord(ctx,w,t,part,-w.base,1,boxes,null,preview);
+  }
+  const api = { riverLine, sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

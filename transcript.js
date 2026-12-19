@@ -2032,7 +2032,7 @@
   const NOTES = typeof PRESET_NOTES !== "undefined" ? PRESET_NOTES : {};
   const fmtV = (v, st) => (st >= 1 ? String(Math.round(v)) : (+v).toFixed(2));
   /* a meter's one-word name and its one sentence */
-  const METER = { size: ["size", "How large the captions are."], weight: ["weight", "Thin to heavy, before the voice acts on it."], width: ["width", "How far a line may run across the picture."],
+  const METER = { size: ["size", "How large the captions are."], weight: ["weight", "Thin to heavy, before the voice acts on it."], width: ["width", "In River mode, set the share of the channel occupied by the writing. In Screen mode, set the line width."],
     maxLines: ["lines", "How many lines a caption holds on screen."], lineHeight: ["leading", "The space between lines."], position: ["height", "Where a phrase sits, from the top of the picture to the bottom."],
     weightAmt: ["heft", "Louder sounds land heavier."], sizeAmt: ["swell", "Louder sounds grow."], lift: ["lift", "Higher notes lift the letters."], tilt: ["lean", "Rising tones tilt words up."],
     stretch: ["open", "Drawn-out words breathe wider."], attack: ["snap", "Hard consonants pop as they land."], emphasis: ["stress", "How readily stressed words turn bold."], trace: ["melody", "A thin line drawing each phrase's tune."],
@@ -2326,10 +2326,11 @@
   const alignNow = () => { const V = landView(); return V.snap || (V.placement === "editorial" || V.placement === "ticker" ? "left" : V.align || "center"); };
   const r4 = (x) => Math.round(x * 10000) / 10000;
   const framePatch = (f) => { const V = landView(); return { frame: Object.assign({}, V.frame || {}, { [V.aspect]: f ? f.map(r4) : undefined }) }; };
-  function boxEff(k) { const V = landView(), f = frameNow(), sc = landScene(); if (!f || !sc) return V[k];
+  function boxEff(k) { if(riverMode())return P[k]; const V = landView(), f = frameNow(), sc = landScene(); if (!f || !sc) return V[k];
     return k === "width" ? f[2] - f[0] : k === "position" ? (f[1] + f[3]) / 2 : sc.maxLines || V.maxLines; }
   /* with a box set by hand, the width, height and lines cards move the box */
   function boxFold(patch) {
+    if(riverMode())return patch;
     const f = frameNow(), sc = landScene(); if (!f || !sc || !patch || "frame" in patch || !["width", "position", "maxLines"].some((k) => k in patch)) return patch;
     let [x0, y0, x1, y1] = f; const cl = (v, a, b) => Math.max(a, Math.min(b, v));
     if ("width" in patch) { const w = cl(+patch.width, 0.1, 1), c = cl((x0 + x1) / 2, w / 2, 1 - w / 2); x0 = c - w / 2; x1 = c + w / 2; }
@@ -2339,8 +2340,8 @@
     return Object.assign({}, patch, framePatch([x0, y0, x1, y1]));
   }
   function gridTog() {
-    const b = h("button", { type: "button", class: "xtg", "data-k": "grid", "data-v": "1", "aria-pressed": "false", "data-tip": "grid\n\nIn River mode, show the grid inside the live outline. In Screen mode, keep the box and guides on the picture. While it is on, drag the box to move it, an edge or a corner to size it." }, "grid");
-    b._eff = () => (prefs.grid ? "1" : "0"); b.addEventListener("click", () => { prefs.grid = !prefs.grid; savePrefs(); ctlSync(); landSync(); }); return b;
+    const b = h("button", { type: "button", class: "xtg", "data-k": "grid", "data-v": "1", "aria-pressed": "false", "data-tip": "grid\n\nIn River mode, show or hide the entire outline, grid and editing handles. In Screen mode, keep the box and guides on the picture. While it is on, drag the box to move it, an edge or a corner to size it." }, "grid");
+    b._eff = () => (prefs.grid ? "1" : "0"); b.addEventListener("click", () => { prefs.grid = !prefs.grid; if(!prefs.grid)LAND.editRiver=false; savePrefs(); ctlSync(); landSync(); }); return b;
   }
   function landGuides(sc) {
     const tall = sc.H > sc.W, gx = [0.04, 1 / 3, 0.5, 2 / 3, 0.96], gy = [0.04, 1 / 3, 0.5, 2 / 3, 0.96];
@@ -2358,13 +2359,18 @@
     if(P.sunRiverPath){pathEdit(null,"Follow live banks");return}
     const frame=SUN.riverFrame;
     if(!frame){toast("Wait for the river to appear");return}
-    LAND.editRiver=true;
+    LAND.editRiver=!!prefs.grid;
     pathEdit(SUN.freezeRiver(frame.ribbon(),frame.view),"Decouple river");
   }
   function riverOverlay(){
     const canvas=LAND.canvas,water=SUN.riverFrame;
-    if(!canvas || !water || !riverMode() || thumbOn || compare){
-      if(canvas){canvas.hidden=true;canvas.style.display="none"}
+    if(!canvas || !water || !riverMode() || thumbOn || compare || !prefs.grid){
+      if(canvas && !canvas.hidden){
+        canvas.hidden=true;canvas.style.display="none";canvas.style.pointerEvents="none";
+        const g=canvas.getContext("2d");
+        g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,canvas.width,canvas.height);
+        LAND.drawn=null;
+      }
       return;
     }
     const path=SUN.riverDraft||P.sunRiverPath;
@@ -2373,14 +2379,14 @@
     canvas.style.pointerEvents=edit?"auto":"none";
     canvas.style.cursor=edit?"crosshair":"";
     // Only rasterize guides when the camera, path or control state changed.
-    const grid=!!prefs.grid || edit;
+    const grid=!!prefs.grid;
     const key=path||water;
-    if(LAND.drawn===key && LAND.grid===grid && LAND.edit===edit && LAND.width===cv.width && LAND.height===cv.height)return;
-    LAND.drawn=key;LAND.edit=edit;LAND.grid=grid;LAND.width=cv.width;LAND.height=cv.height;
+    if(LAND.drawn===key && LAND.fraction===P.width && LAND.grid===grid && LAND.edit===edit && LAND.width===cv.width && LAND.height===cv.height)return;
+    LAND.fraction=P.width;LAND.drawn=key;LAND.edit=edit;LAND.grid=grid;LAND.width=cv.width;LAND.height=cv.height;
     if(canvas.width!==cv.width)canvas.width=cv.width;
     if(canvas.height!==cv.height)canvas.height=cv.height;
     LAND.mesh=water.mesh?.path===path?water.mesh:SUN.riverMesh(water.ribbon(),path);
-    SUN.drawRiverGrid(canvas,LAND.mesh,edit,grid);
+    SUN.drawRiverGrid(canvas,LAND.mesh,edit,grid,P.width);
   }
   function riverDown(e){
     if(!e.isPrimary || e.button || !P.sunRiverPath || LAND.moving)return;
@@ -2388,7 +2394,7 @@
     const canvas=LAND.canvas,rect=canvas.getBoundingClientRect(),mesh=LAND.mesh;
     const K=P.sunRiverPath.knots.map(k=>k.slice());
     const x=e.clientX-rect.left,y=e.clientY-rect.top;
-    const point=(t,j)=>{const p=mesh.edge(t);return [p[j]*rect.width/mesh.r.width,p[j+1]*rect.height/540]};
+    const point=(t,j)=>{const p=mesh.edge(t);return [clamp(p[j]*rect.width/mesh.r.width,0,rect.width),p[j+1]*rect.height/540]};
     let i=-1,j=0,best=e.pointerType==="touch"?23:13;
     K.forEach(([t],n)=>{
       for(const side of [0,2]){
@@ -2426,7 +2432,12 @@
       for(const [axis,value] of [dx,dy].entries()){
         const size=axis?rect.height:rect.width;
         const lo=linked?Math.min(p[axis],other[axis]):p[axis],hi=linked?Math.max(p[axis],other[axis]):p[axis];
-        const delta=Math.min(size-hi,Math.max(-lo,value))/size;
+        // An offscreen bank has a proxy handle at the viewport edge.
+        // Pulling it inward brings the true bank to the pointer. A linked
+        // drag translates the whole section even when it spans the viewport.
+        const rawX=mesh.edge(start[0])[j]*rect.width/mesh.r.width;
+        const delta=axis ? clamp(value,-lo,size-hi)/size :
+          linked ? value/size : (clamp(p[0]+value,0,size)-rawX)/size;
         k[j+axis+1]+=delta;
         if(linked)k[3-j+axis]+=delta;
       }
@@ -2457,10 +2468,10 @@
     const option=(key,label,tip)=>button(key,label,()=>pathEdit({...P.sunRiverPath,[key]:!P.sunRiverPath[key]},label),tip);
     return onlyIf(row("path",h("div",{class:"opts",style:"flex-wrap:wrap"},
       button("Path","decouple",pathToggle,"Freeze the current banks. Reconnect to follow the river again. Undo restores your edits."),
-      onlyIf(button("Edit","edit",()=>{LAND.editRiver=!LAND.editRiver;ctlSync();riverOverlay()},"Drag handles. Tap to add a pair. Double-tap an interior handle to remove its pair."),()=>!!P.sunRiverPath),
+      onlyIf(button("Edit","edit",()=>{if(!prefs.grid){prefs.grid=true;savePrefs()}LAND.editRiver=!LAND.editRiver;ctlSync();riverOverlay()},"Drag handles. Tap to add a pair. Double-tap an interior handle to remove its pair."),()=>!!P.sunRiverPath),
       onlyIf(option("curve","curve","Smooth the deformation between handles."),()=>!!P.sunRiverPath),
       onlyIf(option("link","link","Move both sides together."),()=>!!P.sunRiverPath),
-      onlyIf(button("Reset","reset",()=>pathEdit(SUN.freezeRiver(LAND.mesh.r,P.sunRiverPath.view),"Reset river"),"Restore the original frozen banks."),()=>!!P.sunRiverPath)
+      onlyIf(button("Reset","reset",()=>pathEdit(SUN.freezeRiver(SUN.riverMesh(SUN.riverFrame.ribbon(),P.sunRiverPath).r,P.sunRiverPath.view),"Reset river"),"Restore the original frozen banks."),()=>!!P.sunRiverPath)
     )),riverMode);
   }
   function landBuild() {
@@ -2569,6 +2580,14 @@
         ["screen", "screen", "Keep captions in the usual layout."],
         ["river", "river", "Float each phrase downstream. The channel bends the type and its reflection follows the water."]]),
         () => +P.sun === 3),
+      onlyIf(ctlOpts("motion","sunRiverMotion",[
+        ["follow","follow","Flow from the distant bend toward the viewer."],
+        ["reverse","reverse","Recede from the foreground toward the horizon."],
+        ["classic","left → right","Reveal words across a stationary section of the river."]]),riverMode),
+      onlyIf(ctlOpts("reading","sunRiverRead",[
+        ["ahead","read ahead","Show upcoming words before the voice reaches them."],
+        ["spoken","as spoken","Keep each word hidden until its onset."]]),riverMode),
+      onlyIf(h("div",{id:"riverMaterial"}),riverMode),
       riverControls(),
       ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE), sideRow,
       fxGrid(...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => { const c = x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block" || !!frameNow()) : ctlRange(x);
@@ -2650,10 +2669,12 @@
         grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
         return grid;
       };
+      fmtSec.querySelector("#riverMaterial").append(fxGrid(card("sunRiverMaterial","water blend",
+        "At zero, only perspective affects the text. Raise it to inherit the river’s light, opacity, reflections and ripples.",0,1,.01)));
       const desertGrid = landscapeGrid(SUN.desertDials);
       const amazonOn = () => +P.sun === 3;
       const materialKey = /(?:Alpha|Reflect|Crystal)$/;
-      const controls = SUN.riverDials.filter(([k]) => !materialKey.test(k));
+      const controls = SUN.riverDials.filter(([k]) => !materialKey.test(k) && k!=="sunRiverMaterial");
       const riverGrid = landscapeGrid(controls.filter(([k]) => !k.startsWith("sunFig")));
       const figGrid = landscapeGrid(controls.filter(([k]) => k.startsWith("sunFig")));
       // The selected surface is panel state only. Each dial keeps its own
