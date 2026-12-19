@@ -1541,6 +1541,30 @@ up out off down quite rather sometimes always never often because while though a
     if(!page)for(const ph of phrases)for(const w of ph.words)
       if(P.sunRiverGroup==="caption" || P.sunRiverMotion==="original")w.riverOff=Math.min(w.riverOff,video(ph.off));
   }
+  // When a river line's drawing stops depending on the time, so it can be typeset once and kept: before its first letter
+  // (t < pre), and once every letter has landed and settled (t >= post) until its exit begins (exit and gone are in the
+  // video's time). Keep in step with charState and drawWord: whatever moves a letter there must hold the line open here.
+  function riverRest(scene,row){
+    if(row.rest)return row.rest;
+    const part=row.part||scene;
+    let pre=Infinity,post=-Infinity,exit=Infinity,gone=-Infinity;
+    for(const w of row.line.words){
+      const P=w.Q||part.P,live=P.ripple>0||P.sway>0||P.shimmer>0||P.glow>0;
+      if(w.riverOff==null)gone=Infinity;
+      else{exit=Math.min(exit,w.riverOff-.48);gone=Math.max(gone,w.riverOff)}
+      for(const c of w.chars){
+        const ta=P.unit==="letter"?c.onset:P.unit==="syllable"?c.sOn:w.s;
+        let s=ta;
+        if(P.entrance!=="instant" && P.entrance!=="none")s=Math.max(s,ta+Math.max(.02,P.enterMs/1000));
+        if(P.after==="live")s=Math.max(s,c.end+.1+(P.linger>0?(P.linger>=.99?Infinity:.18+P.linger*4):.18));
+        else if(P.after==="breathe")s=Infinity;
+        if(P.attack>0)s=Math.max(s,ta+.14);
+        if(live)s=Infinity;
+        pre=Math.min(pre,ta);post=Math.max(post,s);
+      }
+    }
+    return row.rest={pre,post,exit,gone,cuts:part.cuts};
+  }
   function riverLine(ctx,scene,row,t,preview,boxes){
     const part=row.part||scene;
     let lo=0,hi=part.onsets.length;
@@ -1548,7 +1572,7 @@ up out off down quite rather sometimes always never often because while though a
     part.cur=lo-1;
     for(const w of row.line.words)drawWord(ctx,w,t,part,-w.base,1,boxes,null,preview);
   }
-  const api = { paragraphBreak, riverLine, sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { paragraphBreak, riverLine, riverRest, sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1912,12 +1912,12 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  function wordsPass(tw, th, k) {
+  function wordsPass(tw, th, k, bent = false) {   // bent: the river page, already drawn into the words' texture by riverGPU
     if (view.width !== tw || view.height !== th) { view.width = tw; view.height = th; }
-    up(3, TX.T, cT);
+    if (bent) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, TX.RT); } else up(3, TX.T, cT);
     const mode = LETTERS.indexOf(S.letters), mip = mode === 1 || mode === 4;   // stamped and ember read the letters' smaller copies
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mip) gl.generateMipmap(gl.TEXTURE_2D);
-    if (mode === 3) up(5, TX.I, cI);
+    if (mode === 3) { if (bent) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, TX.RI); } else up(5, TX.I, cI); }
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TX.scene);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
     gl.useProgram(comp); gl.viewport(0, 0, tw, th);
@@ -2204,35 +2204,166 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
       }
     }
   }
+  /* ---------- the river page (follow, reverse, left to right) ----------
+     Four parts. riverScrollAt: where the page stands, from the voice. pageFrame: which lines are in sight and where each lies on
+     the water. lineStore: every line typeset once and kept while it rests (engine.js riverRest), drawn again only while its
+     letters move. Then the bending: riverGPU draws each kept line as a mesh between the banks in the WebGL layer, and
+     projectPage does the same with canvas strips where there is no WebGL (the scrub's preview, a browser without it). */
+  // The page moves one line per spoken line. Straight segments between the lines' starts change speed at every line, by the
+  // ratio of two lines' lengths. The scroll is that same function averaged over RIVER_EASE seconds each side of now, so the
+  // speed is continuous and a short line among long ones no longer rushes. It stays a function of the time alone: a seek, a
+  // cut or a render lands on the same picture, and nothing accumulates.
+  const RIVER_EASE=1.2;
+  function riverKnots(scene){
+    const page=scene.riverPage;
+    if(page.knots)return page.knots;
+    const L=page.lines,n=L.length,T=L.map(l=>videoTime(scene,l.start));
+    for(let i=1;i<n;i++)if(T[i]<T[i-1])T[i]=T[i-1];
+    const tail=Math.max(.1,videoTime(scene,L[n-1].end)-T[n-1]),head=n>1?Math.max(.1,T[1]-T[0]):tail;
+    const area=[0];
+    for(let i=1;i<n;i++)area[i]=area[i-1]+(T[i]-T[i-1])*(i-.5);
+    return page.knots={T,area,head,tail,n};
+  }
+  // The straight-segment scroll (lines, as a fraction) and its integral from the first line's start.
+  function riverSeg(K,t){
+    const {T,n}=K;
+    if(t<T[0])return [-1,(t-T[0])/K.head];
+    if(t>=T[n-1])return [n-1,(t-T[n-1])/K.tail];
+    let lo=0,hi=n-1;
+    while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=t)lo=m;else hi=m}
+    return [lo,(t-T[lo])/(T[hi]-T[lo])];
+  }
+  function riverLinear(K,t){const [i,f]=riverSeg(K,t);return Math.max(0,i)+f}
+  function riverArea(K,t){
+    const {T,area,n}=K,[i,f]=riverSeg(K,t);
+    if(i<0)return (t-T[0])*f/2;
+    if(i===n-1)return area[i]+(t-T[i])*(i+f/2);
+    return area[i]+(t-T[i])*(i+f/2);
+  }
+  function riverScrollAt(scene,now){
+    const K=riverKnots(scene),w=RIVER_EASE;
+    return (riverArea(K,now+w)-riverArea(K,now-w))/(2*w);
+  }
+  // For the tests and tests/bench_river.py: how even the scroll is over the whole recording, before (straight segments) and
+  // now. jump: the largest ratio between the speeds at two moments a tenth of a second apart. off: the furthest the page
+  // stands from the straight-segment position, in lines.
+  function riverScroll(scene){
+    if(!scene.riverPage || !scene.riverPage.lines.length)return null;
+    const K=riverKnots(scene),h=1/60,a=K.T[0],b=K.T[K.n-1],out={lines:K.n,ease:RIVER_EASE,off:0};
+    for(const [name,at] of [['before',t=>riverLinear(K,t)],['now',t=>riverScrollAt(scene,t)]]){
+      let jump=1,back=0;const ratios=[];
+      for(let t=a;t<b-.1;t+=h){
+        const v=(at(t+h)-at(t))/h,u=(at(t+.1+h)-at(t+.1))/h;
+        if(v<-1e-9)back++;
+        if(v>1e-6 && u>1e-6){const r=Math.max(v/u,u/v);ratios.push(r);jump=Math.max(jump,r)}
+      }
+      ratios.sort((x,y)=>x-y);
+      out[name]={jump:+jump.toFixed(2),p90:+(ratios[Math.floor(ratios.length*.9)]||1).toFixed(3),back};
+    }
+    for(let t=a;t<b;t+=h)out.off=Math.max(out.off,Math.abs(riverScrollAt(scene,t)-riverLinear(K,t)));
+    out.off=+out.off.toFixed(2);
+    return out;
+  }
+
   const riverCopy = mkc(), riverType = mkc();
   const plainCache={canvas:mkc()};
-  // Typeset one visible line at a time. The texture is reused, so even an
-  // hour-long recording has the same working set as a few sentences.
-  const pageFill=mkc(),pageInk=mkc();
-  const fillCtx=pageFill.getContext('2d'),inkCtx=pageInk.getContext('2d');
-  const pageCel=new Proxy(fillCtx,{
-    get(o,k){
-      if(k==='riverInkMask')return path=>maskInk(fillCtx,inkCtx,path);
-      if(k==='fillText')return (text,x,y)=>celText(text,x,y,fillCtx,inkCtx);
-      const v=o[k];return typeof v==='function'?v.bind(o):v;
-    },
-    set(o,k,v){o[k]=v;return true}
-  });
-  function projectPage(ctx,scene,t,water,ink=null){
-    const {P,riverPage:{lines,measure},W,H}=scene;
-    const boxes=[],mesh=water.mesh,scale=ctx.canvas.height/540;
+  // The cel letters' context for one kept line: its fill context in every respect but fillText.
+  function celContext(fill,ink){
+    const bound=new Map();
+    return new Proxy(fill,{
+      get(o,k){
+        if(k==='riverInkMask')return path=>maskInk(fill,ink,path);
+        if(k==='fillText')return (text,x,y)=>celText(text,x,y,fill,ink);
+        const v=o[k];
+        if(typeof v!=='function')return v;
+        let f=bound.get(k);
+        if(!f)bound.set(k,f=v.bind(o));
+        return f;
+      },
+      set(o,k,v){o[k]=v;return true}
+    });
+  }
+  // Typeset lines, one small canvas each (and one for the cel ink), kept while the line is in sight. A line at rest is drawn
+  // once; its key names everything its picture depends on. A line whose letters are moving has no key and is drawn again
+  // for every picture. The cel letters boil with the ground, so their key carries the ground's drawing count. Because a
+  // kept line is exactly what drawing it again would give, a render repeats with or without the store.
+  const RIVER={gpu:false,ground:false,lines:0,typeset:0,kept:0,pictures:0,ms:0};   // ms: typesetting and bending in the last picture
+  function lineStore(withGL){
+    const held=new Map(),spare=[];let stamp=0;
+    function make(){
+      const fill=mkc(),e={fill,gf:fill.getContext('2d'),ink:null,gi:null,cel:null,key:'',local:[],stamp:0,tf:null,ti:null,fresh:false};
+      return e;
+    }
+    function drop(e){
+      if(withGL && gl){if(e.tf)gl.deleteTexture(e.tf);if(e.ti)gl.deleteTexture(e.ti)}
+      e.fill.width=e.fill.height=0;if(e.ink)e.ink.width=e.ink.height=0;
+    }
+    return {
+      begin(){stamp++},
+      // The line's entry, typeset now if it is new, moving, or no longer what was kept. null: nothing of it shows.
+      line(F,item,scene,t,cel){
+        const rest=root.VC.riverRest(scene,item.L),tv=root.VC.outTime?root.VC.outTime(t,rest.cuts):t;
+        const state=t<rest.pre?'pre':tv>=rest.gone?'gone':t>=rest.post && tv<rest.exit?'post':'';
+        if(state==='gone' || (state==='pre' && !F.preview))return null;
+        let e=held.get(item.L);
+        if(!e){e=spare.pop()||make();e.key='';held.set(item.L,e)}
+        e.stamp=stamp;
+        const key=state && [state,F.tw,F.th,item.fit,item.offset,F.preview,cel?'c'+bseed:''].join('|');
+        if(key && key===e.key){RIVER.kept++;return e.local.length?e:null}
+        const {tw,th,ratio,baseline}=F;
+        if(cel && !e.ink){e.ink=mkc();e.gi=e.ink.getContext('2d');e.cel=celContext(e.gf,e.gi)}
+        for(const c of cel?[e.fill,e.ink]:[e.fill])if(c.width!==tw||c.height!==th){c.width=tw;c.height=th}
+        for(const g of cel?[e.gf,e.gi]:[e.gf]){
+          g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,tw,th);
+          g.setTransform(ratio*item.fit,0,0,ratio,(item.offset-item.origin*item.fit)*ratio,baseline);
+        }
+        e.local=[];e.key=key||'';e.fresh=true;e.hasInk=cel;RIVER.typeset++;
+        root.VC.riverLine(cel?e.cel:e.gf,scene,item.L,t,F.preview,e.local);
+        return e.local.length?e:null;
+      },
+      end(){
+        for(const [row,e] of held)if(e.stamp!==stamp){
+          held.delete(row);
+          if(spare.length<6)spare.push(e);else drop(e);
+        }
+      },
+      size:()=>held.size,
+      // For the tests: every kept line in sight typeset afresh and compared with what was kept. [lines compared, lines that differ]
+      check(F,scene,t,cel){
+        const probe=make(),{tw,th,ratio,baseline}=F;let seen=0,wrong=0;
+        probe.fill.width=tw;probe.fill.height=th;
+        for(const item of F.rows){
+          const e=held.get(item.L);
+          if(!e || !e.key || e.hasInk)continue;
+          probe.gf.setTransform(1,0,0,1,0,0);probe.gf.clearRect(0,0,tw,th);
+          probe.gf.setTransform(ratio*item.fit,0,0,ratio,(item.offset-item.origin*item.fit)*ratio,baseline);
+          root.VC.riverLine(probe.gf,scene,item.L,t,F.preview,[]);
+          const a=e.gf.getImageData(0,0,tw,th).data,b=probe.gf.getImageData(0,0,tw,th).data;
+          let same=a.length===b.length;
+          for(let i=0;same && i<a.length;i++)same=a[i]===b[i];
+          seen++;if(!same)wrong++;
+        }
+        return [seen,wrong];
+      },
+    };
+  }
+  const lines2D=lineStore(false),linesGL=lineStore(true);
+  // Which lines are in sight at t and where each lies: a line's depth d runs along the water, the perspective divide turns
+  // it into a position v between the far end of the reach (0) and the near edge (1). cw, ch: the size of the target.
+  function pageFrame(scene,t,water,cw,ch){
+    const {P,riverPage:{lines,measure}}=scene;
+    const mesh=water.mesh,scale=ch/540;
     const mode=P.sunRiverMotion||'follow',speed=clamp(dialAt(scene,'sunRiverSpeed',t),-3,3);
     const classic=mode==='classic'||speed===0,reverse=(mode==='reverse')!==(speed<0);
     const ahead=P.sunRiverRead!=='spoken',mix=clamp(S.riverMix??P.sunRiverMaterial??.68);
     const alpha=1-mix*(1-water.opacity);
-    if(!lines.length || !alpha)return boxes;
+    if(!lines.length || !alpha)return null;
     const k=root.VC.findLast(lines,t,'start'),current=Math.max(0,k),row=lines[current];
     const at=i=>videoTime(scene,lines[i].start);
-    const now=videoTime(scene,t),start=at(current);
-    const duration=Math.max(.1,current+1<lines.length?at(current+1)-start:videoTime(scene,row.end)-start);
-    const scroll=current+(now-start)/duration;
-    // Scale travel in page depths per spoken line. The voice stays the
-    // reference, including at cuts. No accumulated offsets after seeking.
+    const now=videoTime(scene,t);
+    // The voice stays the reference, including at cuts. No accumulated offsets after seeking.
+    const scroll=classic?current:riverScrollAt(scene,now);
+    // Scale travel in page depths per spoken line.
     const natural=scene.pitchLH/measure*3.35;
     const pitch=natural*(classic?1:Math.abs(speed));
     const fraction=clamp(P.width??.76,.01,1);
@@ -2246,9 +2377,9 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     const center=depth(focus)+(reverse?-1:1)*(pitch-natural)*.5;
     const group=P.placement==='page'?Math.max(1,scene.maxLines):row.count;
     const first=classic?(P.placement==='page'?Math.floor(current/group)*group:current-row.index)
-      :Math.max(0,current-48,Math.floor(scroll+(reverse?center-depth(0):1-center)/pitch)-1);
+      :Math.max(0,Math.floor(scroll+(reverse?center-depth(0):1-center)/pitch)-1);
     const last=classic?Math.min(lines.length,first+group)
-      :Math.min(lines.length,current+49,Math.ceil(scroll+(reverse?center-1:depth(0)-center)/pitch)+2);
+      :Math.min(lines.length,first+98,Math.ceil(scroll+(reverse?center-1:depth(0)-center)/pitch)+2);
     const lineStep=classic?Math.min(pitch,1.85/group):Math.min(natural,pitch);
     let drift=0;
     if(classic && speed){
@@ -2257,51 +2388,64 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     }
     const lineDepth=i=>classic ? Math.max(1+group*lineStep/2,depth(P.position??.57))+
       ((group-1)/2-(i-first))*lineStep-drift : center+dir*(i-scroll)*pitch;
-    const ratio=Math.min(1.4,Math.max(.5,ctx.canvas.width/measure));
-    const tw=Math.ceil(measure*ratio),th=Math.ceil(scene.pitchLH*1.55*ratio);
-    for(const c of ink?[pageFill,pageInk]:[pageFill]){
-      if(c.width!==tw||c.height!==th){c.width=tw;c.height=th}
-    }
-    for(const g of ink?[ctx,ink]:[ctx]){
-      g.save();g.setTransform(1,0,0,1,0,0);
-    }
+    const ratio=Math.min(1.4,Math.max(.5,cw/measure));
+    const tw=Math.ceil(measure*ratio),th=Math.ceil(scene.pitchLH*1.55*ratio),baseline=th*.71;
+    const rows=[];
     for(let i=first;i<last;i++){
       const L=lines[i],d=lineDepth(i);
       if(!L || (!ahead && t<L.start) || d+lineStep<1 || d-lineStep>depth(0))continue;
       const top=clamp(surface(Math.max(1,d+.8*lineStep))),bottom=clamp(surface(Math.max(1,d-.8*lineStep)));
       if((bottom-top)*mesh.span*scale<.55)continue;
-      const words=L.line.words,origin=words[0].x,length=L.line.width;
+      const origin=L.line.words[0].x,length=L.line.width;
       const fit=Math.min(1,measure/length);
       const offset=(measure-length*fit)*(align==='left'?0:align==='right'?1:.5);
-      const baseline=th*.71;
-      for(const g of ink?[fillCtx,inkCtx]:[fillCtx]){
-        g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,tw,th);
-        g.setTransform(ratio*fit,0,0,ratio,(offset-origin*fit)*ratio,baseline);
-      }
-      const local=[];
-      root.VC.riverLine(ink?pageCel:fillCtx,scene,L,t,ahead?.58:0,local);
-      if(!local.length)continue;
-      function cross(v,reflection){
-        const [a,b,c,e]=mesh.edge(v),y=mesh.start+mesh.span*v;
-        const drift=mix*((water.rain||0)*.86*Math.sin(y*1.16-12*(water.weatherTime||0))+(.85+water.glass)*Math.sin(y*.48+water.flow*1.4)+.7*Math.sin(y*.19-water.flow)
-          +(reflection?3*Math.sin(y*.76+water.flow*2):0));
-        const dx=(c-a)*fraction,dy=(e-b)*fraction;
-        return [(a+c-dx)/2+drift,(b+e-dy)/2,dx,dy];
-      }
-      for(const b of local){
-        let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-        for(let p=0;p<=6;p++){
-          const v=clamp(surface(Math.max(1,d-lineStep*((b.y+p*b.h/6)/scene.pitchLH+.325))));
-          const [x,y,dx,dy]=cross(v,false);
-          for(const pos of [b.x,b.x+b.w]){
-            const u=(offset+(pos-origin)*fit)/measure;
-            x0=Math.min(x0,x+u*dx);x1=Math.max(x1,x+u*dx);
-            y0=Math.min(y0,y+u*dy);y1=Math.max(y1,y+u*dy);
-          }
+      rows.push({L,d,top,bottom,origin,fit,offset});
+    }
+    // The text's cross section at v: its left end, and the vector to its right end, in 540 units of height.
+    function cross(v,reflection){
+      const [a,b,c,e]=mesh.edge(v),y=mesh.start+mesh.span*v;
+      const drift=mix*((water.rain||0)*.86*Math.sin(y*1.16-12*(water.weatherTime||0))+(.85+water.glass)*Math.sin(y*.48+water.flow*1.4)+.7*Math.sin(y*.19-water.flow)
+        +(reflection?3*Math.sin(y*.76+water.flow*2):0));
+      const dx=(c-a)*fraction,dy=(e-b)*fraction;
+      return [(a+c-dx)/2+drift,(b+e-dy)/2,dx,dy];
+    }
+    return {rows,cross,mesh,scale,mix,alpha,water,depth,surface,lineStep,measure,ratio,tw,th,baseline,
+      preview:ahead?.58:0,pitch:scene.pitchLH,mirror:mix && water.mirror ? alpha*mix*water.mirror*.42 : 0};
+  }
+  // The words' boxes on the water, in the scene's own units, for hover and coupling.
+  function pageBoxes(F,item,local,boxes,scene){
+    const {cross,surface,lineStep,measure,mesh}=F,{d,origin,fit,offset}=item,H=scene.H;
+    for(const b of local){
+      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      for(let p=0;p<=6;p++){
+        const v=clamp(surface(Math.max(1,d-lineStep*((b.y+p*b.h/6)/scene.pitchLH+.325))));
+        const [x,y,dx,dy]=cross(v,false);
+        for(const pos of [b.x,b.x+b.w]){
+          const u=(offset+(pos-origin)*fit)/measure;
+          x0=Math.min(x0,x+u*dx);x1=Math.max(x1,x+u*dx);
+          y0=Math.min(y0,y+u*dy);y1=Math.max(y1,y+u*dy);
         }
-        if(x1>0&&x0<mesh.r.width&&y1>0&&y0<540&&y1>y0)
-          boxes.push({...b,x:x0*H/540,y:y0*H/540,w:(x1-x0)*H/540,h:(y1-y0)*H/540});
       }
+      if(x1>0&&x0<mesh.r.width&&y1>0&&y0<540&&y1>y0)
+        boxes.push({...b,x:x0*H/540,y:y0*H/540,w:(x1-x0)*H/540,h:(y1-y0)*H/540});
+    }
+  }
+  /* The bending on canvas, where there is no WebGL: each kept line copied a pixel row at a time between the banks. */
+  function projectPage(ctx,scene,t,water,ink=null){
+    const boxes=[],F=pageFrame(scene,t,water,ctx.canvas.width,ctx.canvas.height);
+    RIVER.gpu=false;RIVER.typeset=RIVER.kept=0;RIVER.lines=0;RIVER.pictures++;
+    if(!F)return boxes;
+    const {cross,mesh,scale,mix,alpha,depth,lineStep,ratio,tw,th,baseline}=F;
+    for(const g of ink?[ctx,ink]:[ctx]){
+      g.save();g.setTransform(1,0,0,1,0,0);
+    }
+    lines2D.begin();
+    for(const item of F.rows){
+      const e=lines2D.line(F,item,scene,t,!!ink);
+      if(!e)continue;
+      RIVER.lines++;
+      pageBoxes(F,item,e.local,boxes,scene);
+      const {d,top,bottom}=item;
       // Map adjacent source strips to affine patches between the two banks.
       // Their local basis includes shear, rotation and the perspective scale.
       const sample=v=>baseline+((d-depth(v))/lineStep-.325)*scene.pitchLH*ratio;
@@ -2320,8 +2464,8 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
               g.globalAlpha=opacity;
               g.drawImage(canvas,0,source,tw,size,0,0,tw,1.04);
             };
-            blit(ctx,pageFill);
-            if(ink&&!reflection)blit(ink,pageInk);
+            blit(ctx,e.fill);
+            if(ink&&!reflection)blit(ink,e.ink);
           }
           prev=next;sy=end;
         }
@@ -2329,11 +2473,156 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
       if(mix && water.mirror)paint(true);
       paint(false);
     }
+    lines2D.end();
     for(const g of ink?[ctx,ink]:[ctx]){
       if(mix && water.wake){g.setTransform(scale,0,0,scale,0,0);refractWater(g,water.wake,mix)}
       g.restore();
     }
     return boxes;
+  }
+  /* The bending in the WebGL layer. Each kept line is a texture; its ribbon is a mesh whose rows are cross sections of the
+     water about one unit (of 540) apart, so the banks' corners and the water's waves bend it as the strips did. The
+     perspective along the line is worked out per pixel from the row's v, the reflection is the same mesh reading the line
+     upside down, and a pointer's wake moves the mesh's points. The result is the words' texture for the lighting pass,
+     with no canvas read back or uploaded whole. */
+  const RVS=`#version 300 es
+in vec2 p; in vec2 q; uniform vec2 uSize; out vec2 uv;
+void main(){ uv=q; gl_Position=vec4(p/uSize*2.-1.,0.,1.); }`;
+  const RFS=`#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D uLine; uniform float uD,uStep,uBase,uPitch,uAlpha,uReflect;
+void main(){
+  float sy=uBase+((uD-1./(.09+.91*uv.y))/uStep-.325)*uPitch, a=uAlpha;
+  if(uReflect>.5){
+    if(sy<=uBase+.11*uPitch)discard;
+    a*=clamp(1.-(sy-uBase)/(1.-uBase),0.,1.);
+    sy=2.*uBase+.22*uPitch-sy;
+  }
+  if(sy<0.||sy>1.)discard;
+  o=texture(uLine,vec2(uv.x,sy))*a;
+}`;
+  let rprog=null,rvao=null,rvbo=null,ribo=null,rfb=null,rfbI=null,RU={},rsize='',raniso=null;
+  let rverts=new Float32Array(1<<14),rindex=new Uint32Array(1<<14);
+  function riverInit(){
+    if(rprog!==null)return !!rprog;
+    const sh=(type,src)=>{const x=gl.createShader(type);gl.shaderSource(x,src);gl.compileShader(x);
+      if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(x));return x};
+    const pr=gl.createProgram();
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,RVS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,RFS));gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){console.error(gl.getProgramInfoLog(pr));rprog=false;return false}
+    rprog=pr;
+    for(const n of ['uSize','uLine','uD','uStep','uBase','uPitch','uAlpha','uReflect'])RU[n]=gl.getUniformLocation(pr,n);
+    rvao=gl.createVertexArray();gl.bindVertexArray(rvao);
+    rvbo=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,rvbo);
+    const lp=gl.getAttribLocation(pr,'p'),lq=gl.getAttribLocation(pr,'q');
+    gl.enableVertexAttribArray(lp);gl.vertexAttribPointer(lp,2,gl.FLOAT,false,16,0);
+    gl.enableVertexAttribArray(lq);gl.vertexAttribPointer(lq,2,gl.FLOAT,false,16,8);
+    ribo=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ribo);
+    gl.bindVertexArray(null);
+    const target=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+      for(const [k,x] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,x);
+      return t};
+    TX.RT=target();TX.RI=target();
+    rfb=gl.createFramebuffer();rfbI=gl.createFramebuffer();
+    raniso=gl.getExtension('EXT_texture_filter_anisotropic');
+    return true;
+  }
+  function lineTexture(e,which,canvas){
+    let t=e[which];
+    gl.activeTexture(gl.TEXTURE6);
+    if(!t){
+      t=e[which]=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+      for(const [k,x] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,x);
+      // Far lines are squeezed much more along the water than across it.
+      if(raniso)gl.texParameterf(gl.TEXTURE_2D,raniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(raniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    }else gl.bindTexture(gl.TEXTURE_2D,t);
+    if(canvas){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);gl.generateMipmap(gl.TEXTURE_2D)}
+  }
+  // A pointer's wake at a point of the picture (540 units): how far the water carries what lies there.
+  function wakeAt(wake,x,y,amount){
+    const {left,top,span,cols,field}=wake,gx=(x-left)/span,gy=(y-top)/span;
+    const i=Math.floor(gx),j=Math.floor(gy),k=2*(j*cols+i),m=k+2*cols;
+    if(gx<0 || gy<0 || i>=cols-1 || m+3>=field.length)return [0,0];
+    const u=gx-i,v=gy-j;
+    return [amount*((1-v)*((1-u)*field[k]+u*field[k+2])+v*((1-u)*field[m]+u*field[m+2])),
+      amount*((1-v)*((1-u)*field[k+1]+u*field[k+3])+v*((1-u)*field[m+1]+u*field[m+3]))];
+  }
+  function riverGPU(scene,t,water,tw,th,cel){
+    const boxes=[],F=pageFrame(scene,t,water,tw,th);
+    RIVER.gpu=true;RIVER.typeset=RIVER.kept=0;RIVER.lines=0;RIVER.pictures++;
+    const size=tw+'x'+th;
+    if(rsize!==size){
+      rsize=size;
+      for(const [fbo,tex] of [[rfb,TX.RT],[rfbI,TX.RI]]){
+        gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,tw,th,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+      }
+    }
+    // The targets cannot be read while they are drawn into.
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null);
+    gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,null);
+    gl.viewport(0,0,tw,th);gl.clearColor(0,0,0,0);
+    for(const fbo of cel?[rfbI,rfb]:[rfb]){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.clear(gl.COLOR_BUFFER_BIT)}
+    const done=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,null);return boxes};
+    if(!F)return done();
+    const {cross,mesh,mix,water:{wake}}=F,cols=wake && mix?16:1;
+    // Typeset what needs it, then lay every line's two meshes (reflection, text) into one buffer.
+    linesGL.begin();
+    const draws=[];let nv=0,ni=0;
+    function grid(item,reflection){
+      const rows=clamp(Math.ceil((item.bottom-item.top)*mesh.span),2,240);
+      const count=(rows+1)*(cols+1),tris=rows*cols*6;
+      if((nv+count)*4>rverts.length){const big=new Float32Array(Math.max(rverts.length*2,(nv+count)*4));big.set(rverts);rverts=big}
+      if(ni+tris>rindex.length){const big=new Uint32Array(Math.max(rindex.length*2,ni+tris));big.set(rindex);rindex=big}
+      const base=nv,first=ni;
+      for(let j=0;j<=rows;j++){
+        const v=item.top+(item.bottom-item.top)*j/rows,[x,y,dx,dy]=cross(v,reflection);
+        for(let c=0;c<=cols;c++){
+          const u=c/cols;let px=x+u*dx,py=y+u*dy;
+          if(cols>1){const [wx,wy]=wakeAt(wake,px,py,mix);px+=wx;py+=wy}
+          rverts.set([px,py,u,v],nv*4);nv++;
+        }
+      }
+      for(let j=0;j<rows;j++)for(let c=0;c<cols;c++){
+        const a=base+j*(cols+1)+c,b=a+cols+1;
+        rindex.set([a,a+1,b,a+1,b+1,b],ni);ni+=6;
+      }
+      return [first,tris];
+    }
+    for(const item of F.rows){
+      const e=linesGL.line(F,item,scene,t,cel);
+      if(!e)continue;
+      RIVER.lines++;
+      pageBoxes(F,item,e.local,boxes,scene);
+      if(e.fresh){lineTexture(e,'tf',e.fill);if(e.hasInk)lineTexture(e,'ti',e.ink);e.fresh=false}
+      draws.push({e,item,mirror:F.mirror?grid(item,true):null,text:grid(item,false)});
+    }
+    linesGL.end();
+    if(!draws.length)return done();
+    gl.useProgram(rprog);gl.bindVertexArray(rvao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,rvbo);gl.bufferData(gl.ARRAY_BUFFER,rverts.subarray(0,nv*4),gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,rindex.subarray(0,ni),gl.DYNAMIC_DRAW);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform2f(RU.uSize,tw*540/th,540);gl.uniform1i(RU.uLine,6);
+    gl.uniform1f(RU.uStep,F.lineStep);gl.uniform1f(RU.uBase,F.baseline/F.th);gl.uniform1f(RU.uPitch,F.pitch*F.ratio/F.th);
+    gl.activeTexture(gl.TEXTURE6);
+    const pass=(range,d,alpha,reflect)=>{
+      gl.uniform1f(RU.uD,d);gl.uniform1f(RU.uAlpha,alpha);gl.uniform1f(RU.uReflect,reflect);
+      gl.drawElements(gl.TRIANGLES,range[1],gl.UNSIGNED_INT,range[0]*4);
+    };
+    gl.bindFramebuffer(gl.FRAMEBUFFER,rfb);
+    for(const {e,item,mirror,text} of draws){
+      gl.bindTexture(gl.TEXTURE_2D,e.tf);
+      if(mirror)pass(mirror,item.d,F.mirror,1);
+      pass(text,item.d,F.alpha,0);
+    }
+    if(cel){
+      gl.bindFramebuffer(gl.FRAMEBUFFER,rfbI);
+      for(const {e,item,text} of draws)if(e.ti){gl.bindTexture(gl.TEXTURE_2D,e.ti);pass(text,item.d,F.alpha,0)}
+    }
+    gl.disable(gl.BLEND);gl.bindVertexArray(null);gl.bindTexture(gl.TEXTURE_2D,null);
+    return done();
   }
   function floatText(ctx, scene, t, boxes, water, inkPass=false) {
     if (!water || !boxes || !boxes.length) return boxes;
@@ -2526,18 +2815,23 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     const frameDue=liveRiver && SUN.studio
       ? riverDirty && (SUN.seeking || trail.length || elapsed>=step-.005)
       : elapsed>=step-1e-6;
-    if (!R || want.resize || want.scene || (S.desert && jump) || turn || frameDue || elapsed<0) { sceneFrame(u, k, far, riverProgress(scene,t), liveRiver); lastScene = clk; want.scene = false; SUN.u = u; }
+    RIVER.ground = !!(!R || want.resize || want.scene || (S.desert && jump) || turn || frameDue || elapsed<0);   // the ground is drawn again in this picture
+    if (RIVER.ground) { sceneFrame(u, k, far, riverProgress(scene,t), liveRiver); lastScene = clk; want.scene = false; SUN.u = u; }
     // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
     const tw = Math.min(cv.width, liveRiver && SUN.studio ? Math.round(1280*Math.min(1,cv.width/cv.height)) : 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
     if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
-    gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
     const cel = S.letters === 'cel';
-    if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
-    const page=S.amazon && scene.P.sunText==='river' && scene.riverPage;
+    const page=S.amazon && scene.P.sunText==='river' && scene.riverPage, bent=!!page && riverInit();
+    if(!bent){
+      gT.setTransform(1, 0, 0, 1, 0, 0); gT.clearRect(0, 0, tw, th); gT.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
+      if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
+    }
     let boxes;
     if(page){
       bindRiver(R.water,scene.P,liveRiver);
-      boxes=projectPage(gT,scene,t,R.water,cel?gI:null);
+      const began=performance.now();
+      boxes=bent?riverGPU(scene,t,R.water,tw,th,cel):projectPage(gT,scene,t,R.water,cel?gI:null);
+      RIVER.ms=performance.now()-began;
     }else boxes=raw(cel ? CELX : gT, scene, t);
     if(!page && S.amazon && scene.P.sunText==='river'){
       bindRiver(R.water,scene.P,liveRiver);
@@ -2545,7 +2839,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
       boxes=floatText(gT,scene,t,boxes,R.water);
     }
     couple(boxes, scene, jump || !!turn);
-    wordsPass(tw, th, k);
+    wordsPass(tw, th, k, bent);
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
     return boxes;
   }
@@ -2581,6 +2875,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
   }
   const SUN = {
     draw, still, stir, leave, PHASES, freezeRiver, riverMesh, drawRiverGrid,
+    // The river page, for the studio's picture loop and the tests: whether the last picture was bent in the WebGL layer, how
+    // many lines it showed, how many of them were typeset for it and how many were kept from before.
+    river: () => ({ ...RIVER, held: linesGL.size() + lines2D.size() }), riverScroll, riverScrollAt, RIVER_EASE,
+    riverCheck(scene, t) { const F = R && R.water && R.water.mesh && scene.riverPage && pageFrame(scene, t, R.water, view.width, view.height); return F ? linesGL.check(F, scene, t, false) : [0, 0]; },
     amazonSVG(scene,t){
       const style=styleFrom(scene.P,autoAt(scene,t));
       return riverSVG(scene.W,scene.H,g=>amazon(g,scene.W,scene.H,paceSum(scene,videoTime(scene,t)),
