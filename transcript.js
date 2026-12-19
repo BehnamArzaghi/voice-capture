@@ -2429,6 +2429,10 @@
     const sideRow = ctlTiles("snap", "snap", SIDES); $$("[data-k=snap]", sideRow).forEach((b) => { b._eff = () => alignNow(); });
     sideRow.lastChild.append(gridTog());
     const fmtSec = sec("format", "format", "Where the captions sit, how much shows at once, and the picture's shape. With the grid on, the box on the picture can be dragged, and sized by its edges and corners.",
+      onlyIf(ctlOpts("text", "sunText", [
+        ["screen", "screen", "Keep captions in the usual layout."],
+        ["river", "river", "Float each phrase downstream. The channel bends the type and its reflection follows the water."]]),
+        () => +P.sun === 3),
       ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE), sideRow,
       fxGrid(...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => { const c = x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block" || !!frameNow()) : ctlRange(x);
         if (x[0] === "width" || x[0] === "position" || x[0] === "maxLines") c._eff = () => boxEff(x[0]); return c; })));
