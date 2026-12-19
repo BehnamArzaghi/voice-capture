@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=80"></script>
-<link rel="stylesheet" href="arzaghi.css?v=80">
-<link rel="stylesheet" href="app.css?v=80">
-<link rel="stylesheet" href="transcript.css?v=80">
+<script src="arzaghi.js?v=81"></script>
+<link rel="stylesheet" href="arzaghi.css?v=81">
+<link rel="stylesheet" href="app.css?v=81">
+<link rel="stylesheet" href="transcript.css?v=81">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -320,13 +320,13 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=80"></script>
-<script src="shared.js?v=80"></script>
-<script src="engine.js?v=80"></script>
-<script src="viavoce.tokens.js?v=80"></script>
-<script src="viavoce.js?v=80"></script>
-<script src="glyphs.js?v=80"></script>
-<script src="sunset.js?v=80"></script>
+<script src="config.js?v=81"></script>
+<script src="shared.js?v=81"></script>
+<script src="engine.js?v=81"></script>
+<script src="viavoce.tokens.js?v=81"></script>
+<script src="viavoce.js?v=81"></script>
+<script src="glyphs.js?v=81"></script>
+<script src="sunset.js?v=81"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -364,8 +364,8 @@ function setP(patch, record = true) {
   if (record) pushHist();
   P = Object.assign({}, P, patch); syncUI(); rebuild();
 }
-const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];  // per-recording settings: kept when the look changes, never saved in a look
-const kept = () => ({ snd: P.snd, edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, styles: P.styles, sunKeys: P.sunKeys, sunAuto: P.sunAuto, sunHolds: P.sunHolds, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd, adds: P.adds });
+const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunArrangement", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];  // per-recording settings: kept when the look changes, never saved in a look
+const kept = () => ({ snd: P.snd, edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, styles: P.styles, sunKeys: P.sunKeys, sunAuto: P.sunAuto, sunArrangement: P.sunArrangement, sunHolds: P.sunHolds, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd, adds: P.adds });
 function applyPreset(name) { setP(Object.assign(VC.params({ preset: name }), kept())); }
 function diff() {
   const base = VC.params({ preset: P.preset }), out = { preset: P.preset };
@@ -389,6 +389,7 @@ function recipe() {
   if ((P.spans || []).length) d.spans = P.spans;  // stretches in another look (engine.js draws them)
   if ((P.styles || []).length) d.styles = P.styles;
   if ((P.sunKeys || []).length) d.sunKeys = P.sunKeys;  // the evening's hours set on the timeline
+  if (P.sunArrangement) d.sunArrangement = P.sunArrangement;
   if (Object.keys(P.sunAuto || {}).length) d.sunAuto = P.sunAuto;  // the desert's dials along the video (lines in the day row)
   if (P.sunHolds === "all" || (P.sunHolds || []).length) d.sunHolds = P.sunHolds;  // paragraphs that wait for a tap  // styled words: drawn in line with their own type, colour, size, voice and motion
   if (Object.keys(P.times || {}).length) d.times = P.times;  // words moved in time (engine.js plays them there)
@@ -525,7 +526,7 @@ function rebuild() {
     thumbNote();
     const cbs = onBuilt; onBuilt = []; cbs.forEach((f) => f());
     if (window.__vcPreview) return;  // a look shown while the pointer rests on a choice: drawn, never kept
-    try { const r = recipe(); KEEP.forEach((k) => delete r[k]); localStorage.setItem("vc2-params", JSON.stringify(r)); } catch (e) {}  // the last look, for a recording opened for the first time
+    try { if (!P.sunArrangement?.active) { const r = recipe(); KEEP.forEach((k) => delete r[k]); localStorage.setItem("vc2-params", JSON.stringify(r)); } } catch (e) {}  // the last look, for a recording opened for the first time
     if (ready) saveEdits();
   }, 70);
 }
@@ -1437,6 +1438,85 @@ function foreignEdits(p) {
   if ((p.cuts || []).some((c) => c && c[0] > dur + 1)) return true;
   return Array.isArray(p.deck) && p.deck.some((s) => s && s.startMs > dur * 1000 + 1000);
 }
+/* Recording-specific arrangements. Store the expanded points in the normal
+   recipe once. Playback and subsequent edits only use the user's Day lines. */
+function riverArrangement(title, parameters, recording) {
+  const normalized = String(title || "").normalize("NFKC").toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Match the complete normalized title without publishing recording names.
+  let id = 2166136261;
+  for (const c of normalized) id = Math.imul(id ^ c.charCodeAt(0), 16777619);
+  const key = normalized.length + "-" + (id >>> 0);
+  const first = key === "77-282814902";
+  if (!first && key !== "54-1244427719") return null;
+  const cuts = +parameters.squeeze ? VC.cutsOf(parameters, recording) : parameters.cuts;
+  const duration = +recording.duration;
+  const total = VC.outTime(duration, cuts);
+  if (!(total > 0) || !Number.isFinite(total)) return null;
+  // Two returns to the living bank, or a grid resolving into glass and then
+  // being colonised. Each column is an editable point in finished video time.
+  const beats = first ? [0,.14,.30,.46,.61,.76,.90,1] : [0,.12,.27,.43,.59,.73,.88,1];
+  const at = f => f === 0 ? 0 : f === 1 ? duration : VC.srcTime(f * total, cuts);
+  const lines = {};
+  const add = (name, a, b) => {
+    const values = first ? a : b;
+    lines["sun"+name] = beats.map((f,i) => [at(f), values[i]]);
+  };
+  add("Speed",   [.46,.77,1.12,.54,.83,1.09,.48,.24], [.35,.58,.89,1.22,1.62,1.03,.6,.31]);
+  add("Tex",     [.27,.46,.73,.35,.62,.82,.38,.17], [.12,.24,.35,.51,.69,.92,.53,.36]);
+  add("Night",   [.12,.24,.53,.31,.54,.76,.44,.13], [.68,.54,.37,.56,.84,.98,.67,.3]);
+  add("Flow",    [.15,.53,.29,.73,.38,.84,.41,.1], [.06,.14,.29,.56,.81,.94,.63,.23]);
+  add("Mist",    [1.35,.91,.45,1.18,.6,1.25,.81,.44], [1.67,1.04,.69,.32,.16,.77,1.44,.94]);
+  add("WordTex", [.03,.14,.33,.08,.22,.39,.14,.04], [.01,.08,.18,.32,.42,.49,.21,.08]);
+  add("Lit",     [.72,.91,.57,.8,.61,.92,.76,.6], [.43,.59,.84,.97,.73,.96,.65,.81]);
+  add("Contrast",[5,4.7,5.5,4.8,5.1,5.9,5.2,4.8], [5.5,5.2,4.9,5.6,6,6.4,5.4,4.9]);
+  add("Setback", [.79,.88,1.06,1.15,1.22,1.32,1.11,.92], [.44,.56,.72,.94,1.24,1.48,1.35,1.08]);
+  add("Gardens", [.91,1.21,.62,1.35,.73,.42,1.26,1.48], [.73,.52,.28,.14,.05,.36,1.03,1.47]);
+  add("Quays",   [.15,.35,.52,.77,.98,.75,.51,.33], [.26,.48,.67,.93,1,.87,.55,.38]);
+  add("Channel", [1.32,1.13,.9,1.46,1.05,.91,1.28,1.55], [1.52,1.37,1.18,1,.88,.98,1.2,1.45]);
+  add("Canopy",  [1.19,1.42,.88,1.47,.92,1.29,1.53,1.16], [.72,.89,1.1,.84,.61,.79,1.39,1.58]);
+  add("Layers",  [.52,1.25,1.65,.73,1.52,1.85,1.1,.54], [.44,.72,1.12,1.61,1.84,1.23,.85,1.41]);
+  add("Wild",    [1.07,1.34,.61,1.46,.56,1.09,1.45,1.15], [.36,.47,.64,.35,.12,.39,.98,1.48]);
+  add("Vines",   [.4,1.02,.61,1.41,.88,1.49,1.8,1.16], [.22,.51,.76,.45,.26,.9,1.65,1.92]);
+  add("FigCover",[.08,.22,.36,.55,.51,.67,.88,.81], [.03,.07,.16,.23,.31,.48,.79,.97]);
+  add("FigAge",  [.03,.17,.28,.46,.52,.7,.92,1], [.02,.06,.14,.24,.39,.62,.91,1]);
+  add("FigRoots",[.1,.31,.25,.56,.47,.67,.89,.73], [.04,.13,.23,.33,.5,.76,.93,1]);
+  add("FigGirth",[.42,.69,.83,1.14,.92,1.38,1.54,1.21], [.25,.41,.58,.71,.93,1.33,1.72,1.91]);
+  add("FigWrap", [.3,.87,1.23,1.73,2.1,2.65,3.19,3.34], [.15,.34,.57,1.1,1.92,2.87,3.56,3.95]);
+  add("FigReach",[.21,.47,.66,1.1,1.38,1.83,2.31,1.65], [.17,.34,.57,.93,1.44,1.91,2.58,2.91]);
+  add("Growth",  [.02,.21,.79,.14,.68,.96,.37,.08], [.01,.16,.32,.58,.84,1,.67,.24]);
+  add("Glass",   [.1,.31,.84,.26,.74,.94,.42,.15], [.12,.28,.53,.74,.92,1,.79,.43]);
+  add("Glint",   [.11,.38,1.25,.24,.99,1.61,.56,.14], [.09,.28,.64,1.12,1.63,1.94,1.21,.44]);
+  // Individual envelopes prevent a single global dissolve. Water stays
+  // sufficiently opaque to carry the projected captions throughout.
+  const materials = {
+    Sky:   [[1,1,.91,1,.96,.81,.93,1],[.04,.1,.41,.08,.34,.64,.27,.05],[0,.09,.48,.04,.42,.73,.19,0]],
+    Bank:  [[1,.96,.69,.97,.77,.53,.9,1],[.04,.12,.53,.13,.43,.74,.19,.07],[0,.08,.57,.13,.52,.79,.23,.03]],
+    Water: [[1,.99,.9,1,.94,.91,.98,1],[.21,.51,.93,.33,.83,1,.66,.29],[.02,.24,.79,.11,.61,.94,.28,.04]],
+    Leaf:  [[1,.95,.64,1,.7,.48,.88,1],[.04,.16,.63,.11,.46,.76,.18,.06],[0,.13,.68,.06,.61,.91,.18,0]],
+    Vine:  [[.84,1,.53,.98,.79,.6,.96,1],[.03,.17,.49,.15,.42,.86,.32,.04],[0,.12,.57,.09,.46,.97,.32,.03]],
+    Tower: [[.08,.2,.52,.31,.77,.93,.32,.07],[.1,.38,.92,.47,.87,.99,.5,.14],[.18,.51,.97,.3,.89,1,.51,.17]],
+    Fig:   [[.67,.91,.78,1,.89,.72,1,1],[.04,.12,.32,.18,.59,.91,.37,.09],[0,.04,.26,.09,.48,.88,.25,.02]]
+  };
+  const machine = {
+    Sky:   [[.86,.92,1,.91,.8,.62,.84,1],[.11,.23,.45,.66,.89,.97,.6,.29],[.06,.17,.36,.64,.9,1,.53,.14]],
+    Bank:  [[.98,.91,.81,.63,.42,.31,.7,.97],[.1,.23,.46,.71,.94,.87,.51,.19],[.08,.22,.49,.81,.99,.92,.59,.23]],
+    Water: [[1,.98,.96,.93,.89,.87,.94,1],[.32,.48,.69,.91,1,.96,.72,.48],[.07,.21,.43,.72,.96,1,.64,.28]],
+    Leaf:  [[.97,.89,.7,.48,.23,.16,.65,.98],[.06,.21,.42,.71,.88,.98,.51,.14],[.02,.16,.39,.75,.96,1,.61,.11]],
+    Vine:  [[.69,.81,.67,.44,.19,.35,.84,1],[.11,.29,.51,.73,.97,.84,.51,.25],[.06,.23,.54,.82,1,.91,.49,.19]],
+    Tower: [[.14,.37,.69,.91,1,.86,.49,.23],[.31,.49,.72,.89,1,.92,.61,.37],[.26,.45,.67,.91,1,.95,.62,.39]],
+    Fig:   [[.23,.31,.46,.53,.66,.84,.97,1],[.04,.17,.36,.63,.88,.99,.53,.21],[.01,.09,.26,.48,.82,1,.64,.29]]
+  };
+  for (const k of Object.keys(materials)) ["Alpha","Reflect","Crystal"].forEach((suffix,i) =>
+    add(k+suffix, materials[k][i], machine[k][i]));
+  const phases = first ? [0,.19,.35,.25,.47,.67,.5,.07] : [.18,.27,.38,.49,.63,.76,.9,1];
+  const patch = {sun:3, sunText:"river", sunView:first?0:1, sunPal:"", sunCity:first?.52:.28,
+    sunDensity:first?.46:.89, sunTowers:first?.87:1.39, sunRise:0, sunFigRate:0,
+    sunKeys:beats.map((f,i)=>[at(f),phases[i]]), sunAuto:lines};
+  const before = {};
+  for (const k of Object.keys(patch)) before[k]=parameters[k];
+  return {...patch, sunArrangement:{name:first?"Two ways of knowing":"Glass and roots",active:true,before}};
+}
+
 function remapKeys(obj, map) { const o = {}; for (const [k, v] of Object.entries(obj || {})) { const n = map[k]; if (n != null && n >= 0) o[n] = v; } return o; }
 async function boot() {
   if (!AID) return block(`No recording chosen. <a href="./#library">Open the Library</a>.`);
@@ -1508,7 +1588,14 @@ async function boot() {
     if (!p) { try { p = JSON.parse(localStorage.getItem("vc2-params") || "null"); if (p) KEEP.forEach((k) => delete p[k]); } catch (e) {} }  // the last look only: nothing that belongs to another recording
     if (p) P = VC.params(p);
     hist = []; fut = []; syncUI();
-    applyFixes(); renderLabel(); rebuild(); whenBuilt(renderWords);
+    applyFixes();
+    // Apply once after Drive and any newer local edits have been resolved.
+    // A saved arrangement, including a restored original, always wins.
+    if (!P.sunArrangement && window.SUN) {
+      const patch = riverArrangement(CAP.title, P, data);
+      if (patch) { P = Object.assign({}, P, patch); syncUI(); }
+    }
+    renderLabel(); rebuild(); whenBuilt(renderWords);
     ready = true; state(ef.length ? "Saved" : "");
     syncSound();  // loads the audio at the chosen (or recommended) level
     // back from renewing the sign-in: the same moment of the recording and the same place in the transcript
@@ -1538,13 +1625,13 @@ boot();
 window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=80"></script>
-<script src="studio-stage.js?v=80"></script>
-<script src="transcript.js?v=80"></script>
-<script src="deck.js?v=80"></script>
-<script src="timeline.js?v=80"></script>
-<script src="timing.js?v=80"></script>
-<script src="sound.js?v=80"></script>
-<script src="track.js?v=80"></script>
+<script src="ui.js?v=81"></script>
+<script src="studio-stage.js?v=81"></script>
+<script src="transcript.js?v=81"></script>
+<script src="deck.js?v=81"></script>
+<script src="timeline.js?v=81"></script>
+<script src="timing.js?v=81"></script>
+<script src="sound.js?v=81"></script>
+<script src="track.js?v=81"></script>
 </body>
 </html>

@@ -96,7 +96,7 @@
     }
     // looks: the default look's name, and each stretch with its way in and way out
     const sps = X.SPANS(), lk = $("#tllk");
-    lk.replaceChildren(h("span", { class: "tlname" }, `looks · ${(P.preset || "").toLowerCase()}`), ...sps.map((sp, k) => {
+    lk.replaceChildren(h("span", { class: "tlname" }, `looks · ${(P.sunArrangement?.active && +P.sun === 3 ? P.sunArrangement.name : P.preset || "").toLowerCase()}`), ...sps.map((sp, k) => {
       const { pal, font } = X.lookPal(sp.look), a = X.WT(sp.a)[0], b = X.WT(sp.b)[1], wd = Math.max(6, (b - a) * pps), rm = Math.min(wd / 2, ((sp.ms == null ? 700 : +sp.ms) / 1000) * pps);
       return h("button", { type: "button", class: "lkblk" + (wd < 44 ? " narrow" : ""), "data-s": k, style: `left:${a * pps}px;width:${wd}px;background:${pal.bg};color:${pal.ink};font-family:'${font}'`,
         "data-tip": `${sp.name}\n\n${tc(a)} → ${tc(b)} · ${(VC.TRANSITIONS[sp.tin] || "").toLowerCase()} in, ${(VC.TRANSITIONS[sp.tout] || "").toLowerCase()} out. Tap for its card; drag an edge to another word.` },
@@ -148,6 +148,10 @@
       "aria-label": `paragraph ${k + 1} ${on2 ? "waits" : "plays on"}`, "data-tip": `paragraph ${k + 1}\n\n${on2 ? "Playback waits here for a tap. A tap here lets it play on." : "Plays straight on. A tap here makes playback wait for a tap."}` });
       b.innerHTML = `<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="1" width="3" height="10" rx=".6" fill="currentColor"/><rect x="6" y="1" width="3" height="10" rx=".6" fill="currentColor"/></svg>`;
       b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.onclick = (e) => { e.stopPropagation(); toggleHold(k); }; return b; }).filter(Boolean);
+    if (P.sunArrangement?.active && +P.sun === 3 && !TL.openedArrangement) {
+      TL.openedArrangement = true;
+      TL.line = "sunWaterReflect";
+    }
     const LK = lineKey(), lined = !!LK;
     ev.classList.toggle("lined", lined);
     const lcv = lined ? [h("canvas", { class: "evcv", id: "tlevcv" })] : [], lane = lined ? [h("div", { class: "evlane", style: `width:${dur * pps}px`, "data-tip": `${LK[1]}\n\nA tap adds a point to the line. Drag a point; a tap on a point takes it away.` }),
@@ -229,7 +233,9 @@
     const item = (label, on, dot, fn, cls) => { const c = h("button", { type: "button", "aria-pressed": String(on), class: cls || "" }, dot ? h("i", {}) : null, label);
       c.addEventListener("pointerdown", (e) => e.stopPropagation()); c.onclick = (e) => { e.stopPropagation(); closeKey(); fn(); }; card.append(c); };
     item("none", !cur, false, () => { TL.line = ""; evening(); });
-    for (const d of SUN.linesFor(P.sun)) item(d[1], !!cur && cur[0] === d[0], Array.isArray(A[d[0]]) && A[d[0]].length > 0, () => { TL.line = d[0]; evening(); });
+    const available = SUN.linesFor(P.sun);
+    const marked = d => !!A[d[0]]?.length;
+    for (const d of [...available.filter(marked), ...available.filter(d=>!marked(d))]) item(d[1], !!cur && cur[0] === d[0], Array.isArray(A[d[0]]) && A[d[0]].length > 0, () => { TL.line = d[0]; evening(); });
     if (cur && linePts(cur).length) item("clear this line", false, false, () => setLine(cur[0], [], `day · ${cur[1]} line cleared`), "rm");
     // Keep all surface and fig lines reachable on shorter screens.
     if (+P.sun === 3) {

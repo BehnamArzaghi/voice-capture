@@ -57,7 +57,7 @@
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
     sunRipples: 1, sunHeight: 1, sunSpeed: 1,
-    sunView: 1, sunCity: .82, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
+    sunText: "screen", sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
     sunFigCover: 0.52, sunFigAge: 0.47, sunFigRate: 0.52,
     sunFigRoots: 0.52, sunFigGirth: 1, sunFigWrap: 1.65,
     sunFigReach: 1.7, sunSkyAlpha: 1, sunSkyReflect: 0.04,
@@ -617,7 +617,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunArrangement", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });
@@ -661,7 +661,11 @@
     // a box set by hand on the picture: the lines keep inside it, and its height says how many lines it holds
     const fr = !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
     if (fr) { box.x0 = fr[0] * W; box.y0 = fr[1] * H; box.x1 = fr[2] * W; box.y1 = fr[3] * H; }
-    const maxW = box.x1 - box.x0;
+    // Break phrases before projection so narrow reaches get shorter lines
+    // instead of shrinking a full screen of type into the aerial channel.
+    const riverText = +P.sun === 3 && P.sunText === "river" && !P.region;
+    const channelWidth = H * [1.16, .63, .48][Math.round(clamp(+P.sunView || 0, 0, 2))] * clamp(+P.sunChannel || 1, .65, 1.65);
+    const maxW = Math.min(box.x1 - box.x0, riverText ? Math.max(S * 5, channelWidth) : Infinity);
     const placement = P.placement;
     const align = P.snap === "left" || P.snap === "right" || P.snap === "center" ? P.snap : placement === "editorial" || placement === "ticker" ? "left" : P.align;
     const maxLines = placement === "ticker" ? 1 : fr ? clamp(Math.floor((box.y1 - box.y0) / (P.lineHeight * S) + 0.02), 1, 12) : P.maxLines;
