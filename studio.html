@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Silkscreen&display=swap">
-<script src="arzaghi.js?v=81"></script>
-<link rel="stylesheet" href="arzaghi.css?v=81">
-<link rel="stylesheet" href="app.css?v=81">
-<link rel="stylesheet" href="transcript.css?v=81">
+<script src="arzaghi.js?v=83"></script>
+<link rel="stylesheet" href="arzaghi.css?v=83">
+<link rel="stylesheet" href="app.css?v=83">
+<link rel="stylesheet" href="transcript.css?v=83">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -320,13 +320,13 @@
 <div class="toast" id="toast"></div>
 <audio id="au" preload="auto" playsinline></audio>
 <div class="blocker" id="blocker" style="display:none"></div>
-<script src="config.js?v=81"></script>
-<script src="shared.js?v=81"></script>
-<script src="engine.js?v=84"></script>
-<script src="viavoce.tokens.js?v=81"></script>
-<script src="viavoce.js?v=81"></script>
-<script src="glyphs.js?v=81"></script>
-<script src="sunset.js?v=85"></script>
+<script src="config.js?v=83"></script>
+<script src="shared.js?v=83"></script>
+<script src="engine.js?v=83"></script>
+<script src="viavoce.tokens.js?v=83"></script>
+<script src="viavoce.js?v=83"></script>
+<script src="glyphs.js?v=83"></script>
+<script src="sunset.js?v=83"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -573,7 +573,20 @@ function resize(cssOnly) {
   };
   g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
 })();
-let riverNext=0;
+let riverNext=0, riverCost=0, riverFull=true, riverT=0, riverAt=0;
+// The river page's text is bent in the WebGL layer (SUN.river().gpu), cheaply enough to move at the screen's own rate while
+// the ground keeps its cadence: SUN.draw decides when the ground is due. The 24-a-second bound stays for everything else
+// on the Amazon ground, and comes back when a picture of the text alone costs this device most of the time between two refreshes.
+function riverRate(sc) {
+  return riverFull && !au.paused && sc.riverPage && sc.P.sunText === "river" && !!SUN.river && SUN.river().gpu;
+}
+// The audio element reports its time in steps on some browsers. While playing, the river reads a steady clock that runs on
+// the page's own and is drawn gently toward the audio's. A seek, a cut, a pause or a gap in the drawing takes the audio's time.
+function riverClock(now) {
+  const a = au.currentTime, est = riverT + (now - riverAt) / 1000 * au.playbackRate, stale = now - riverAt > 250;
+  riverAt = now;
+  return riverT = au.paused || au.seeking || stale || Math.abs(est - a) > .1 ? a : est + (a - est) * .08;
+}
 function frame() {
   if (thumbOn && tscene) {
     if(window.SUN && dirty)SUN.onRiver?.();
@@ -590,12 +603,17 @@ function frame() {
     // Audio, cuts and transport still tick on every animation frame.
     // Bound only the expensive Studio picture pass to the scene cadence.
     const amazon=+sc.P.sun===3 && window.SUN,now=performance.now();
-    if (!amazon || dirty || now>=riverNext) {
+    const smooth=amazon && riverRate(sc);
+    if (!amazon || dirty || smooth || now>=riverNext) {
       if(window.SUN){SUN.studio=true;SUN.seeking=dirty && !SUN.riverDraft}
       if(amazon)riverNext=(now-riverNext>1000/24?now:riverNext)+1000/24;
       const k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0);
       if (sc.vv && window.VV) VV.media.tick(sc, au.currentTime, !au.paused);
-      boxes = VC.draw(ctx, sc, au.currentTime);
+      boxes = VC.draw(ctx, sc, smooth && !dirty ? riverClock(now) : au.currentTime);
+      if(amazon && !au.paused && SUN.river && !SUN.river().ground){   // pictures in which the ground was not drawn again
+        riverCost+=(performance.now()-now-riverCost)*.1;
+        riverFull=riverCost<(riverFull?11:7);
+      }
       if(window.SUN && dirty)SUN.onRiver?.();
       dirty = false;
     }
@@ -1634,16 +1652,16 @@ document.fonts && document.fonts.addEventListener && document.fonts.addEventList
 requestAnimationFrame(frame);
 setTimeout(() => ($("hint").style.opacity = 0), 6000);
 boot();
-window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
+window.__studio = { get riverSmooth() { return !!scene && riverRate(scene); }, get fixes() { return fixes; }, get fixLog() { return fixLog; }, get P() { return P; }, get data() { return data; }, get follow() { return follow; }, get GL() { return GL; }, get scene() { return scene; },
   get TH() { return TH; }, get thumbOn() { return thumbOn; }, get tscene() { return tscene; }, get soundLevel() { return soundLevel; }, get REC() { return REC; }, openWord, openTerm, openThumbWord, thumbFile, flush };
 </script>
-<script src="ui.js?v=81"></script>
-<script src="studio-stage.js?v=81"></script>
-<script src="transcript.js?v=84"></script>
-<script src="deck.js?v=81"></script>
-<script src="timeline.js?v=81"></script>
-<script src="timing.js?v=81"></script>
-<script src="sound.js?v=81"></script>
-<script src="track.js?v=81"></script>
+<script src="ui.js?v=83"></script>
+<script src="studio-stage.js?v=83"></script>
+<script src="transcript.js?v=83"></script>
+<script src="deck.js?v=83"></script>
+<script src="timeline.js?v=83"></script>
+<script src="timing.js?v=83"></script>
+<script src="sound.js?v=83"></script>
+<script src="track.js?v=83"></script>
 </body>
 </html>

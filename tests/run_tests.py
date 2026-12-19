@@ -2386,7 +2386,82 @@ async def t_box(p, base):
     C(not errs, "box: no page errors on a phone", errs[:3]); await b.close()
 
 
-GROUPS = {"box": t_box, "keep": t_keep, "ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "tidy": t_tidy}
+async def t_river(p, base):
+    """River captions on the Amazon ground (follow, reverse, left to right): the scroll's speed is even and depends on the time
+    alone; lines at rest are typeset once and a kept line is exactly what drawing it again gives; the bending runs in the WebGL
+    layer, and on canvas where there is none; cel letters, exits and live energy draw without errors"""
+    DRAW = """(a) => { const sc = window.__studio.scene, cv = document.getElementById('cv'), ctx = cv.getContext('2d'), k = cv.width / sc.W;
+      SUN.studio = true; SUN.seeking = false; let boxes = [], set = 0, lines = 0;
+      const t0 = sc.words[Math.floor(sc.words.length * a.at)].s;
+      for (let i = 0; i < a.n; i++) { ctx.setTransform(k, 0, 0, k, 0, 0); boxes = VC.draw(ctx, sc, t0 + i / 60); if (i) { set += SUN.river().typeset; lines += SUN.river().lines; } }
+      const r = SUN.river(), ck = SUN.riverCheck(sc, t0 + (a.n - 1) / 60);
+      return { gpu: r.gpu, lines: r.lines, held: r.held, set: set / Math.max(1, a.n - 1), mean: lines / Math.max(1, a.n - 1), check: ck,
+        boxes: boxes.length, inside: boxes.filter(b => b.x + b.w > 0 && b.x < sc.W && b.y + b.h > 0 && b.y < sc.H && b.w > 0 && b.h > 0).length }; }"""
+    for name, w, hh, mob in (("desk", 1440, 900, False), ("phone", 390, 844, True)):
+        b, pg, errs = await H.page(p, w, hh, mob)
+        await pg.goto(f"{base}/studio.html?id={H.AID}")
+        await pg.wait_for_function("window.__tx && window.__tx.state.open && document.querySelectorAll('#txc .xw').length > 20", timeout=30000); await pg.wait_for_timeout(400)
+        if mob: await pg.tap("#txswap")
+        else: await pg.keyboard.press("2")
+        await pg.wait_for_timeout(500)
+        await pg.evaluate("setP({sun: 3, sunText: 'river', sunRiverMotion: 'follow'})"); await pg.wait_for_timeout(1200)
+        if not await pg.evaluate("SUN.ok()"):
+            C(True, f"river {name}: no WebGL here, the canvas bending is checked below"); gl = False
+        else: gl = True
+        # the scroll
+        sc = await pg.evaluate("SUN.riverScroll(window.__studio.scene)")
+        C(sc and sc["now"]["jump"] < 1.6 and sc["now"]["jump"] < sc["before"]["jump"] / 2, f"river {name}: the scroll's speed changes far less from one moment to the next than line-by-line travel did", sc)
+        C(sc and sc["now"]["back"] == 0 and sc["off"] < 1, f"river {name}: the page never runs backwards and stays within a line of the spoken one", sc)
+        same = await pg.evaluate("(() => { const s = window.__studio.scene, t = s.words[30].s; const a = SUN.riverScrollAt(s, t); SUN.riverScrollAt(s, t + 40); SUN.riverScrollAt(s, 0); return a === SUN.riverScrollAt(s, t); })()")
+        C(same, f"river {name}: the page's place depends on the time alone (a seek lands where playback would)")
+        # kept lines and the bending
+        r = await pg.evaluate(DRAW, {"at": 1 / 3, "n": 30})
+        C(r["lines"] >= 4 and r["boxes"] >= 1 and r["inside"] >= 1, f"river {name}: follow shows several lines on the water and reports the words' places", r)
+        C(r["set"] <= 3 and r["set"] < r["mean"] / 2, f"river {name}: lines at rest are kept, only moving ones are typeset again ({r['set']:.1f} of {r['mean']:.1f} per picture)", r)
+        C(r["check"][0] >= 2 and r["check"][1] == 0, f"river {name}: every kept line is exactly what typesetting it again gives", r["check"])
+        if gl: C(r["gpu"], f"river {name}: the lines are bent in the WebGL layer", r)
+        await pg.wait_for_timeout(300); await pg.screenshot(path=f"{H.OUT}/river_{name}.png")
+        # where there is no WebGL (the scrub's preview is such a canvas): the same lines, bent on canvas
+        f = await pg.evaluate("""(() => { const sc = window.__studio.scene, c = document.createElement('canvas'); c.width = 640; c.height = Math.round(640 * sc.H / sc.W);
+          const g = c.getContext('2d'), k = c.width / sc.W, t = sc.words[Math.floor(sc.words.length / 3)].s; let boxes;
+          for (let i = 0; i < 3; i++) { g.setTransform(k, 0, 0, k, 0, 0); boxes = VC.draw(g, sc, t + i / 30); }
+          const r = SUN.river(), d = g.getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) lit++;
+          return { gpu: r.gpu, lines: r.lines, set: r.typeset, boxes: boxes.length, lit }; })()""")
+        C(not f["gpu"] and f["lines"] >= 4 and f["boxes"] >= 1 and f["lit"] > 1000 and f["set"] <= 3, f"river {name}: without WebGL the kept lines are bent on canvas", f)
+        # the other motions and looks
+        for label, patch in (("reverse", {"sunRiverMotion": "reverse"}), ("left to right", {"sunRiverMotion": "classic"}), ("as spoken", {"sunRiverMotion": "follow", "sunRiverRead": "spoken"}),
+                             ("exits", {"sunRiverRead": "ahead", "sunRiverExits": 1, "sunRiverExit": "dissolve"}), ("live energy", {"sunRiverExits": 0, "ripple": .6, "shimmer": .5, "glow": .5, "entrance": "fade"}),
+                             ("cel letters", {"ripple": 0, "shimmer": 0, "glow": 0, "sunLetters": "cel"})):
+            await pg.evaluate("(p) => setP(p)", patch); await pg.wait_for_timeout(700)
+            for at in (.2, .6):
+                r = await pg.evaluate(DRAW, {"at": at, "n": 8})
+                C(r["lines"] >= 1 and r["boxes"] >= 1 and r["check"][1] == 0 and (r["gpu"] or not gl), f"river {name}: {label} at {int(at * 100)}% draws its lines" + ("" if "cel" in label else ", kept ones true to a fresh typesetting"), r)
+        # the river grid dial: 1 the full mapping, 0 a flat page (every line the same size), between them part of the way
+        await pg.evaluate("setP({sunLetters: 'drawn', sunRiverMotion: 'follow', sunRiverRead: 'ahead'})"); await pg.wait_for_timeout(500)
+        SPREAD = """() => { const sc = window.__studio.scene, cv = document.getElementById('cv'), ctx = cv.getContext('2d'), k = cv.width / sc.W;
+          let boxes; for (let i = 0; i < 2; i++) { ctx.setTransform(k, 0, 0, k, 0, 0); boxes = VC.draw(ctx, sc, sc.words[Math.floor(sc.words.length / 3)].s + i / 60); }
+          const h = boxes.filter(b => b.y > 0 && b.y + b.h < sc.H).map(b => b.h); return { n: h.length, spread: Math.max(...h) / Math.min(...h), gpu: SUN.river().gpu, check: SUN.riverCheck(sc, sc.words[Math.floor(sc.words.length / 3)].s + 1 / 60) }; }"""
+        sp = {}
+        for v in (1, .5, 0):
+            await pg.evaluate("(v) => setP({sunRiverBend: v})", v); await pg.wait_for_timeout(500)
+            sp[v] = await pg.evaluate(SPREAD); await pg.wait_for_timeout(250)
+            if v != 1: await pg.screenshot(path=f"{H.OUT}/river_grid{int(v * 100)}_{name}.png")
+        C(sp[0]["n"] >= 4 and sp[0]["spread"] < 1.25 and sp[1]["spread"] > 2 and sp[0]["spread"] < sp[.5]["spread"] < sp[1]["spread"], f"river {name}: the river grid dial runs from a flat page (lines of one size) to the full mapping", {k: round(x["spread"], 2) for k, x in sp.items()})
+        C(all(x["check"][1] == 0 and (x["gpu"] or not gl) for x in sp.values()), f"river {name}: at every setting of the dial the kept lines stay true", sp)
+        if not mob:
+            await pg.evaluate("document.querySelectorAll('#txctl details').forEach(d => d.open = true)"); await pg.wait_for_timeout(300)
+            m = await pg.evaluate("(() => { const m = document.querySelector('#riverMaterial'); return m ? [m.hidden, m.textContent.slice(0, 200), [...m.querySelectorAll('.fxc')].map(c => [c.hidden, c.getAttribute('aria-label') || c.dataset.k || c.className])] : null; })()")
+            C(m and "river grid100%" in m[1] and len(m[2]) == 3 and not any(c[0] for c in m[2]), f"river {name}: the river grid dial sits with text speed and water blend", m)
+        await pg.evaluate("setP({sunRiverBend: 1})")
+        await pg.evaluate("setP({sunLetters: 'drawn', sunRiverMotion: 'original'})"); await pg.wait_for_timeout(700)
+        o = await pg.evaluate("(() => { const sc = window.__studio.scene, cv = document.getElementById('cv'), ctx = cv.getContext('2d'), k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0); return { page: !!sc.riverPage, boxes: VC.draw(ctx, sc, sc.words[40].s + .1).length }; })()")
+        C(not o["page"] and o["boxes"] >= 1, f"river {name}: original keeps its own drawing", o)
+        C(await pg.evaluate("window.__studio.riverSmooth") is False, f"river {name}: paused, the picture is not redrawn at the screen's rate")
+        C(not errs, f"river {name}: no page errors", errs[:3])
+        await b.close()
+
+
+GROUPS = {"box": t_box, "keep": t_keep, "ground": t_ground, "track": t_track, "log": t_log, "selstyle": t_selstyle, "full": t_full, "audio": t_audio, "library": t_library, "looks": t_looks, "follow": t_follow, "themes": t_themes, "words": t_words, "phrasing": t_phrasing, "cards": t_cards, "requests": t_requests, "thumb": t_thumb, "sound": t_sound, "styles": t_styles, "stage": t_stage, "transcript": t_transcript, "timeline": t_timeline, "edit": t_edit, "lines": t_lines, "panels": t_panels, "adds": t_adds, "sunset": t_sunset, "river": t_river, "tidy": t_tidy}
 
 
 async def main(names):

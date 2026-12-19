@@ -2686,8 +2686,14 @@
       }),"sunRiverSpeed");
       const speedNow=textSpeed._eff;
       textSpeed._eff=()=>speedNow()??(P.sunRiverMotion==="classic"?0:1);
+      const riverBend=lined(fxCard("sunRiverBend",{
+        label:"river grid",tip:"How strictly the writing follows the river’s grid. At 0% it lies on a flat page, at 100% it is bent fully onto the water.",
+        min:0,max:1,step:.01,value:P.sunRiverBend==null?1:+P.sunRiverBend,format:x=>Math.round(x*100)+"%",
+        set:(x,g)=>dialSet("sunRiverBend","river grid",x,Math.round(x*100)+"%",g)
+      }),"sunRiverBend");
+      onlyIf(riverBend,()=>P.sunRiverMotion!=="original");
       fmtSec.querySelector("#riverMaterial").append(fxGrid(textSpeed,card("sunRiverMaterial","water blend",
-        "At zero, only perspective affects the text. Raise it to inherit the river’s light, opacity, reflections and ripples.",0,1,.01)));
+        "At zero, only perspective affects the text. Raise it to inherit the river’s light, opacity, reflections and ripples.",0,1,.01),riverBend));
       const desertGrid = landscapeGrid(SUN.desertDials);
       const amazonOn = () => +P.sun === 3;
       const materialKey = /(?:Alpha|Reflect|Crystal)$/;
