@@ -1667,7 +1667,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
    const left=max(0,cx-half),right=min(w,cx+half);
    return {x:(left+right)/2,width:max(0,right-left)};
  }
- const water={channel,wake,flow,mirror,view:v,opacity:mat.Water.opacity,glass:mat.Water.crystal};
+ const water={ribbon:()=>riverRibbon(rows,w),wake,flow,mirror,view:v,opacity:mat.Water.opacity,glass:mat.Water.crystal};
  return {water,L1:[sx*H/540,sy*H/540,630,...unit(gold),1-.65*night],L2:[W*.5,-240,1600,...unit(haze),.95],swc:[W*.5,max(0,h)*H/540],mist:unit(haze),mistA:.18*S.mist,horizon:max(0,h)*H/540,halo:.1}
 }
 
@@ -1797,11 +1797,60 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
   /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */
   // Project the existing timed letter layer, preserving its type, animation
   // and colours. Screen coordinates in the water model use 540 units of height.
+  // Temple's tmRib / tmWarp, using the same straight segments as the bank
+  // polygons. Share one distance per pair of vertices. Walking each bank
+  // independently would join different depths on the inside of a bend.
+  function riverRibbon(rows,width) {
+    const rail=[];
+    // Split at viewport crossings before measuring. At water level both
+    // banks can be far offscreen, which would flatten the visible letters.
+    function add(l,r,y){
+      const left=clamp(l,0,width),right=clamp(r,0,width);
+      const prev=rail[rail.length-1];
+      if(prev && y-prev.y<1e-7)return;
+      // Limit foreshortening as a bank sweeps sideways across a shallow view.
+      const arc=prev ? prev.arc+Math.min(1.3*(y-prev.y),.5*(Math.hypot(left-prev.left,y-prev.y)+
+        Math.hypot(right-prev.right,y-prev.y))) : 0;
+      rail.push({left,right,y,arc});
+    }
+    let prev;
+    for(const {x,b,y} of rows){
+      const left=x-b,right=x+b;
+      if(prev){
+        const cuts=[];
+        for(const [a,z] of [[prev.left,left],[prev.right,right]]){
+          for(const edge of [0,width]){
+            const f=(edge-a)/(z-a);
+            if(f>0 && f<1)cuts.push(f);
+          }
+        }
+        for(const f of cuts.sort((a,b)=>a-b)){
+          add(prev.left+(left-prev.left)*f,prev.right+(right-prev.right)*f,prev.y+(y-prev.y)*f);
+        }
+      }
+      add(left,right,y);
+      if(y>=540)break;
+      prev={left,right,y};
+    }
+    // Forward projection for word bounds, inverse projection for scanlines.
+    function at(key,value){
+      let lo=1,hi=rail.length-1;
+      while(lo<hi){
+        const mid=(lo+hi)>>1;
+        if(rail[mid][key]<value)lo=mid+1;else hi=mid;
+      }
+      const a=rail[lo-1],b=rail[lo],f=(value-a[key])/(b[key]-a[key]);
+      const lerp=k=>a[k]+f*(b[k]-a[k]);
+      const left=clamp(lerp('left'),0,width),right=clamp(lerp('right'),0,width);
+      return {y:lerp('y'),arc:lerp('arc'),x:(left+right)/2,width:right-left};
+    }
+    return {row:y=>at('y',y),along:arc=>at('arc',arc)};
+  }
   const riverCopy = mkc(), riverType = mkc();
   function floatText(ctx, scene, t, boxes, water, inkPass=false) {
     if (!water || !boxes || !boxes.length) return boxes;
     const {width:tw,height:th}=ctx.canvas, pixel=th/540, {W:sw,H:sh}=scene;
-    const {flow,channel,wake,mirror,opacity,glass,view}=water;
+    const {flow,wake,mirror,opacity,glass,view}=water;
     if (riverCopy.width!==tw || riverCopy.height!==th) {
       riverCopy.width=tw; riverCopy.height=th;
     }
@@ -1819,46 +1868,59 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
     const midX=(bounds.x0+bounds.x1)/2, midY=(bounds.y0+bounds.y1)/2;
     const centerY=(view===0?371:view===1?325:240)+(view===0?70:112)*age;
     const span=Math.max(1,bounds.x1-bounds.x0), height=Math.max(1,bounds.y1-bounds.y0);
-    const reach=channel(centerY);
+    const ribbon=water.ribbon(),reach=ribbon.row(centerY);
+    if(reach.width<=0){ctx.restore();return []}
     const size=Math.min((.99+.21*age)*540/sh,reach.width*.85/span,Math.min(164,(510-centerY)*1.65)/height);
     const ys=size*(view===0?.73:view===1?.83:.97);
-    const position=y=>centerY+(y-midY)*ys;
-    const surface=y=>{
-      const bank=channel(y);
-      const scale=Math.min(size*clamp(1+(y-centerY)*.0017,.72,1.31),bank.width*.91/span);
-      const cx=clamp(reach.x*.82+bank.x*.18,bank.x-(bank.width-scale*span)*.5,bank.x+(bank.width-scale*span)*.5);
-      return {cx,scale,bank};
-    };
+    // Each source column keeps its fraction of the visible channel. A source
+    // row travels by distance along the ribbon, including through turns.
+    const position=y=>ribbon.along(reach.arc+(y-midY)*ys).y;
+    const scaleAt=bank=>size*bank.width/reach.width;
+    function shift(bank,reflection){
+      const y=bank.y;
+      const wave=(.85+glass)*Math.sin(y*.48+flow*1.4)+.7*Math.sin(y*.19-flow);
+      return wave+(reflection?3*Math.sin(y*.76+flow*2):0);
+    }
     const mapped=boxes.map(b=>{
-      const y=position(b.y+b.h/2),{cx,scale}=surface(y);
-      return {...b,x:(cx+(b.x-midX)*scale)*sh/540,y:position(b.y)*sh/540,w:b.w*scale*sh/540,h:b.h*ys*sh/540};
+      const top=position(b.y),bottom=position(b.y+b.h);
+      let left=Infinity,right=-Infinity;
+      function include(y){
+        const bank=ribbon.row(y),scale=scaleAt(bank),cx=bank.x+shift(bank,false);
+        left=Math.min(left,Math.max(bank.x-bank.width/2,cx+(b.x-midX)*scale));
+        right=Math.max(right,Math.min(bank.x+bank.width/2,cx+(b.x+b.w-midX)*scale));
+      }
+      include(top);include(bottom);
+      for(let y=top+1;y<bottom;y++)include(y);
+      return {...b,x:left*sh/540,y:top*sh/540,w:Math.max(0,right-left)*sh/540,h:(bottom-top)*sh/540};
     });
     const pad=(scene.S||sh*.06)*.4;
     const first=Math.max(0,Math.floor(position(Math.min(bounds.y0,...boxes.map(b=>b.y))-pad)*pixel));
     const last=Math.min(th,Math.ceil(position(Math.max(bounds.y1,...boxes.map(b=>b.y+b.h))+pad)*pixel));
-    const bottom=position(bounds.y1);
-    function strip(py,y,reflection){
-      const {cx,scale,bank}=surface(py/pixel);
+    const bottom=position(bounds.y1),foot=ribbon.row(bottom).arc;
+    // Invert Temple's strip warp one destination pixel at a time. This
+    // covers each row once, including where the banks converge rapidly.
+    function strip(py,reflection){
+      const bank=ribbon.row((py+.5)/pixel),scale=scaleAt(bank);
       if(scale<=0)return;
-      let dx=(.85+glass)*Math.sin(y*.48+flow*1.4)+.7*Math.sin(y*.19-flow);
-      if(reflection)dx+=3*Math.sin(y*.76+flow*2);
-      const start=Math.max(bank.x-bank.width/2,cx-midX*scale);
-      const end=Math.min(bank.x+bank.width/2,cx+(sw-midX)*scale);
-      if(end<=start)return;
-      const sx=(midX+(start-cx-dx)/scale)*tw/sw;
-      const sy=(midY+(y-centerY)/ys)*th/sh;
-      const left=Math.round(start*pixel),right=Math.round(end*pixel);
-      if(right>left)ctx.drawImage(riverCopy,sx,sy,(end-start)*tw/(scale*sw),Math.max(1,540/(sh*ys)),left,py,right-left,1);
+      const cx=bank.x+shift(bank,reflection);
+      const left=Math.ceil((bank.x-bank.width/2)*pixel);
+      const right=Math.floor((bank.x+bank.width/2)*pixel);
+      if(right<=left)return;
+      const sx=(midX+(left/pixel-cx)/scale)*tw/sw;
+      const arc=reflection?foot-(bank.arc-foot)/.52:bank.arc;
+      const sy=(midY+(arc-reach.arc)/ys)*th/sh;
+      const sample=540/(ys*sh)*(reflection?1/.52:1);
+      ctx.drawImage(riverCopy,sx,sy-sample/2,(right-left)*tw/(pixel*scale*sw),sample,left,py,right-left,1);
     }
     if(mirror && !inkPass){
-      const length=Math.min(55,height*ys*.52);
+      const length=Math.min(55,position(bounds.y1+height*.52)-bottom);
       for(let dy=0;dy<length*pixel;dy++){
         ctx.globalAlpha=.44*mirror*opacity*(1-dy/(length*pixel));
-        strip(Math.round(bottom*pixel)+dy,bottom-dy/(.52*pixel),true);
+        strip(Math.round(bottom*pixel)+dy,true);
       }
     }
     ctx.globalAlpha=opacity;
-    for(let py=first;py<last;py++)strip(py,py/pixel,false);
+    for(let py=first;py<last;py++)strip(py,false);
     if(wake){
       ctx.setTransform(pixel,0,0,pixel,0,0);
       refractWater(ctx,wake);
