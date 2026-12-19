@@ -10,6 +10,9 @@
   "use strict";
   const doc = root.document; if (!doc) return;
   const H = 900, TAU = Math.PI * 2; let W = 1600;
+  /* seen from further back (look key sunZoom, 1 = as made, the meadow only; a public piece asks for it on a tall picture): the
+     frame is Z times as tall and as wide as the world's 900; the world stands at its foot and the added height (OFF) is sky */
+  let Z = 1, HZ = H, OFF = 0;
   const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
   const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -94,13 +97,13 @@
 
   /* ---------- layers: A colour, D light response, F what stands in front of the words (the nearest seed heads) ---------- */
   const mkc = () => doc.createElement('canvas');
-  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), cI = mkc(), view = mkc();
+  const cA = mkc(), cD = mkc(), cF = mkc(), cT = mkc(), cI = mkc(), cO = mkc(), view = mkc();
   let gA = cA.getContext('2d'), gD = cD.getContext('2d');
-  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gI = cI.getContext('2d'), gNull = mkc().getContext('2d');
+  const gF = cF.getContext('2d'), gT = cT.getContext('2d'), gI = cI.getContext('2d'), gO = cO.getContext('2d'), gNull = mkc().getContext('2d');
   let gl = null, RW = 640, RH = 360, OW = 0, OH = 0;
   const want = { resize: true };
   function resize() {
-    RW = Math.max(96, Math.round(W / S.pix)); RH = Math.max(96, Math.round(H / S.pix));
+    RW = Math.max(96, Math.round(W / S.pix)); RH = Math.max(96, Math.round(HZ / S.pix));
     for (const c of [cA, cD, cF]) { c.width = RW; c.height = RH; }
     if (gl) { gl.bindTexture(gl.TEXTURE_2D, TX.scene); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, RW, RH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
     want.resize = false; want.scene = true;
@@ -210,19 +213,40 @@ float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
 float bayer(vec2 p){ ivec2 i=ivec2(mod(p,4.)); int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(b[i.y*4+i.x])/16.; }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+// things: a layer a page may put in the field beside the words (SUN.things), in its own colours. The two lights fall on it, the
+// mist reaches it, the scene's pixels, colour steps and tint cut it as far as "on words" has them, and the nearest seed heads cross it
+// uObjSway (SUN.thingsSway, 0 unless a page sets it): how far the layer goes with the words when the gusts, the cursor's wind and
+// the scene's flow move them (gD: where the words were read from, less where they stand), so a thing can keep with a word
+uniform sampler2D uObj; uniform float uObjOn,uObjSway; vec2 gD;
+vec3 things(vec3 c){
+  if(uObjOn<.5) return c;
+  vec2 ou=v+gD*uObjSway, R=mix(1./uTexel,uRes,uTex*.85), ov=mix(ou,(floor(ou*R)+.5)/R,step(.001,uTex));
+  vec4 ob=texture(uObj,ov); if(ob.a<.004) return c;
+  vec3 al=ob.rgb/max(ob.a,.001); vec2 p=vec2(ov.x*AR,ov.y);
+  float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
+  vec3 oc=mix(al,al*(uAmb*1.6+uL2c.rgb*l2*.9+uL1c.rgb*l1*.28),uLit*.55);
+  float mb=clamp(1.-abs(v.y-uMistY.x)/uMistY.y,0.,1.); oc=mix(oc,uMist.rgb,mb*mb*uMist.a*uLit*.5);
+  if(uTex>0.){
+    float lm=dot(oc,vec3(.299,.587,.114)); vec3 q=mix(vec3(lm),oc,uSat); q*=mix(uTintS,uTintL,smoothstep(0.,.6,lm));
+    q=sqrt(max(q,0.)); q=floor(q*uLevels+.5+(bayer(gl_FragCoord.xy*uRes.x*uTexel.x)-.5)*.4)/uLevels; q*=q; oc=mix(oc,q,uTex);
+  }
+  return mix(c,min(oc,vec3(1.)),ob.a*(1.-texture(uFore,v).a*.6));   // the nearest seed heads cross in front, thinly: a control stays readable
+}
 void main(){
   vec2 sv=vec2(v.x,1.-v.y);                                          // the scene was drawn into a framebuffer: its rows run bottom up
   vec3 bg=texture(uScene,sv).rgb;
   // with texture on the words, they are read through the scene's own making: its flow and boil move them, its grain cuts them
   // into its pixels (toward the scene's pixel size as uTex rises), and at the end its colour steps and tint fall on them too
-  vec2 tv=v, p0=vec2(v.x*AR,v.y);
+  vec2 tv=v, p0=vec2(v.x*AR,v.y); gD=vec2(0.);
   if(uCouple>0.){                                                     // the gusts sway the words; the cursor's wind pushes them
     vec2 w=vec2(vn(p0*2.3+vec2(uT*.55,0.)),vn(p0*2.3+vec2(9.,uT*.4)))-.5, r=p0-uWind.xy;
     tv-=(vec2(uGust*.007+w.x*.007,w.y*.005)+uWind.zw*1.4*exp(-dot(r,r)/.05))*uCouple/vec2(AR,1.);
+    gD=tv-v;
   }
   if(uTex>0.){
     tv+=(vec2(fbm(p0*1.6+uT*.25),fbm(p0*1.6+4.+uT*.25))-.5)*.008*uLiquid*uTex/vec2(AR,1.);
     tv+=(vec2(vn(p0*7.+uStep*3.17),vn(p0*7.+uStep*3.17+9.3))-.5)*uBoil*1.5*uTex/vec2(uRes.y*AR,uRes.y);
+    gD=tv-v;
     vec2 R=mix(1./uTexel,uRes,uTex); tv=(floor(tv*R)+.5)/R;
   }
   vec4 tx=texture(uText,tv); float ia=0.,edge=0.,tone=1.;
@@ -255,7 +279,7 @@ void main(){
                      max(texture(uText,tv+dy).a,texture(uText,tv-dy).a));
     bg=mix(bg,vec3(.048,.025,.073),stroke*min(.88,(uContrast-1.)*.28));
   }
-  if(tx.a<.004&&ia<.004){ o=vec4(bg,1.); return; }
+  if(tx.a<.004&&ia<.004){ o=vec4(things(bg),1.); return; }
   vec2 p=vec2(tv.x*AR,tv.y);
   vec3 alb=tx.rgb/max(tx.a,.001);
   float d1=length(p-uL1.xy)/uL1.z,l1=uL1c.a/(1.+d1*d1), d2=length(p-uL2.xy)/uL2.z,l2=uL2c.a/(1.+d2*d2);
@@ -288,7 +312,7 @@ void main(){
   }
   float fa=texture(uFore,v).a*uDepth;
   float a=tx.a*(1.-uTrans)*(1.-fa);
-  o=vec4(mix(bg,wc,a),1.);
+  o=vec4(things(mix(bg,wc,a)),1.);
 }`;
   const TX = {}, UL = {}, UC = {};
   let prog = null, comp = null, fb = null;
@@ -305,10 +329,10 @@ void main(){
     const tex = (f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return t; };
-    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR); TX.I = tex(gl.LINEAR);
+    TX.A = tex(gl.NEAREST); TX.D = tex(gl.NEAREST); TX.scene = tex(gl.NEAREST); TX.F = tex(gl.NEAREST); TX.T = tex(gl.LINEAR); TX.I = tex(gl.LINEAR); TX.O = tex(gl.LINEAR);
     fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, TX.scene, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.useProgram(prog); gl.uniform1i(gl.getUniformLocation(prog, 'uA'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uD'), 1);
-    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4); gl.uniform1i(gl.getUniformLocation(comp, 'uInk'), 5);
+    gl.useProgram(comp); gl.uniform1i(gl.getUniformLocation(comp, 'uScene'), 2); gl.uniform1i(gl.getUniformLocation(comp, 'uText'), 3); gl.uniform1i(gl.getUniformLocation(comp, 'uFore'), 4); gl.uniform1i(gl.getUniformLocation(comp, 'uInk'), 5); gl.uniform1i(gl.getUniformLocation(comp, 'uObj'), 6);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return true;
   }
@@ -627,7 +651,7 @@ void main(){
   /* the cursor as moving air: it leans the grass, pushes the mist and, in a turn, the flames */
   const STIR = { inside: false, last: null, t: 0, v: [0, 0] }, WIND = { p: [.9, .5], v: [0, 0], c: 0 };
   function stir(fx, fy) {
-    const p = [fx * W / H, fy], n = performance.now() / 1000; STIR.inside = true;
+    const p = [fx * W / HZ, fy], n = performance.now() / 1000; STIR.inside = true;
     if (STIR.last && n - STIR.t < .25) { const dt = Math.max(.008, n - STIR.t); for (let i = 0; i < 2; i++) STIR.v[i] += ((p[i] - STIR.last[i]) / dt - STIR.v[i]) * .35; }
     else STIR.v[0] = STIR.v[1] = 0;
     STIR.last = p; STIR.t = n;
@@ -645,8 +669,8 @@ void main(){
   const WORDS = { boxes: [], seen: new Set(), rings: [] };
   function couple(boxes, scene, jump) {
     if (!S.couple) { WORDS.boxes = []; WORDS.rings.length = 0; WORDS.seen = new Set(); return; }
-    const kx = W / scene.W, ky = H / scene.H, seen = new Set(), B = boxes || [];
-    WORDS.boxes = B.map((b) => ({ x: (b.x + b.w / 2) * kx, y: (b.y + b.h / 2) * ky, w: b.w * kx / 2 }));
+    const kx = W / scene.W, ky = HZ / scene.H, seen = new Set(), B = boxes || [];
+    WORDS.boxes = B.map((b) => ({ x: (b.x + b.w / 2) * kx, y: (b.y + b.h / 2) * ky - OFF, w: b.w * kx / 2 }));
     B.forEach((b, j) => { seen.add(b.i); if (!jump && !WORDS.seen.has(b.i)) WORDS.rings.push({ x: WORDS.boxes[j].x, y: WORDS.boxes[j].y, t0: clock }); });
     WORDS.seen = seen; WORDS.rings = WORDS.rings.filter((r) => clock - r.t0 < 3).slice(-24);
   }
@@ -666,12 +690,13 @@ void main(){
     const src = () => { gD.globalCompositeOperation = 'source-over'; };
     BOIL = 0;
     const g = gA.createLinearGradient(0, 0, 0, Y0 + 24); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
-    gA.fillStyle = g; gA.fillRect(0, 0, W, Y0 + 32); src(); gD.fillStyle = dcol(.34, 0, .5); gD.fillRect(0, 0, W, Y0 + 32);
+    gA.fillStyle = g; gA.fillRect(0, -OFF, W, Y0 + 32 + OFF); src(); gD.fillStyle = dcol(.34, 0, .5); gD.fillRect(0, -OFF, W, Y0 + 32 + OFF);
     const sa = at(STAR) * Math.min(1.4, .3 + .7 * life);
-    if (sa > .01) for (const s of LAY.stars) { if (s.m > sa) continue; const z = Math.max(S.pix, 2.2) * s.z, x = Math.round(s.x * W / z) * z, y = Math.round(s.y * (Y0 - 70) / z) * z;
+    if (sa > .01) for (const s of LAY.stars) { if (s.m > sa) continue; const z = Math.max(S.pix, 2.2) * s.z, x = Math.round(s.x * W / z) * z, y = Math.round((s.y * (Y0 - 70 + OFF) - OFF) / z) * z;
       gA.fillStyle = s.c; gA.fillRect(x, y, z, z); gD.fillStyle = dcol(0, 0, clamp((sa - s.m) * 5) * (.6 + .4 * Math.sin(clock * s.f + s.p)) * s.b); gD.fillRect(x, y, z, z); }
     const cloud = (c, body, litc, o) => { const cw = 400 * c.s, span = W + cw * 1.1, x = ((c.x * span + c.sp * t) % span) - cw * .55;
-      X(x, c.y + 4 * Math.sin(t * .05 + c.x * 9), 0, c.flip ? -c.s : c.s, c.s * c.sy, () => drawCel(c.name, Object.assign({ room: 1, kc: 'r', swap: { cloud: css(body), 'cloud-lit': css(litc) } }, o))); };
+      const cy = OFF && c.y < 290 ? 290 - (290 - c.y) * (290 + OFF * .8) / 290 : c.y;   // the high clouds spread into the added sky
+      X(x, cy + 4 * Math.sin(t * .05 + c.x * 9), 0, c.flip ? -c.s : c.s, c.s * c.sy, () => drawCel(c.name, Object.assign({ room: 1, kc: 'r', swap: { cloud: css(body), 'cloud-lit': css(litc) } }, o))); };
     for (const c of LAY.veils) { const v = mix(skyAt(K, c.y / Y0), [1, 1, 1], .16); cloud(c, v, mix(v, K.f, .12), { glow: .5, kq: .2, fq: 0 }); }
     if (sy < Y0 + 46) { BOIL = b0 * .35; emis(ell(sx, sy, 27, 27, 14), css(mix(K.f, [1, 1, 1], .6)), 1); BOIL = 0; src(); }
     for (const c of LAY.clouds) cloud(c, mix(K.g, K.h, c.yf), mix(mix(K.g, K.b, .6), K.i, c.yf), { glow: .5, kq: .35, fq: 0 });
@@ -686,18 +711,24 @@ void main(){
     src();
     const band = (y0, y1, a, pk = .45) => { for (const [g_, c] of [[gA, K.j], [gD, [.16, .3, .46]]]) { const q = g_.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, rgba(c, 0)); q.addColorStop(pk, rgba(c, a)); q.addColorStop(1, rgba(c, 0)); g_.fillStyle = q; g_.fillRect(0, y0, W, y1 - y0); } };
     band(Y0 - 30, Y0 + 96, .62 * mist, .4);
-    const wpx = WIND.p[0] * H, wpy = WIND.p[1] * H;
+    const wpx = WIND.p[0] * HZ, wpy = WIND.p[1] * HZ - OFF;
     for (const w of LAY.wisps) { const span = W + w.rx * 2.4, wy = w.y + 5 * Math.sin(t * .07 + w.p), x0 = ((w.x * span + w.sp * t) % span) - w.rx * 1.2, x = x0 + WIND.v[0] * H * 2.4 * Math.exp(-((x0 - wpx) ** 2 + (wy - wpy) ** 2) / 67600) + wordLean(x0, wy) * 160;
       const p = mk(ell(x, wy, w.rx, w.ry, 10).map((v, i) => v + (i % 2 ? w.ry * .5 : w.rx * .12) * Math.sin(t * .11 + i * 1.3 + w.p)), 1), a = clamp(w.al * mist * 1.5);
       gA.fillStyle = rgba(K.j, a); gA.fill(p); gD.fillStyle = rgba([.16, .3, .46], a); gD.fill(p); }
     BOIL = b0;
-    const grass = (ly) => { const hz = [.52, .26, 0][ly], amp = [.5, .8, 1][ly], glow = sl * (1 - hz * .3) + hz * .2;
+    /* a page may make some of the grass stand out (SUN.lift(x, layer): x across the picture 0..1; it answers how much, 0..1, or
+       { a, c, w, h, g, m } with a colour of its own (w: how much of it against the sun's) and its own height, glow and share of that colour; the studio sets none): those blades and stalks stand a little taller and take the
+       sun's colour, as a row of a crowd does in a wave. They stay the field's own grass: same drawing, same wind, same grain */
+    const lf = typeof SUN.lift === 'function' ? SUN.lift : null;
+    const grass = (ly) => { const hz = [.52, .26, 0][ly], amp = [.5, .8, 1][ly], glow = sl * (1 - hz * .3) + hz * .2, lw = [.6, .85, 1][ly];
       for (const b of LAY.grass[ly]) {
+        let la = 0, lc = null, lcw = 1, lh = .12, lg = .45, lm = .55; if (lf) { try { const q = lf(b.x / W, ly); if (q) { la = clamp((typeof q === 'number' ? q : +q.a || 0) * lw); lc = q.c || null; lcw = q.w == null ? 1 : clamp(+q.w || 0); if (q.h != null) lh = +q.h || 0; if (q.g != null) lg = +q.g || 0; if (q.m != null) lm = clamp(+q.m || 0); } } catch (e) {} }
+        const sunc = mix(K.f, [1, 1, 1], .35), hot = la > .004 ? (lc ? mix(sunc, lc, lcw) : sunc) : null;
         const sw = (b.k === 's' ? .05 : .075) * R_ * amp * ((gustAt(b.x, t) - .35) * 1.6 + .35 * Math.sin(t * b.fl * 2.1 + b.ph));
         const dx = b.x - wpx, dy = b.y - b.h * .6 - wpy, push = WIND.v[0] * 5 * Math.exp(-(dx * dx + dy * dy) / (230 * 230)) + wordLean(b.x, b.y - b.h * .6);
-        const hzc = (c) => css(mix(c, K.j, hz)), k = b.h / (b.k === 's' ? 300 : 200);
+        const hzc = (c) => css(mix(hot ? mix(c, hot, la * lm) : c, K.j, hz)), k = b.h / (b.k === 's' ? 300 : 200);
         const swap = b.k === 's' ? { stalk: hzc(matRGB('stalk')), seed: hzc(matRGB('seed')), 'grass-dry': hzc(matRGB('grass-dry')) } : { grass: hzc(matRGB(b.mat)) };
-        const put = () => X(b.x, b.y, b.lean + sw + push, (b.k === 's' ? k : b.wk * (.6 + .22 * k)) * (b.flip ? -1 : 1), k, () => drawCel(b.name, { glow, swap, kc: 'r' }));
+        const put = () => X(b.x, b.y, b.lean + sw + push, (b.k === 's' ? k : b.wk * (.6 + .22 * k)) * (b.flip ? -1 : 1), k * (1 + lh * la), () => drawCel(b.name, { glow: glow + la * lg, swap, kc: 'r' }));
         put();
         if (ly === 2 && b.k === 's') { const a = gA, d = gD; gA = gF; gD = gNull; try { put(); } finally { gA = a; gD = d; } }   // the nearest seed heads also mark where they stand in front of the words
       } src(); };
@@ -947,7 +978,7 @@ void main(){
     if (!S.desert && LAYKEY !== S.seed + ':' + W) layout();
     FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
     gF.setTransform(1, 0, 0, 1, 0, 0); gF.clearRect(0, 0, RW, RH);
-    for (const g of [gA, gD, gF]) g.setTransform(RW / W, 0, 0, RH / H, 0, 0);
+    for (const g of [gA, gD, gF]) g.setTransform(RW / W, 0, 0, RH / HZ, 0, S.desert ? 0 : OFF * RH / HZ);
     windFeel(); BOIL = mv('boil') * 1.5;
     if (S.desert) {
       gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
@@ -959,19 +990,20 @@ void main(){
     gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, RW, RH);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);                       // the scene cannot be read while it is drawn into
     const f1 = (n, x) => gl.uniform1f(U(n), x), f3 = (n, a) => gl.uniform3f(U(n), a[0], a[1], a[2]);
-    f1('AR', W / H); f1('uT', clock); f1('uSeed', S.seed % 97);
-    gl.uniform3f(U('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(U('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
-    gl.uniform3f(U('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(U('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
+    f1('AR', W / HZ); f1('uT', clock); f1('uSeed', S.seed % 97);
+    gl.uniform3f(U('uL1'), R.L1[0] / HZ, (R.L1[1] + OFF) / HZ, R.L1[2] / HZ); gl.uniform4f(U('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
+    gl.uniform3f(U('uL2'), R.L2[0] / HZ, (R.L2[1] + OFF) / HZ, R.L2[2] / HZ); gl.uniform4f(U('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
     f3('uAmb', pal.amb.map((x) => x / mv('shadow'))); f3('uTintS', pal.ts); f3('uTintL', pal.tl); f1('uSat', pal.sat * (M.sat || 1));
     f1('uHalo', R.halo || 0); f1('uTrans', k); gl.uniform1i(U('uKind'), kind); f3('uC1', hue[0]); f3('uC2', hue[1]); f3('uC3', hue[2]);
-    gl.uniform2f(U('uSwC'), R.swc[0] / H, R.swc[1] / H); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key'));
+    gl.uniform2f(U('uSwC'), R.swc[0] / HZ, (R.swc[1] + OFF) / HZ); f1('uSwAmt', S.swirlAmt); f1('uLiquid', mv('liquid')); f1('uLevels', mv('levels')); f1('uKey', mv('key'));
     f1('uVeil', .02 * (Math.min(S.swirlAmt, 2) + Math.max(0, S.swirlAmt - 2) * .35)); f1('uBlow', S.blow);
     windTick(); gl.uniform4f(U('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  function wordsPass(tw, th, k) {
+  function wordsPass(tw, th, k, obj) {
     if (view.width !== tw || view.height !== th) { view.width = tw; view.height = th; }
+    if (obj) up(6, TX.O, cO); else { gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, TX.O); }
     up(3, TX.T, cT);
     const mode = LETTERS.indexOf(S.letters), mip = mode === 1 || mode === 4;   // stamped and ember read the letters' smaller copies
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mip) gl.generateMipmap(gl.TEXTURE_2D);
@@ -980,13 +1012,13 @@ void main(){
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
     gl.useProgram(comp); gl.viewport(0, 0, tw, th);
     const pal = PAL[S.palette] || PAL.umber, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6), a = pal.amb.map((x) => x / mv('shadow'));
-    gl.uniform1f(UCo('AR'), W / H); gl.uniform1f(UCo('uDesert'), S.desert ? 1 : 0);
-    gl.uniform3f(UCo('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
-    gl.uniform3f(UCo('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
+    gl.uniform1f(UCo('AR'), W / HZ); gl.uniform1f(UCo('uDesert'), S.desert ? 1 : 0);
+    gl.uniform3f(UCo('uL1'), R.L1[0] / HZ, (R.L1[1] + OFF) / HZ, R.L1[2] / HZ); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
+    gl.uniform3f(UCo('uL2'), R.L2[0] / HZ, (R.L2[1] + OFF) / HZ, R.L2[2] / HZ); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
     gl.uniform3f(UCo('uAmb'), a[0], a[1], a[2]); gl.uniform4f(UCo('uMist'), R.mist[0], R.mist[1], R.mist[2], R.mistA);
-    gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18) / H, .11); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
+    gl.uniform2f(UCo('uMistY'), ((R.horizon || Y0) + 18 + OFF) / HZ, .11 / Z); gl.uniform2f(UCo('uTexel'), 1 / tw, 1 / th); gl.uniform2f(UCo('uScTexel'), 1 / RW, 1 / RH);
     gl.uniform1f(UCo('uLit'), clamp(S.lit, 0, 1)); gl.uniform1f(UCo('uContrast'), S.contrast); gl.uniform1f(UCo('uDepth'), S.depth === 'among' ? 1 : 0);
-    gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
+    gl.uniform1f(UCo('uObjOn'), obj ? 1 : 0); gl.uniform1f(UCo('uObjSway'), obj ? clamp(+SUN.thingsSway || 0) : 0); gl.uniform1f(UCo('uTrans'), k); gl.uniform1f(UCo('uRim'), Math.max(1.5, tw / 760));
     gl.uniform1f(UCo('uCouple'), S.couple); gl.uniform1f(UCo('uGust'), (gustNow() - .4) * S.react); gl.uniform4f(UCo('uWind'), WIND.p[0], WIND.p[1], WIND.v[0], WIND.v[1]);
     gl.uniform1f(UCo('uTex'), clamp(S.wordTex, 0, 1)); gl.uniform1f(UCo('uT'), clock); gl.uniform1f(UCo('uLiquid'), mv('liquid')); gl.uniform1f(UCo('uBoil'), mv('boil'));
     gl.uniform1f(UCo('uStep'), bseed % 997); gl.uniform1f(UCo('uLevels'), mv('levels')); gl.uniform1f(UCo('uSat'), pal.sat * (M.sat || 1));
@@ -1054,7 +1086,7 @@ void main(){
       { const tr = paceSum(scene, videoTime(scene, t)); desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
       return raw(ctx,scene,t);
     }
-    const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
+    const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * (Y0 + OFF) / HZ;
     ctx.save(); const g = ctx.createLinearGradient(0, 0, 0, y0); for (const [l, p] of SKY_STOPS) g.addColorStop(p, css(K[l]));
     ctx.fillStyle = g; ctx.fillRect(0, 0, sw, y0); ctx.fillStyle = css(mix(K.j, [0, 0, 0], .55)); ctx.fillRect(0, y0, sw, sh - y0); ctx.restore();
     return raw(ctx, scene, t);
@@ -1065,9 +1097,12 @@ void main(){
      the wall clock at the look's hold (12 drawings a second at hold 2) and the words at the page's rate; in a render (no clock)
      both follow the recording's time, so a render repeats exactly. */
   let flight = 0;
+  function zoomFor(scene) { const P = scene.P || {}, z = +P.sun === 2 ? 1 : clamp(+P.sunZoom || 1, 1, 2);
+    if (z !== Z) { Z = z; HZ = H * Z; OFF = HZ - H; want.resize = true; LAYKEY = ''; }
+    return Math.round(HZ * scene.W / scene.H); }
   function draw(ctx, scene, t, raw) {
     styleFrom(scene.P || {}, autoAt(scene, t));
-    const cv = ctx.canvas, nW = Math.round(H * scene.W / scene.H);
+    const cv = ctx.canvas, nW = zoomFor(scene);
     if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
     const main = cv.id === 'cv' || (typeof OffscreenCanvas !== 'undefined' && cv instanceof OffscreenCanvas);   // the studio's picture, or a render's frame
     if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw);
@@ -1094,7 +1129,16 @@ void main(){
     if (cel) { if (cI.width !== tw || cI.height !== th) { cI.width = tw; cI.height = th; } gI.setTransform(1, 0, 0, 1, 0, 0); gI.clearRect(0, 0, tw, th); }
     const boxes = raw(cel ? CELX : gT, scene, t);
     couple(boxes, scene, jump || !!turn);
-    wordsPass(tw, th, k);
+    /* a page may bend the words after they are drawn and before they are lit (SUN.warp(canvas, its context, scene); the studio
+       sets none): it redraws the canvas in place. The boxes the field feels stay where the words were set */
+    if (typeof SUN.warp === 'function') { try { SUN.warp(cT, gT, scene); if (cel) SUN.warp(cI, gI, scene); } catch (e) {} }
+    /* things in the field (SUN.things(g, scene, t), set by a page; the studio sets none): drawn with the words' transform on a
+       layer of their own and joined in the words' pass (see `things` in the shader). It returns true when it drew */
+    let obj = false;
+    if (typeof SUN.things === 'function') { if (cO.width !== tw || cO.height !== th) { cO.width = tw; cO.height = th; }
+      gO.setTransform(1, 0, 0, 1, 0, 0); gO.clearRect(0, 0, tw, th); gO.setTransform(T.a * q, T.b * q, T.c * q, T.d * q, T.e * q, T.f * q);
+      try { obj = !!SUN.things(gO, scene, t); } catch (e) { obj = false; } }
+    wordsPass(tw, th, k, obj);
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(view, 0, 0, cv.width, cv.height); ctx.restore();
     return boxes;
   }
@@ -1108,7 +1152,7 @@ void main(){
     if (cv.width < 600 || (!gl && !glInit())) return plain(ctx, scene, t, raw);
     const keep = { lastT, lastNow, clock, wc, flight, turn, W, boxes: WORDS.boxes, rings: WORDS.rings, seen: WORDS.seen };
     try {
-      const nW = Math.round(H * scene.W / scene.H);
+      const nW = zoomFor(scene);
       if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
       if (!Object.keys(CELS).length) bootCels();
       turn = null; clock = t; wc = t * S.wind; flight = t; WORDS.rings = [];
@@ -1140,6 +1184,12 @@ void main(){
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),
+    /* for a page that puts things in the field (the studio uses neither). swayAt(fx, fy): how far the gusts and the cursor's
+       wind now move a word standing at that place of the picture (0..1 across and down), as shares of its width and height;
+       skyOf(p): the sky's colour now, p = 0 at the top of the sky to 1 at the horizon */
+    swayAt(fx, fy) { const ar = W / HZ, rx = fx * ar - WIND.p[0], ry = fy - WIND.p[1], e = 1.4 * Math.exp(-(rx * rx + ry * ry) / .05), c = S.couple || 0;
+      return [((gustNow() - .4) * S.react * .007 + WIND.v[0] * e) * c / ar, WIND.v[1] * e * c]; },
+    skyOf: (p) => css(skyAt(skyNow(SUN.u), clamp(p))),
     fontOf,          // for the tests: the words the field feels
   };
   root.SUN = SUN;
