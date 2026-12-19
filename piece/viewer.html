@@ -34,7 +34,9 @@ body { font: 13px/1.4 var(--font-label-role, ui-sans-serif, system-ui, sans-seri
 /* nothing shows until the picture is ready; then the whole page comes up slowly, already alive */
 #pc { position: fixed; inset: 0; overflow: hidden; display: grid; place-items: center; opacity: 0; transition: opacity 1500ms ease; }
 body.ready #pc { opacity: 1; }
-#stage { position: relative; background: #0b0a09; touch-action: manipulation; margin: calc(-1 * var(--cy, 0px)) calc(-1 * var(--cx, 0px)); flex: none; }
+/* a finger's drag anywhere on the picture is the piece's (19 Dec 2026: "multiple drags that don't register"): the page has nothing to scroll, and where panning was allowed
+   (the title page's cover, the plates) the browser took the drag for a scroll and cancelled it. Two fingers still zoom */
+#stage { position: relative; background: #0b0a09; touch-action: pinch-zoom; margin: calc(-1 * var(--cy, 0px)) calc(-1 * var(--cx, 0px)); flex: none; }
 #cv { display: block; width: 100%; height: 100%; }
 /* the opening: the title and its play mark are painted in the picture (titleDraw); the page keeps them for a reader, unseen, with the name and the credits at the foot */
 #open { position: absolute; inset: 0; display: grid; align-content: end; justify-items: center; gap: 5px; padding: 0 calc(var(--cx, 0px) + 6%) calc(var(--cy, 0px) + env(safe-area-inset-bottom, 0px) + 2.6%); text-align: center; text-shadow: 0 0 6px #000, 0 0 2px #000;
@@ -342,10 +344,12 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const i = r * C + c; tri(w, cnv, m, kx, ky, i, i + 1, i + C + 1); tri(w, cnv, m, kx, ky, i, i + C + 1, i + C); }
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "copy"; g.drawImage(WT, 0, 0); g.restore(); }
   const scenePt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * scene.W, (e.clientY - r.top) / r.height * scene.H]; };
+  /* where this spot of the words came from: a tugged title or caption is caught where it shows, not where it rests (19 Dec 2026: drags on a title still on its way home did not register) */
+  const meshFrom = (p) => { if (!MESH.live) return p; const i = meshNear(p); return [p[0] - (MESH.x[i] - MESH.ox[i]), p[1] - (MESH.y[i] - MESH.oy[i])]; };
   function onWords(e) {
-    if (hasSun() && stage.classList.contains("closed") && TL.boxes && !exiting(performance.now() / 1000)) { const p = scenePt(e), S = scene.S || scene.H * 0.08; return TL.boxes.some((b) => p[0] >= b.x - S * 0.3 && p[0] <= b.x + b.w + S * 0.3 && p[1] >= b.y - S * 0.2 && p[1] <= b.y + b.h + S * 0.2); }   // the title can be tugged too
+    if (hasSun() && stage.classList.contains("closed") && TL.boxes && !exiting(performance.now() / 1000)) { const p = meshFrom(scenePt(e)), S = scene.S || scene.H * 0.08; return TL.boxes.some((b) => p[0] >= b.x - S * 0.3 && p[0] <= b.x + b.w + S * 0.3 && p[1] >= b.y - S * 0.2 && p[1] <= b.y + b.h + S * 0.2); }   // the title can be tugged too
     if (!hasSun() || stage.classList.contains("closed") || (!captions && !au.paused)) return false;
-    let p = scenePt(e); if (MESH.live) { const i = meshNear(p); p = [p[0] - (MESH.x[i] - MESH.ox[i]), p[1] - (MESH.y[i] - MESH.oy[i])]; }       // where this spot of the words came from
+    const p = meshFrom(scenePt(e));
     const S = scene.S || scene.H * 0.08, B0 = wordsBox(), q = au.paused || !BOXS ? 0.2 : 0.8;
     return p[0] >= B0[0] - S * q && p[0] <= B0[2] + S * q && p[1] >= B0[1] - S * q && p[1] <= B0[3] + S * q;
   }
