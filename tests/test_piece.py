@@ -107,7 +107,7 @@ def main():
             pg.goto(base + "/index.html"); pg.wait_for_function("window.__piece && !document.getElementById('go').disabled", timeout=30000)
             ok(pg.inner_text("#oh") == "Test walk" and "min" in pg.inner_text("#oby").lower(), f"{name}: the opening shows the title and the length")
             pg.wait_for_timeout(500); pg.screenshot(path=f"{OUT}/piece-{name}-open.png")
-            # the subtitle and the knob's line of words each lie on a plate like a knob's note; the private sliders show only when asked for
+            # the subtitle and the knob's line of words each lie on a plate like a knob's note; no sliders are on the page
             pg.wait_for_function("window.__piece.plates().length === 2", timeout=6000)
             pl = pg.evaluate("window.__piece.plates()"); ok(len(pl) == 2 and all(p[2] > 40 and p[3] > 8 for p in pl) and pg.evaluate("typeof window.__piece.style.frame") == "function" and pg.evaluate("!document.querySelector('[data-tune]')") and pg.evaluate("window.__piece.tune.fill") > 0, f"{name}: the subtitle and the hint each have a plate, and no sliders show", pl)
             ok(all(u.startswith(base) or u.startswith("data:") or u.startswith("blob:") for u in reqs), f"{name}: every request stays in the piece's folder", [u for u in reqs if not u.startswith(base)][:3])

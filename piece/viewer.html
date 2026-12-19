@@ -455,10 +455,9 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      "the text that says spin me is, alas, almost completely illegible. Can you have both it and the subtitle render inside the
      same type and style as the modal hover object _but_ keep its same font, and still be responsive to the environment?"): the
      note's dark glass, pale edge and pale ink, the title's own face, painted in the words' pass so the field still makes and
-     moves them. TUNE holds what he may want to set by hand ("give me a simple sliders (not for public interface, just to use)
-     to adjust any relevant parameters around border, opacity, size, etc"): the sliders show only with ?tune=1 and keep nothing. */
+     moves them. TUNE holds the plate's measures, set by him with sliders that stood here for an hour
+     (taken out at his word, 18 Dec 2026, 6:22 PM: "remove the temp slider modal and publish"). */
   const TUNE = { fill: 0.46, border: 1.8, edge: 0.47, radius: 0, pad: 0.43, ink: 1, sub: 0.89, hint: 1.07 };   // his values from the sliders, 18 Dec 2026, 5:17 PM ("this looks good")
-  const TUNES = [["fill", "plate opacity", 0, 1, 0.01], ["border", "border width", 0, 5, 0.1], ["edge", "border opacity", 0, 1, 0.01], ["radius", "corner", 0, 30, 0.5], ["pad", "padding", 0, 1.5, 0.01], ["ink", "text opacity", 0.2, 1, 0.01], ["sub", "subtitle size", 0.5, 2, 0.01], ["hint", "hint size", 0.5, 2.5, 0.01]];
   function plate(g, x0, y0, x1, y1, px, a, u) { const p = TUNE.pad * px; if (TUNE.fill <= 0 && TUNE.border <= 0) return; g.save(); g.globalAlpha = a; g.beginPath();
     if (g.roundRect) g.roundRect(x0 - p * 1.25, y0 - p, x1 - x0 + p * 2.5, y1 - y0 + 2 * p, TUNE.radius * u); else g.rect(x0 - p * 1.25, y0 - p, x1 - x0 + p * 2.5, y1 - y0 + 2 * p);
     const kind = PS.markKind(ST.font), dark = `rgba(24,14,40,${TUNE.fill})`, X = x0 - p * 1.25, Y = y0 - p, Wd = x1 - x0 + p * 2.5, Ht = y1 - y0 + 2 * p;
@@ -947,15 +946,6 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
   HINT.t0 = performance.now() / 1000; $("gol").textContent = "play"; $("go").disabled = false;
   /* shown only now, whole: the faces are in, the words are laid out and the field has drawn (18 Dec 2026: "ensure the loading page doesn't glitch through multiple formats, but appears/loads intentionally, maybe a slow fade-in, or waiting until fully ready") */
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
-  if (/[?&]tune=1/.test(location.search)) { const box = document.createElement("div"), out = document.createElement("textarea");
-    box.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:99;background:rgba(20,14,30,.88);color:#f6efe4;font:11px/1.3 ui-monospace,monospace;padding:8px 10px;border:1px solid #f6efe4;border-radius:6px;display:grid;gap:3px;width:250px;-webkit-user-select:text;user-select:text";
-    out.readOnly = true; out.rows = 3; out.style.cssText = "width:100%;font:10px ui-monospace,monospace;background:#0b0a09;color:#f6efe4;border:1px solid #665;resize:none;-webkit-user-select:text;user-select:text";
-    const show = () => { out.value = JSON.stringify(TUNE); };
-    for (const [k, name, lo, hi, st] of TUNES) { const l = document.createElement("label"), r = document.createElement("input"), n = document.createElement("span"); l.style.cssText = "display:grid;grid-template-columns:92px 1fr 34px;gap:6px;align-items:center";
-      r.type = "range"; r.min = lo; r.max = hi; r.step = st; r.value = TUNE[k]; r.dataset.tune = k; n.textContent = TUNE[k]; l.append(name, r, n); box.append(l);
-      r.oninput = () => { TUNE[k] = +r.value; n.textContent = r.value; show(); dirty = true; }; }
-    for (const ev of ["pointerdown", "click", "keydown"]) box.addEventListener(ev, (e) => e.stopPropagation());
-    show(); box.append("settings (copy these back):", out); document.body.append(box); }
   window.__piece = { tune: TUNE, plates: () => TL.plates || [], vis: VIS, begin, jiggle, titleBoxes: () => TL.boxes || [], hint: HINT, puff: () => PUFF, exit: EXIT, get go() { return goBall; }, get eye() { return eyeBall; }, get play() { return playBall; }, eyeState: EYE, pk: PK, blink, get scene() { return scene; }, get state() { return JSON.parse(JSON.stringify(ST)); }, get fx() { return FX; }, get music() { return music; }, style: PS, waiting: () => au.paused && !stage.classList.contains("closed") && HELD == null, wheels, pad, reset, get faces() { return faces; }, get pull() { return tugBall; }, things: () => BALLS().concat(FLATS()).length, get wave() { return wave; }, tug: TUG, mesh: { get live() { return MESH.live; }, get held() { return MESH.held; }, get far() { let f = 0; for (let i = 0; i < (MESH.x || []).length; i++) f = Math.max(f, Math.hypot(MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i])); return f; }, at: (x, y) => { if (!meshOK()) return [0, 0]; const i = meshNear([x, y]); return [MESH.x[i] - MESH.ox[i], MESH.y[i] - MESH.oy[i]]; }, get inside() { for (let i = 0; i < (MESH.x || []).length; i++) if (MESH.x[i] < -0.01 || MESH.y[i] < -0.01 || MESH.x[i] > MESH.W + 0.01 || MESH.y[i] > MESH.H + 0.01) return false; return true; } }, get held() { return HELD; }, wordsBox, get captions() { return captions; }, recT, piece: PIECE, title: () => titleLay(), dnd: DND, grass: GR, wave2: WAVE, waveNow, get moff() { return MOFF; }, seek: SEEK, knobs: KA, flip: LBA, styleOn, lift, dnc: DNC, dial: (x, y) => { pad.set(x, y); ST.dials.weather = x; ST.dials.matter = y; apply(); }, frameErr: () => frame.err || "" };
 })();
 </script>
