@@ -1145,6 +1145,23 @@ void main(){
 function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false},touches=[]){
  const {sin,cos,pow,floor,abs,max,min,PI}=Math, tau=2*PI;
  const sat=x=>min(1,max(0,x)), ease=x=>sat(x)**2*(3-2*sat(x)), blend=(x,y,f)=>x+(y-x)*f;
+ // One gentle lift and release per pass. Blend nearby samples so a change
+ // in direction cancels smoothly instead of switching between impulses.
+ const brush=touches.filter(p=>p.age<.77).map(p=>({...p,
+   lift:p.strength*ease(p.age/.12)*(1-ease((p.age-.12)/.59)),
+   trail:p.strength*ease((p.age-.046)/.14)*(1-ease((p.age-.186)/.58))
+ }));
+ function rustle(points,x,y,radius,delay){
+   let dx=0,dy=0,total=0;
+   for(const p of points){
+     const d2=(p.x-x)**2+(p.y-y)**2;
+     if(d2>=radius*radius)continue;
+     const w=(p.lift+(p.trail-p.lift)*delay)*(1-d2/(radius*radius))**2;
+     dx+=p.vx*w;dy+=p.vy*w;total+=w;
+   }
+   const scale=1/Math.sqrt(1+total*total);
+   return [dx*scale,dy*scale];
+ }
  function rand(i,j=0){let k=Math.imul(i,374761393)+Math.imul(j+S.seed,668265263)|0;k=Math.imul(k^k>>>13,1274126177);return ((k^k>>>16)>>>0)/4294967296}
  const mix=(a,b,f)=>a.map((c,i)=>blend(c,b[i],f)), css=c=>'rgb('+c.map(Math.round).join(',')+')', unit=c=>c.map(x=>x/255);
  const colors=amazon.colors??=['524279 ffa580 072837 15605a a6bf65 134253 fff2ab','197994 ffe7af 062932 117357 b7d457 086872 fff9cd','453169 ff8153 141836 185456 c69849 253659 ffdb80','060d29 536296 040e23 10314a 448388 101b40 bbeaff'].map(s=>s.split(' ').map(h=>h.match(/../g).map(x=>parseInt(x,16))));
@@ -1482,28 +1499,14 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
    const stone=mat.Fig.crystal, start=top-(ht>0?ht:(.35+.52*r(31))*B);
    const height=y-start, R=B*(ht?.75:.49), phase=r(1)*tau;
    const visibility=fade*ease((B-10)/14)*mat.Fig.opacity;
-   // Local elastic response. A loose tip follows the pointer more than
-   // a bound section. Phase delay increases along the length of the root.
-   const gusts=!touches.length?touches:touches.filter(p=>p.age<1.22 && p.y>start-100 && p.y<y+110 &&
-     abs(p.x-X)<100+B*(2+S.sunFigReach));
+   // Loose roots follow the foliage a few frames later.
+   const gusts=!brush.length?brush:brush.filter(p=>p.y>start-75 && p.y<y+75 &&
+     abs(p.x-X)<75+B*(2+S.sunFigReach));
    function sway(x,y,f,looseness,strand){
      if(!gusts.length||f<=0||looseness<=0)return [x,y];
-     let strongest=0,dx=0,dy=0;
-     const reach=49+min(64,B*.77);
-     for(const p of gusts){
-       const d2=(x-p.x)**2+(y-p.y)**2;
-       if(d2>=reach*reach)continue;
-       const age=p.age-.053*f;
-       if(age<0)continue;
-       const force=p.strength*(1-d2/(reach*reach))**2*Math.exp(-3.5*age)*ease((1.22-p.age)*3)*ease(age*28);
-       if(force<=strongest)continue;
-       strongest=force;
-       const phase=age*(10+4*r(470+strand)+4*stone);
-       const amp=force*min(37,B*.81)*looseness*(1-.47*stone);
-       dx=amp*(p.vx*cos(phase)+p.vy*.38*sin(phase));
-       dy=amp*(p.vy*.49*cos(phase)+p.vx*.14*sin(phase));
-     }
-     return [x+dx,y+dy];
+     const [dx,dy]=rustle(gusts,x,y,31+min(37,B*.48),sat(f));
+     const amp=min(3.2,B*.065)*looseness*(1-.47*stone)*(.85+.15*r(470+strand));
+     return [x+amp*dx,y+amp*.38*dy];
    }
    const bark=mix(mix(ink,gold,.32),iceRGB[id&3],stone);
    const edge=css(mix(bark,gold,.56+.4*mat.Fig.reflect));
@@ -1723,23 +1726,15 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
    }else building(kind,X,top,B,id,ht,side,fade,fog);
  }
  use('Leaf');
- // Local damped bend with a slightly delayed swing in the lianas.
- // Keep the trunk rooted and the tower and strangler supports stationary.
- let bendX=0,bendY=0,lag=0;
- if(touches.length && B>6){
-   let best=0;
-   const reach=52+min(B,125);
-   for(const p of touches){
-     const dx=p.x-X,dy=p.y-top;
-     if(abs(dx)>reach||abs(dy)>reach||p.age>1)continue;
-     const weight=p.strength*sat(1-(dx*dx+dy*dy)/(reach*reach))**2*Math.exp(-3.9*p.age)*(1-p.age*p.age);
-     if(weight<=best)continue;
-     best=weight;
-     const phase=p.age*(13+5*r(405)),push=weight*min(26,B*.36);
-     bendX=push*(p.vx*cos(phase)+.28*p.vy*sin(phase));
-     bendY=push*(.55*p.vy*cos(phase)+.21*sin(phase*1.7));
-     lag=push*(p.vx+.26*p.vy)*sin(phase)*1.6;
-   }
+ // Keep the trunk almost still. The lighter outer leaves take most of
+ // the motion, independently of the broader storm wind.
+ let bendX=0,bendY=0,lag=0,leafX=0,leafY=0;
+ if(brush.length && B>6){
+   const [dx,dy]=rustle(brush,X,top-.22*B,32+min(B*.63,46),.22*r(405));
+   const amount=min(2.2,B*.052);
+   leafX=amount*dx;leafY=amount*.44*dy;
+   bendX=leafX*.16;bendY=leafY*.12;
+   lag=leafX*.64;
  }
  if(rain && wind){
    const push=slant*rain*min(68,B)*(.35+.22*sin(rt*3.4+X*.011+n*.18));
@@ -1760,7 +1755,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
      const crown=amazon.small[id&15];
      g.save();g.translate(X,top);g.scale(B,B);
      g.globalAlpha=a;g.fillStyle=ground;g.fill(crown);
-     g.translate(-.1,-.26);g.scale(.82,.81);
+     g.translate(-.1+leafX/B,-.26+leafY/B);g.scale(.82,.81);
      g.fillStyle=L;g.fill(crown);
      if(leaf.reflect){g.globalAlpha=a*leaf.reflect;g.fillStyle=mist;g.fill(crown)}
      g.restore();
@@ -1774,7 +1769,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
  rect(ground,fade,X-B*.135,top,B*.27,y-top);
  g.save();g.translate(X,top);g.scale(B,B*(high?1:.86)*(1+S.sunWild*(r(88)-.5)*.55));g.globalAlpha=fade*alpha;
  const paths=amazon.leaves[id&15];
- g.fillStyle=ground;g.fill(paths[0]);g.fillStyle=fringe;g.fill(paths[1]);
+ g.fillStyle=ground;g.fill(paths[0]);
+ if(leafX||leafY)g.translate(.42*leafX/B,.42*leafY/B);
+ g.fillStyle=fringe;g.fill(paths[1]);
+ if(leafX||leafY)g.translate(.58*leafX/B,.58*leafY/B);
  g.fillStyle=L;g.fill(paths[2]);
  if(leaf.reflect){g.globalAlpha=fade*alpha*leaf.reflect;g.fillStyle=mist;g.fill(paths[2])}
  if(B>16 && (!preview||B>30)){
