@@ -302,6 +302,7 @@ def setup(_=None):
     except ImportError:
         sh([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "faster-whisper"])
     setup_fonts_and_browser()
+    setup_deep_filter()
     mb = os.path.join(MODEL_DIR, "model.bin")
     if os.path.exists(mb) and os.path.getsize(mb) > 2e8:
         log("setup ok (model cached)")
@@ -369,7 +370,7 @@ def load16(out):
 # (GregorR/rnnoise-models; the model files are not subject to copyright). On Behnam's car and wind recordings it lowered the
 # noise between words by 10-17 dB without hurting transcription (Whisper agreed with the transcript as well or better).
 RNN_MODEL = os.path.join(HERE, "models", "sh.rnnn")
-CLEAN_LEVELS = ("off", "light", "full")
+CLEAN_LEVELS = ("off", "light", "full", "deep")
 
 
 def clean_chain(level):
@@ -385,10 +386,166 @@ def clean_chain(level):
     return None
 
 
-def clean_audio(src, level, dest, extra=()):
-    """Write SRC with noise reduction LEVEL to DEST (format from its extension; EXTRA = output options such as codec and bitrate)."""
+def clean_audio(src, level, dest, extra=(), words=None):
+    """Write SRC with noise reduction LEVEL to DEST (format from its extension; EXTRA = output options such as codec and bitrate).
+    WORDS (timed) let the deep level also turn down mic blasts between words."""
+    if level == "deep":
+        return deep_clean(src, dest, extra, words)
     chain = clean_chain(level)
     sh(["ffmpeg", "-v", "error", "-y", "-i", src, "-vn", *(["-af", chain] if chain else []), *extra, dest])
+    return dest
+
+
+# The deep level: DeepFilterNet3 (Schröter, Rosenkranz, Escalante-B., Maier, Interspeech 2023), run through the project's own
+# prebuilt `deep-filter` program (MIT/Apache-2.0, the model is inside it), then blast ducking. On Behnam's "No one knows how it
+# works" (breath blasts on the mic, 9-14 dB over the voice) the blasts ended 33-61 dB under the voice, against 6-30 dB with Full
+# (trial of 19 Dec 2026, on a 10 s stretch of the 32 kbps listening copy). It runs at about 0.13x real time on 4 CPUs.
+DEEP_VERSION = "0.5.6"
+DEEP_URL = "https://github.com/Rikorose/DeepFilterNet/releases/download/v{v}/deep-filter-{v}-{target}"
+DEEP_SHA256 = {
+    "x86_64-unknown-linux-musl": "70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da",
+    "aarch64-unknown-linux-gnu": "14e02a1c0028f3ca0bdf83b62b3336e56ba0556894ef295a95e8573f06557166",
+    "aarch64-apple-darwin": "4601e7f4e4c03e59a4c5b5000216ef3add3e808799cfccd95e14e83ea4611081",
+    "x86_64-apple-darwin": "d3be84003acb7c23e738ad7f70a158ec779a8d233a82e7fa3e717d112eb5b50f",
+}
+DEEP_DIR = os.path.expanduser("~/.cache/voicecap/deep-filter")
+DUCK_OVER = 3.0   # a blast: sound outside the words more than this many dB over the median word peak (in the original)
+DUCK_CUT = 20.0   # how far a blast is turned down, in dB
+
+
+def _deep_target():
+    import platform
+    m = platform.machine().lower()
+    arch = "aarch64" if m in ("arm64", "aarch64") else "x86_64" if m in ("x86_64", "amd64") else None
+    tail = {"linux": {"x86_64": "unknown-linux-musl", "aarch64": "unknown-linux-gnu"}, "darwin": {"x86_64": "apple-darwin", "aarch64": "apple-darwin"}}
+    t = tail.get(sys.platform.rstrip("0123456789"), {}).get(arch)
+    return f"{arch}-{t}" if t else None
+
+
+def deep_filter_bin():
+    """Path of the deep-filter program, or None: $VC_DEEP_FILTER, the copy `setup` keeps (checksum verified when installed), or one on PATH."""
+    env = os.environ.get("VC_DEEP_FILTER")
+    if env:
+        return env if os.path.exists(env) else None
+    p = os.path.join(DEEP_DIR, f"deep-filter-{DEEP_VERSION}")
+    return p if os.path.exists(p) else shutil.which("deep-filter")
+
+
+def setup_deep_filter():
+    """Fetch the deep-filter program for this machine once, refusing a file whose SHA-256 is not the pinned one. False = not available."""
+    if deep_filter_bin():
+        return True
+    target = _deep_target()
+    if target not in DEEP_SHA256:
+        log(f"deep level: no prebuilt deep-filter for this machine ({sys.platform}); Light and Full still work")
+        return False
+    os.makedirs(DEEP_DIR, exist_ok=True)
+    tmp = os.path.join(DEEP_DIR, "dl")
+    if subprocess.run(["curl", "-sSfL", "-o", tmp, DEEP_URL.format(v=DEEP_VERSION, target=target)]).returncode:
+        log("deep level: download of deep-filter failed (github.com unreachable?); Light and Full still work")
+        return False
+    if hashlib.sha256(open(tmp, "rb").read()).hexdigest() != DEEP_SHA256[target]:
+        os.remove(tmp)
+        sys.exit("checksum mismatch on deep-filter; refusing to use it")
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, os.path.join(DEEP_DIR, f"deep-filter-{DEEP_VERSION}"))
+    log("deep-filter installed")
+    return True
+
+
+def _voiced_frac(m, sr, i0, i1, N):
+    """Share of the 50 ms frames i0..i1 of M that carry a pitch (75-300 Hz): the autocorrelation of the 150-3500 Hz band has a
+    peak over 0.5 at a pitch period."""
+    hits = 0
+    for i in range(i0, i1):
+        f = m[max(0, i * N - N // 2):(i + 1) * N + N // 2]
+        F = np.fft.rfft(f * np.hanning(len(f)), 2 * len(f))
+        hz = np.fft.rfftfreq(2 * len(f), 1 / sr)
+        F[(hz < 150) | (hz > 3500)] = 0
+        ac = np.fft.irfft(np.abs(F) ** 2)[:len(f)]
+        hits += ac[0] > 0 and (ac[sr // 300:sr // 75].max() / ac[0]) > 0.5
+    return hits / max(1, i1 - i0)
+
+
+def blast_gain(orig, sr, words, over=DUCK_OVER, cut=DUCK_CUT):
+    """Per-sample gain that turns down mic blasts (breath or wind hitting the microphone) by CUT dB, and the stretches it found
+    as (start, end) seconds. A blast is a run of 50 ms frames of the ORIGINAL sound (mono) that is louder than the median word
+    peak by OVER dB, lies outside every timed word (50 ms of margin) and carries no pitch. Sound inside a word is never touched,
+    and neither is pitched sound outside one: word times can be late, and a word can be missing from the transcript."""
+    N = int(0.05 * sr); n = len(orig) // N
+    words = [w for w in (words or []) if w.get("e", 0) > w.get("s", 0)]
+    if n < 4 or not words:
+        return np.ones(len(orig), np.float32), []
+    lv = 10 * np.log10((orig[:n * N].reshape(n, N) ** 2).mean(1) + 1e-13)
+    peaks = [lv[int(w["s"] * sr / N):int(w["e"] * sr / N) + 1].max() for w in words if int(w["s"] * sr / N) < n]
+    if not peaks:
+        return np.ones(len(orig), np.float32), []
+    t = (np.arange(n) + 0.5) * N / sr
+    inw = np.zeros(n, bool)
+    for w in words:
+        inw |= (t >= w["s"] - 0.05) & (t <= w["e"] + 0.05)
+    hot = (lv > np.median(peaks) + over) & ~inw
+    g = np.zeros(n); hits = []
+    i = 0
+    while i < n:
+        if not hot[i]:
+            i += 1; continue
+        j = i
+        while j < n and hot[j]:
+            j += 1
+        if _voiced_frac(orig, sr, i, j, N) < 0.3:
+            a, b = max(0, i - 1), min(n, j + 1)  # one frame of margin each side, never into a word
+            while a < i and inw[a]: a += 1
+            while b > j and inw[b - 1]: b -= 1
+            g[a:b] = -cut; hits.append((round(a * N / sr, 2), round(b * N / sr, 2)))
+        i = j
+    gs = np.convolve(g, np.ones(3) / 3, "same")  # ramps of about 100 ms, so no step is heard
+    gs[inw] = 0  # and a ramp is over before a word's margin begins
+    gain = 10 ** (np.interp(np.arange(len(orig)), (np.arange(n) + 0.5) * N, gs) / 20)
+    return gain.astype(np.float32), hits
+
+
+def _wav_read(path):
+    import wave
+    with wave.open(path) as w:
+        ch, sr = w.getnchannels(), w.getframerate()
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
+    return x.reshape(-1, ch), sr
+
+
+def _wav_write(path, x, sr):
+    import wave
+    with wave.open(path, "wb") as w:
+        w.setnchannels(x.shape[1]); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+
+
+def deep_clean(src, dest, extra=(), words=None):
+    """SRC through DeepFilterNet3, then blast ducking when timed WORDS are given, then back to a speaking level, written to DEST.
+    The blasts are found in the original and turned down in the cleaned sound."""
+    exe = deep_filter_bin()
+    if not exe:
+        sys.exit("the deep level needs the deep-filter program: run `python3 tools/notes.py setup` (it is fetched from github.com once)")
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        sh(["ffmpeg", "-v", "error", "-y", "-i", src, "-vn", "-ar", "48000", "-c:a", "pcm_s16le", f"{td}/in.wav"])
+        r = subprocess.run([exe, "-D", "-o", f"{td}/out", f"{td}/in.wav"], capture_output=True, text=True)
+        if r.returncode or not os.path.exists(f"{td}/out/in.wav"):
+            sys.exit("deep-filter failed: " + (r.stderr or r.stdout)[-400:])
+        y, sr = _wav_read(f"{td}/out/in.wav")
+        hits = []
+        if words:
+            x, _ = _wav_read(f"{td}/in.wav")
+            gain, hits = blast_gain(x.mean(1), sr, words)
+            n = min(len(gain), len(y))
+            y = y[:n] * gain[:n, None]
+        want = int(round(probe(f"{td}/in.wav")[0] * sr))
+        if 0 < want - len(y) < sr:  # deep-filter drops the last few milliseconds; the copy keeps the recording's length
+            y = np.concatenate([y, np.zeros((want - len(y), y.shape[1]), np.float32)])
+        _wav_write(f"{td}/duck.wav", y, sr)
+        # the blasts were the loudest thing in the recording; with them down, the voice is brought back to the master's level
+        sh(["ffmpeg", "-v", "error", "-y", "-i", f"{td}/duck.wav", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", *extra, dest])
+    log(f"deep: {len(hits)} blast{'s' * (len(hits) != 1)} turned down" + (": " + ", ".join(f"{a}-{b}" for a, b in hits[:12]) if hits else ""))
     return dest
 
 

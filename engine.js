@@ -45,7 +45,7 @@
     linger: 0, ripple: 0, sway: 0, shimmer: 0, glow: 0,
     fillers: "hide", edits: {}, thEdits: {}, thOff: [],
     adds: {},  // words added in the studio: {place: {id, w, s, e}}, place = the word's index once they are in (expand)
-    denoise: "auto",  // the recording's sound: "auto" (the recommended level), "off", "light" or "full" (noise-reduced copies)
+    denoise: "auto",  // the recording's sound: "auto" (the recommended level), "off", "light", "full" or "deep" (noise-reduced copies)
     cards: 0,  // 1 = a small card with a glossary term's definition at its first appearance (verified terms)
     marks: {},  // per word: "strike" | "accent" | "tag" (also typed inline: ~~just~~, ^myth^, [DIG HERE])
     // Via Voce stage (viavoce.js): 1 = slides, images, video, tetris and a caption plate around the captions
