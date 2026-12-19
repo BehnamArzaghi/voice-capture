@@ -126,6 +126,14 @@ def main():
                 tg = [pg.evaluate("__piece.mesh.live"), pg.evaluate("__piece.go.goo")]; pg.mouse.up(); pg.wait_for_timeout(200)
                 ok(tg[0] and abs(tg[1]["x"]) < 0.5 and abs(tg[1]["y"]) < 0.5, f"{name}: the title can be tugged and the knob stays as it is", tg)
                 pg.wait_for_timeout(1500)
+                # a release the knob never hears (19 Dec 2026, a trackpad: "a click/drag that is too quick becomes sticky and the mouse won't release"): the browser reports a move with no button and no pointerup reaches the knob
+                cdp = ctx.new_cdp_session(pg); mv = lambda kind, x, y, held: cdp.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left" if held or kind != "mouseMoved" else "none", "buttons": held, "clickCount": 0 if kind == "mouseMoved" else 1})
+                mv("mouseMoved", gb[0], gb[1], 0); mv("mousePressed", gb[0], gb[1], 1); mv("mouseMoved", gb[0] + 5, gb[1], 1); mv("mouseMoved", gb[0] + 10, gb[1], 1)
+                sh = [pg.evaluate("__piece.mesh.held"), pg.evaluate("__piece.go.goo.held")]; mv("mouseMoved", gb[0] + 11, gb[1] + 1, 0)
+                for k in range(5): mv("mouseMoved", gb[0] + 11 - 4 * k, gb[1] + 60 - 12 * k, 0); pg.wait_for_timeout(30)      # the pointer comes back over the knob with nothing held
+                sl = [pg.evaluate("__piece.mesh.held"), pg.evaluate("__piece.go.goo.held"), pg.evaluate("__piece.exit.t0 == null && document.getElementById('stage').classList.contains('closed')")]
+                ok(sh[0] and sh[1] and not sl[0] and not sl[1] and sl[2], f"{name}: a short pull of the knob whose release is never heard lets go at the first move with no button, and begins nothing", [sh, sl])
+                pg.wait_for_function("!__piece.mesh.live", timeout=60000)
             else:      # a finger: the browser must leave the drag to the piece (19 Dec 2026: "multiple drags that don't register"; a mouse never meets the page's touch-action)
                 tbx = pg.evaluate("(() => { const s = __piece.scene, c = document.getElementById('cv').getBoundingClientRect(), b = __piece.titleBoxes()[0]; return [c.left + (b.x + b.w / 2) * c.width / s.W, c.top + (b.y + b.h / 2) * c.height / s.H]; })()")
                 cdp = ctx.new_cdp_session(pg); tp = lambda kind, x=None, y=None: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if x is None else [{"x": x, "y": y, "id": 1}]})

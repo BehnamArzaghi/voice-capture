@@ -336,7 +336,7 @@
       const step = (now) => { const u = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - u, 3); d = [a[0] + (home[0] - a[0]) * e, a[1] + (home[1] - a[1]) * e]; draw(); wake(); o.onInput(...value()); roll = u < 1 ? requestAnimationFrame(step) : 0; };
       roll = requestAnimationFrame(step); }
     el.addEventListener("pointerdown", (e) => { if (e.button) return; stopRoll(); const p = ptr(e); drag = { p, d: d.slice(), moved: false, log: [[p, performance.now()]], c: [e.clientX, e.clientY] }; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); });
-    el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; return; }
+    el.addEventListener("pointermove", (e) => { if (!drag) return; if (e.pointerType !== "touch" && !(e.buttons & 1)) { drag = null; gooFree(); return; }
       const p = ptr(e); if (!drag.moved && Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) < 0.04) return; drag.moved = true; drag.log.push([p, performance.now()]); if (drag.log.length > 6) drag.log.shift();
       setDisc([drag.d[0] + p[0] - drag.p[0], drag.d[1] + p[1] - drag.p[1]], true);
       if (GOO) { const k = SIZE / el.getBoundingClientRect().width; gooPull((e.clientX - drag.c[0]) * k, (e.clientY - drag.c[1]) * k); } });
