@@ -57,7 +57,7 @@
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
     sunRipples: 1, sunHeight: 1, sunSpeed: 1,
-    sunText: "screen", sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
+    sunText: "screen", sunRiverPath: null, sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
     sunFigCover: 0.52, sunFigAge: 0.47, sunFigRate: 0.52,
     sunFigRoots: 0.52, sunFigGirth: 1, sunFigWrap: 1.65,
     sunFigReach: 1.7, sunSkyAlpha: 1, sunSkyReflect: 0.04,
@@ -617,7 +617,7 @@
     return out;
   }
   /* a stretch's look: its own recipe, with what belongs to the recording (word edits, themes, marks, format, slides) kept */
-  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunArrangement", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
+  const PER_RECORDING = ["edits", "thEdits", "thOff", "marks", "aspect", "deck", "deckOn", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunArrangement", "sunRiverPath", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];
   function spanParams(P, sp, k) {
     const out = params(sp.look);
     PER_RECORDING.forEach((key) => { if (P[key] !== undefined) out[key] = P[key]; });

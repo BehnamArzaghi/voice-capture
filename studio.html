@@ -322,11 +322,11 @@
 <div class="blocker" id="blocker" style="display:none"></div>
 <script src="config.js?v=81"></script>
 <script src="shared.js?v=81"></script>
-<script src="engine.js?v=81"></script>
+<script src="engine.js?v=82"></script>
 <script src="viavoce.tokens.js?v=81"></script>
 <script src="viavoce.js?v=81"></script>
 <script src="glyphs.js?v=81"></script>
-<script src="sunset.js?v=81"></script>
+<script src="sunset.js?v=82"></script>
 <script>
 const INITIAL = {};
 const D = window.VCDrive, AID = new URLSearchParams(location.search).get("id") || "";
@@ -364,8 +364,8 @@ function setP(patch, record = true) {
   if (record) pushHist();
   P = Object.assign({}, P, patch); syncUI(); rebuild();
 }
-const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunArrangement", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];  // per-recording settings: kept when the look changes, never saved in a look
-const kept = () => ({ snd: P.snd, edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, styles: P.styles, sunKeys: P.sunKeys, sunAuto: P.sunAuto, sunArrangement: P.sunArrangement, sunHolds: P.sunHolds, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd, adds: P.adds });
+const KEEP = ["edits", "thEdits", "thOff", "denoise", "deck", "marks", "vvSeed", "spans", "styles", "sunKeys", "sunAuto", "sunArrangement", "sunRiverPath", "sunHolds", "times", "cuts", "squeeze", "breaks", "punctAdd", "adds", "snd"];  // per-recording settings: kept when the look changes, never saved in a look
+const kept = () => ({ snd: P.snd, edits: P.edits, thEdits: P.thEdits, thOff: P.thOff, denoise: P.denoise, deck: P.deck, marks: P.marks, spans: P.spans, styles: P.styles, sunKeys: P.sunKeys, sunAuto: P.sunAuto, sunArrangement: P.sunArrangement, sunRiverPath: P.sunRiverPath, sunHolds: P.sunHolds, times: P.times, cuts: P.cuts, squeeze: P.squeeze, breaks: P.breaks, punctAdd: P.punctAdd, adds: P.adds });
 function applyPreset(name) { setP(Object.assign(VC.params({ preset: name }), kept())); }
 function diff() {
   const base = VC.params({ preset: P.preset }), out = { preset: P.preset };
@@ -389,6 +389,7 @@ function recipe() {
   if ((P.spans || []).length) d.spans = P.spans;  // stretches in another look (engine.js draws them)
   if ((P.styles || []).length) d.styles = P.styles;
   if ((P.sunKeys || []).length) d.sunKeys = P.sunKeys;  // the evening's hours set on the timeline
+  if (P.sunRiverPath) d.sunRiverPath = P.sunRiverPath;
   if (P.sunArrangement) d.sunArrangement = P.sunArrangement;
   if (Object.keys(P.sunAuto || {}).length) d.sunAuto = P.sunAuto;  // the desert's dials along the video (lines in the day row)
   if (P.sunHolds === "all" || (P.sunHolds || []).length) d.sunHolds = P.sunHolds;  // paragraphs that wait for a tap  // styled words: drawn in line with their own type, colour, size, voice and motion
@@ -572,8 +573,10 @@ function resize(cssOnly) {
   };
   g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
 })();
+let riverNext=0;
 function frame() {
   if (thumbOn && tscene) {
+    if(window.SUN && dirty)SUN.onRiver?.();
     if (dirty) { const k = cv.width / tscene.W; ctx.setTransform(k, 0, 0, k, 0, 0); tboxes = VC.drawThumb(ctx, tscene); dirty = false;
       // on a ground, the scene's parts and the letters' outlines may still be loading at the first drawing: once more shortly after
       if (+tscene.P.sun && !tscene._again) { tscene._again = 1; setTimeout(() => { dirty = true; }, 800); } }
@@ -584,9 +587,18 @@ function frame() {
     if (!au.paused && CU && CU.length) { const c = VC.cutAt(CU, au.currentTime); if (c) au.currentTime = Math.min(c[1] + 0.001, au.duration || c[1]); }
     let sc = scene;
     if (compare) { if (!plainScene) plainScene = VC.buildScene(data, { preset: "Plain", aspect: P.aspect }, measure); sc = plainScene; }
-    const k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0);
-    if (sc.vv && window.VV) VV.media.tick(sc, au.currentTime, !au.paused);
-    boxes = VC.draw(ctx, sc, au.currentTime); dirty = false;
+    // Audio, cuts and transport still tick on every animation frame.
+    // Bound only the expensive Studio picture pass to the scene cadence.
+    const amazon=+sc.P.sun===3 && window.SUN,now=performance.now();
+    if (!amazon || dirty || now>=riverNext) {
+      if(window.SUN){SUN.studio=true;SUN.seeking=dirty && !SUN.riverDraft}
+      if(amazon)riverNext=(now-riverNext>1000/24?now:riverNext)+1000/24;
+      const k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0);
+      if (sc.vv && window.VV) VV.media.tick(sc, au.currentTime, !au.paused);
+      boxes = VC.draw(ctx, sc, au.currentTime);
+      if(window.SUN && dirty)SUN.onRiver?.();
+      dirty = false;
+    }
   }
   if (au.duration) {
     $("time").textContent = `${fmt(au.currentTime)} / ${fmt(au.duration)}`;
@@ -1627,7 +1639,7 @@ window.__studio = { get fixes() { return fixes; }, get fixLog() { return fixLog;
 </script>
 <script src="ui.js?v=81"></script>
 <script src="studio-stage.js?v=81"></script>
-<script src="transcript.js?v=81"></script>
+<script src="transcript.js?v=82"></script>
 <script src="deck.js?v=81"></script>
 <script src="timeline.js?v=81"></script>
 <script src="timing.js?v=81"></script>

@@ -653,7 +653,7 @@
   $("#txc").addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; const t = e.target.closest ? e.target : null, w = t && t.closest(".xw"); if (!w && t && t.closest(".sp,.pa,.bk")) return; hover(w ? +w.dataset.i : -1); });
   $("#txc").addEventListener("pointerleave", () => hover(-1));
   { const st = document.getElementById("stage"); if (st) {
-    st.addEventListener("pointermove", (e) => { if (e.pointerType === "touch" || thumbOn || !scene) return; const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * scene.W, y = ((e.clientY - r.top) / r.height) * scene.H;
+    st.addEventListener("pointermove", (e) => { if (e.pointerType === "touch" || thumbOn || !scene || e.target===LAND.canvas) return; const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * scene.W, y = ((e.clientY - r.top) / r.height) * scene.H;
       const hit = (boxes || []).find((b) => x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y && y <= b.y + b.h); hover(hit ? hit.i : -1); st.style.cursor = hit && au.paused ? "pointer" : ""; });
     st.addEventListener("pointerleave", () => { hover(-1); st.style.cursor = ""; }); } }
 
@@ -710,7 +710,7 @@
       b.addEventListener("click", (e) => { e.stopPropagation(); paraStep(d); }); for (const ev of ["pointerdown", "pointerup"]) b.addEventListener(ev, (e) => e.stopPropagation()); return b; };  // a press here is not a tap on the picture (play, pause, a word)
     const pv = arrow(-1), nx = arrow(1), lab = h("span", { class: "xhour", "aria-live": "polite" }); st.append(pv, nx, lab);
     st.addEventListener("pointermove", (e) => {
-      if (!SUNON() || thumbOn || !e.isPrimary) return;
+      if (!SUNON() || thumbOn || !e.isPrimary || e.target===LAND.canvas) return;
       const r = st.getBoundingClientRect();
       if (r.width && r.height) SUN.stir((e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height, +P.sun === 3);
     });
@@ -2339,7 +2339,7 @@
     return Object.assign({}, patch, framePatch([x0, y0, x1, y1]));
   }
   function gridTog() {
-    const b = h("button", { type: "button", class: "xtg", "data-k": "grid", "data-v": "1", "aria-pressed": "false", "data-tip": "grid\n\nKeeps the box and the guide lines on the picture. While it is on, drag the box to move it, an edge or a corner to size it." }, "grid");
+    const b = h("button", { type: "button", class: "xtg", "data-k": "grid", "data-v": "1", "aria-pressed": "false", "data-tip": "grid\n\nIn River mode, show the grid inside the live outline. In Screen mode, keep the box and guides on the picture. While it is on, drag the box to move it, an edge or a corner to size it." }, "grid");
     b._eff = () => (prefs.grid ? "1" : "0"); b.addEventListener("click", () => { prefs.grid = !prefs.grid; savePrefs(); ctlSync(); landSync(); }); return b;
   }
   function landGuides(sc) {
@@ -2347,15 +2347,139 @@
     if (tall && sc.W === 1080 && sc.H === 1920) { gx.push(60 / 1080, 888 / 1080); gy.push(288 / 1920, 1248 / 1920); }   // what the Shorts buttons leave clear
     return [gx, gy];
   }
+  const riverMode=()=>+P.sun===3 && P.sunText==="river";
+  function pathEdit(path,label){
+    SUN.riverDraft=null;
+    look({sunRiverPath:path},label);
+    dirty=true;
+    landSync();
+  }
+  function pathToggle(){
+    if(P.sunRiverPath){pathEdit(null,"Follow live banks");return}
+    const frame=SUN.riverFrame;
+    if(!frame){toast("Wait for the river to appear");return}
+    LAND.editRiver=true;
+    pathEdit(SUN.freezeRiver(frame.ribbon(),frame.view),"Decouple river");
+  }
+  function riverOverlay(){
+    const canvas=LAND.canvas,water=SUN.riverFrame;
+    if(!canvas || !water || !riverMode() || thumbOn || compare){
+      if(canvas){canvas.hidden=true;canvas.style.display="none"}
+      return;
+    }
+    const path=SUN.riverDraft||P.sunRiverPath;
+    const edit=!!path && LAND.editRiver;
+    canvas.hidden=false;canvas.style.display="block";
+    canvas.style.pointerEvents=edit?"auto":"none";
+    canvas.style.cursor=edit?"crosshair":"";
+    // Only rasterize guides when the camera, path or control state changed.
+    const grid=!!prefs.grid || edit;
+    const key=path||water;
+    if(LAND.drawn===key && LAND.grid===grid && LAND.edit===edit && LAND.width===cv.width && LAND.height===cv.height)return;
+    LAND.drawn=key;LAND.edit=edit;LAND.grid=grid;LAND.width=cv.width;LAND.height=cv.height;
+    if(canvas.width!==cv.width)canvas.width=cv.width;
+    if(canvas.height!==cv.height)canvas.height=cv.height;
+    LAND.mesh=water.mesh?.path===path?water.mesh:SUN.riverMesh(water.ribbon(),path);
+    SUN.drawRiverGrid(canvas,LAND.mesh,edit,grid);
+  }
+  function riverDown(e){
+    if(!e.isPrimary || e.button || !P.sunRiverPath || LAND.moving)return;
+    e.preventDefault();e.stopPropagation();
+    const canvas=LAND.canvas,rect=canvas.getBoundingClientRect(),mesh=LAND.mesh;
+    const K=P.sunRiverPath.knots.map(k=>k.slice());
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    const point=(t,j)=>{const p=mesh.edge(t);return [p[j]*rect.width/mesh.r.width,p[j+1]*rect.height/540]};
+    let i=-1,j=0,best=e.pointerType==="touch"?23:13;
+    K.forEach(([t],n)=>{
+      for(const side of [0,2]){
+        const [a,b]=point(t,side),d=Math.hypot(a-x,b-y);
+        if(d<best){best=d;i=n;j=side}
+      }
+    });
+    const now=performance.now(),last=LAND.tap;
+    LAND.tap=null;
+    if(i>0 && i<K.length-1 && last && last.i===i && last.j===j && now-last.time<340){
+      K.splice(i,1);pathEdit({...P.sunRiverPath,knots:K},"Remove river pair");return;
+    }
+    const add=i<0;
+    if(add){
+      if(K.length>=40)return;
+      let t=0;best=Infinity;
+      for(let n=1;n<320;n++)for(const side of [0,2]){
+        const [a,b]=point(n/320,side),d=Math.hypot(x-a,y-b);
+        if(d<best){best=d;t=n/320;j=side}
+      }
+      i=K.findIndex(k=>k[0]>t);
+      if(i<1 || Math.min(t-K[i-1][0],K[i][0]-t)<.002)return;
+      K.splice(i,0,mesh.offset(t));
+    }
+    const start=K[i],p=point(start[0],j),other=point(start[0],2-j);
+    const linked=P.sunRiverPath.link;
+    let changed=false;
+    function move(ev){
+      if(ev.pointerId!==e.pointerId)return;
+      ev.stopPropagation();
+      let dx=ev.clientX-e.clientX+(add?x-p[0]:0),dy=ev.clientY-e.clientY+(add?y-p[1]:0);
+      if(!add && !changed && Math.hypot(dx,dy)<2)return;
+      changed=true;
+      const k=start.slice();
+      for(const [axis,value] of [dx,dy].entries()){
+        const size=axis?rect.height:rect.width;
+        const lo=linked?Math.min(p[axis],other[axis]):p[axis],hi=linked?Math.max(p[axis],other[axis]):p[axis];
+        const delta=Math.min(size-hi,Math.max(-lo,value))/size;
+        k[j+axis+1]+=delta;
+        if(linked)k[3-j+axis]+=delta;
+      }
+      K[i]=k;
+      SUN.riverDraft={...P.sunRiverPath,knots:K.slice()};
+      dirty=true;
+      if(!LAND.raf)LAND.raf=requestAnimationFrame(()=>{LAND.raf=0;riverOverlay()});
+    }
+    function end(ev){
+      if(ev.pointerId!==e.pointerId)return;
+      if(ev.type==='pointerup')move(ev);
+      canvas.removeEventListener("pointermove",move);
+      for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.removeEventListener(type,end);
+      LAND.moving=false;
+      if(ev.type==='pointerup' && changed)pathEdit(SUN.riverDraft,add?"Add river pair":"Shape river");
+      else {
+        if(!changed && !add)LAND.tap={i,j,time:performance.now()};
+        SUN.riverDraft=null;dirty=true;riverOverlay();
+      }
+    }
+    LAND.moving=true;canvas.setPointerCapture(e.pointerId);
+    canvas.addEventListener("pointermove",move);
+    for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(type,end);
+    if(add)move(e);
+  }
+  function riverControls(){
+    const button=(name,label,action,tip)=>pick(h("button",{type:"button",id:"river"+name,"data-tip":tip},label),action);
+    const option=(key,label,tip)=>button(key,label,()=>pathEdit({...P.sunRiverPath,[key]:!P.sunRiverPath[key]},label),tip);
+    return onlyIf(row("path",h("div",{class:"opts",style:"flex-wrap:wrap"},
+      button("Path","decouple",pathToggle,"Freeze the current banks. Reconnect to follow the river again. Undo restores your edits."),
+      onlyIf(button("Edit","edit",()=>{LAND.editRiver=!LAND.editRiver;ctlSync();riverOverlay()},"Drag handles. Tap to add a pair. Double-tap an interior handle to remove its pair."),()=>!!P.sunRiverPath),
+      onlyIf(option("curve","curve","Smooth the deformation between handles."),()=>!!P.sunRiverPath),
+      onlyIf(option("link","link","Move both sides together."),()=>!!P.sunRiverPath),
+      onlyIf(button("Reset","reset",()=>pathEdit(SUN.freezeRiver(LAND.mesh.r,P.sunRiverPath.view),"Reset river"),"Restore the original frozen banks."),()=>!!P.sunRiverPath)
+    )),riverMode);
+  }
   function landBuild() {
     const st = document.getElementById("stage"); if (!st || LAND.el) return;
     const bx = h("div", { class: "bx" }, ...["n", "s", "e", "w", "nw", "ne", "sw", "se"].map((d) => h("b", { "data-h": d })));
     LAND.el = h("div", { class: "xland", "aria-hidden": "true" }, h("div", { class: "gs" }), bx); LAND.bx = bx; st.append(LAND.el);
+    LAND.canvas=h("canvas",{"aria-label":"River caption guides",style:"position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none;z-index:5"});
+    LAND.canvas.hidden=true;LAND.canvas.style.display="none";st.append(LAND.canvas);
+    LAND.canvas.addEventListener("pointerdown",riverDown);
+    for(const type of ["click","dblclick","pointerup"])LAND.canvas.addEventListener(type,e=>e.stopPropagation());
+    if(window.SUN)SUN.onRiver=riverOverlay;
     bx.addEventListener("pointerdown", landDown); bx.addEventListener("dblclick", () => { if (prefs.grid && frameNow()) look(framePatch(null), "text box · the layout's own"); });
   }
   function landPing() { clearTimeout(LAND.t); LAND.until = Date.now() + 1800; LAND.t = setTimeout(landSync, 1850); landSync(); }
   function landSync() {
     landBuild(); const el = LAND.el, sc = landScene(); if (!el) return;
+    if(window.SUN)riverOverlay();
+    if(riverMode()){el.hidden=true;el.style.display="none";return}
+    el.hidden=false;el.style.display="";
     const on = !!sc && !!sc.land && !sc.vv && !(typeof thumbOn !== "undefined" && thumbOn) && (prefs.grid || LAND.drag || Date.now() < (LAND.until || 0));
     el.classList.toggle("on", on); el.classList.toggle("edit", on && !!prefs.grid); if (!sc || !sc.land) return;
     const L = sc.land, pc = (v) => (v * 100).toFixed(3) + "%";
@@ -2445,6 +2569,7 @@
         ["screen", "screen", "Keep captions in the usual layout."],
         ["river", "river", "Float each phrase downstream. The channel bends the type and its reflection follows the water."]]),
         () => +P.sun === 3),
+      riverControls(),
       ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE), sideRow,
       fxGrid(...SL["look-sliders"].filter((x) => x[0] !== "weight").map((x) => { const c = x[0] === "position" ? onlyIf(ctlRange(x), () => P.placement === "block" || !!frameNow()) : ctlRange(x);
         if (x[0] === "width" || x[0] === "position" || x[0] === "maxLines") c._eff = () => boxEff(x[0]); return c; })));
@@ -2596,6 +2721,12 @@
   }
   function ctlSync0(noUI) {
     const host = $("#txctl"); if (!host || !host.firstChild) return;
+    const path=host.querySelector("#riverPath");
+    if(path){
+      path.textContent=P.sunRiverPath?"reconnect":"decouple";
+      host.querySelector("#riverEdit").textContent=LAND.editRiver?"done":"edit";
+      for(const key of ["link","curve"])host.querySelector("#river"+key).setAttribute("aria-pressed",String(!!P.sunRiverPath?.[key]));
+    }
     const swap = host.querySelector("#riverSwap");
     if (swap && P.sunArrangement) {
       swap.textContent = P.sunArrangement.active ? "previous landscape" : P.sunArrangement.name;
