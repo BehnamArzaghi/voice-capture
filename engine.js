@@ -57,6 +57,7 @@
     sun: 0, sunTex: 0.55, sunNight: 0.7, sunFlow: 0.6, sunPal: "", sunLit: 1, sunContrast: 4.5, sunMist: 1, sunWind: 1, sunLife: 1, sunSeed: 492, sunDepth: "among",
     sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
     sunRipples: 1, sunHeight: 1, sunSpeed: 1,
+    sunStorm: 0, sunRain: .92, sunRainWind: .58, sunRainMist: .72, sunRiverSpeed: null, sunRiverExits: 0, sunRiverGroup: "caption", sunRiverExit: "fade",
     sunText: "screen", sunRiverMotion: "follow", sunRiverRead: "ahead", sunRiverMaterial: .68, sunRiverPath: null, sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
     sunFigCover: 0.52, sunFigAge: 0.47, sunFigRate: 0.52,
     sunFigRoots: 0.52, sunFigGirth: 1, sunFigWrap: 1.65,
@@ -659,14 +660,17 @@
     if (vertical) { const cx = (box.x0 + box.x1) / 2, hw = ((box.x1 - box.x0) / 2) * clamp(P.width / 0.76, 0.6, 1); box.x0 = cx - hw; box.x1 = cx + hw; }
     if (P.region) Object.assign(box, P.region);  // a stage hands the captions its own box (a caption plate)
     // a box set by hand on the picture: the lines keep inside it, and its height says how many lines it holds
-    const fr = !(+P.sun === 3 && P.sunText === "river") && !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
+    const fr = !(+P.sun === 3 && P.sunText === "river" && P.sunRiverMotion!=="original") && !P.region && P.frame && Array.isArray(P.frame[P.aspect]) && P.frame[P.aspect].length === 4 ? P.frame[P.aspect].map(Number) : null;
     if (fr) { box.x0 = fr[0] * W; box.y0 = fr[1] * H; box.x1 = fr[2] * W; box.y1 = fr[3] * H; }
     // Break phrases before projection so narrow reaches get shorter lines
     // instead of shrinking a full screen of type into the aerial channel.
     const riverText = +P.sun === 3 && P.sunText === "river" && !P.region;
     // The river page has a fixed typesetting measure. Width moves the
     // projected margins without rebreaking the transcript on each bend.
-    const maxW = riverText ? Math.min(W,H)*1.05 : box.x1-box.x0;
+    const originalRiver=riverText && P.sunRiverMotion==="original";
+    const channelWidth=H*[1.16,.63,.48][Math.round(clamp(+P.sunView||0,0,2))]*clamp(+P.sunChannel||1,.65,1.65);
+    const maxW = originalRiver ? Math.min(box.x1-box.x0,Math.max(S*5,channelWidth))
+      : riverText ? Math.min(W,H)*1.05 : box.x1-box.x0;
     const placement = P.placement;
     const align = P.snap === "left" || P.snap === "right" || P.snap === "center" ? P.snap : placement === "editorial" || placement === "ticker" ? "left" : P.align;
     const maxLines = placement === "ticker" ? 1 : fr ? clamp(Math.floor((box.y1 - box.y0) / (P.lineHeight * S) + 0.02), 1, 12) : P.maxLines;
@@ -908,7 +912,8 @@
       scene.spans = spans.map((sp, k) => Object.assign({}, sp, { scene: buildScene(data, spanParams(P, sp, k), measure) }));
       scene.runs = runT.map((t0, r) => ({ t0, k: runK[r] }));
     }
-    if(riverText && !scene.vv){
+    if(riverText && +P.sunRiverExits && !scene.vv) timeRiverExits(scene,data);
+    if(riverText && !originalRiver && !scene.vv){
       const sections=scene.runs ? scene.runs.map(r=>r.k<0?scene:scene.spans[r.k].scene) : [scene];
       const page=[];
       for(const part of new Set(sections)){
@@ -992,6 +997,11 @@
   }
   function drawWord(ctx, w, t, scene, y0, fade, boxes, over, preview) {
     const P = w.Q || scene.P, S = scene.S * (w.k || 1);
+    const remaining=w.riverOff==null?Infinity:w.riverOff-outTime(t,scene.cuts);
+    if(remaining<=0)return;
+    const exit=scene.P.sunRiverExit;
+    const progress=remaining<.48 && exit!=="cut" ? 1-remaining/.48 : 0;
+    if(progress && exit==="fade")fade*=1-ease(progress);
     const cx = w.x + w.width / 2, cy = y0 + w.base - S * 0.3;
     let drew = false;
     // over: a stage's say on this word right now ({color, hide}); scene.fx draws behind it (pill) and returns that say
@@ -999,12 +1009,31 @@
     if (fx && fx.hide) return;
     const color = (fx && fx.color) || w.color;
     ctx.save();
+    // Clip fill and ink to the same seeded tiles before bending into the river.
+    let unmask;
+    if(progress && exit==="dissolve"){
+      const path=new Path2D(),cell=S/8;
+      for(let j=-7;j<=7;j++)for(let i=-3;i<Math.ceil(w.width/cell)+3;i++){
+        const v=Math.imul((i+17)*7919+(j+8)*37+w.i*104729,0x45d9f3b);
+        if(((Math.imul(v^(v>>>16),0x45d9f3b)>>>0)/4294967296)<progress)
+          path.rect(w.x+i*cell,cy+j*cell,cell+.18,cell+.18);
+      }
+      path.rect(w.x-S,cy-S*1.5,w.width+2*S,S*3);
+      ctx.clip(path,"evenodd");
+      if(ctx.riverInkMask)unmask=ctx.riverInkMask(path);
+    }
     if (w.rot) { ctx.translate(cx, cy); ctx.rotate((-w.rot * Math.PI) / 180); ctx.translate(-cx, -cy); }
     ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     let lastFont = "";
     const fam = w.fam || P.font, sty = w.style || "";
     for (const c of w.chars) {
       const st = charState(c, w, t, scene, preview); if (!st) continue;
+      if(progress && exit==="evaporate"){
+        const seed=Math.sin(c.x*12.97+w.i*37)*.5+.5;
+        const p=clamp((progress-.32*seed)/.68,0,1);
+        st.alpha*=1-p*p; st.dy-=S*p*(.29+.24*seed);
+        st.dx+=S*.15*p*Math.sin(seed*23+p*4); st.sc*=1-.45*p;
+      }
       const wt = w.fixW || weightFor(st.a, w, scene);
       const size = w.fixW ? S * st.sc : S * (1 + P.sizeAmt * (st.a - 0.55) * 0.6 + (w.emph ? 0.05 : 0) - (w.fn ? P.recede * 0.06 : 0)) * st.sc;
       const f = `${sty}${wt} ${size.toFixed(1)}px "${fam}"`; if (f !== lastFont) { ctx.font = f; lastFont = f; }
@@ -1021,6 +1050,7 @@
       const th = Math.max(2, S * 0.07); ctx.fillRect(w.x - S * 0.06, y0 + w.base - S * 0.3 - th / 2, w.width + S * 0.12, th);
     }
     ctx.restore();
+    if(unmask)unmask();
     if (drew && boxes) boxes.push({ i: w.i, x: w.x, y: y0 + w.base - S * 0.85, w: w.width, h: S * 1.15 });
   }
   function drawTrace(ctx, ph, t, scene, fade) {
@@ -1206,7 +1236,7 @@
       const k = findLast(scene.phrases, t, "on");
       for (const j of [k - 1, k]) {
         const ph = scene.phrases[j]; if (!ph || t > ph.off || t < ph.on) continue;
-        const fade = clamp((ph.off - t) / 0.25, 0, 1);
+        const fade = ph.words[0].riverOff!=null ? 1 : clamp((ph.off - t) / 0.25, 0, 1);
         if (P.trace > 0) drawTrace(ctx, ph, t, scene, fade);
         for (const L of ph.lines) for (const w of L.words) drawWord(ctx, w, t, scene, 0, fade, boxes);
       }
@@ -1479,6 +1509,38 @@ up out off down quite rather sometimes always never often because while though a
     ctx.restore();
     return boxes;
   }
+  // Shared with the transcript so an edited paragraph clears at the same break in a render.
+  function paragraphBreak(own,starts,i,br,may,n,gap,endP){
+    if(own)return (starts.has(i) && br[i]!==0 && br[i]!==-1) || n>=400;
+    return may && (n>=260 || (gap>=6 && n>=6) || (gap>=3 && (n>=30 || (endP && n>=12))) ||
+      (gap>=1.5 && endP && n>=45) || (gap>=.5 && n>=150));
+  }
+  function timeRiverExits(scene,data){
+    const {P,phrases,lines,cuts}=scene, page=scene.placement==="page";
+    const starts=new Set((page?lines.filter(l=>l.para):phrases).map(p=>p.words[0].i));
+    const br=P.breaks||{},para=data.paras,marks=Array.isArray(para?.at)?new Set(para.at):null;
+    const video=t=>outTime(t,cuts);
+    let group=[],prev;
+    function finish(next){
+      if(!group.length)return;
+      const end=video(prev.e);
+      const off=next?Math.min(end+P.hold,Math.max(end+.05,video(next.s)-.06)):end+P.hold+1.5;
+      for(const w of group)w.riverOff=off;
+      group=[];
+    }
+    for(const row of (page?lines:phrases.flatMap(ph=>ph.lines))){
+      for(const w of row.words){
+        const i=w.i,may=br[i]!==0 && br[i]!==-1 && starts.has(i);
+        if(prev && (prev.run!==w.run || (P.sunRiverGroup==="line" ? w===row.words[0] :
+          P.sunRiverGroup==="paragraph" ? paragraphBreak(marks && i>=para.from,marks,i,br,may,group.length,
+            w.s-prev.e,/[.?!…]["”’)]*$/.test(prev.text)) : starts.has(i))))finish(w);
+        group.push(w);prev=w;
+      }
+    }
+    finish(null);
+    if(!page)for(const ph of phrases)for(const w of ph.words)
+      if(P.sunRiverGroup==="caption" || P.sunRiverMotion==="original")w.riverOff=Math.min(w.riverOff,video(ph.off));
+  }
   function riverLine(ctx,scene,row,t,preview,boxes){
     const part=row.part||scene;
     let lo=0,hi=part.onsets.length;
@@ -1486,7 +1548,7 @@ up out off down quite rather sometimes always never often because while though a
     part.cur=lo-1;
     for(const w of row.line.words)drawWord(ctx,w,t,part,-w.base,1,boxes,null,preview);
   }
-  const api = { riverLine, sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
+  const api = { paragraphBreak, riverLine, sndNorm, sndVideo, sndAtVideo, sndAt, sndEnd, SPATIAL_DIALS, spatialAt, spatialParams, VOICE_FX, VOICE_DIALS, dialOf, dialSet, voiceSpec, BEDS, bedUrl, bedWeights, ASPECTS, FONTS, PALETTES, DEFAULTS, PRESETS, TRANSITIONS, normSpans, normStyles, CAPTION_KEYS, WHOLE_KEYS, wordKey, PER_RECORDING, normCuts, normTimes, normAdds, order, expand, wordIds, idsDoc, placesDoc, cutAt, cutLength, squeezeCuts, squeezeKeep, cutsOf, outTime, srcTime, timed, params, buildScene, draw, spanAt: (scene, i) => (scene.spans || []).findIndex((sp) => i >= sp.a && i <= sp.b), themeColors, themePalette, themeIndex, mix, contrast, clamp,
     buildThumb, drawThumb, thumbParams, thumbDefaults, THUMB_DEFAULTS, markOf, drawWord, drawTrace, drawCards, findLast, ease, wrapText, lum, hex, toHex };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

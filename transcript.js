@@ -154,7 +154,7 @@
       const n = cur ? cur.ids.length : 0;
       const may = BR[i] !== 0 && BR[i] !== -1 && (!st || st.has(i));
       const own = para && PRs && i >= PR.from;  // past where Claude set the paragraphs, only those (and the hand joins) decide
-      const brk = !cur || (own ? (PRs.has(i) && BR[i] !== 0 && BR[i] !== -1) || n >= 400 : para ? may && (n >= 260 || (gap >= 6 && n >= 6) || (gap >= 3 && (n >= 30 || (endP && n >= 12))) || (gap >= 1.5 && endP && n >= 45) || (gap >= 0.5 && n >= 150))
+      const brk = !cur || (para ? VC.paragraphBreak(own,PRs,i,BR,may,n,gap,endP)
         : st ? st.has(i) && n > 0 : gap > 1.2 || (endP && gap > 0.35) || (n >= 70 && endP) || n >= 120);
       if (brk) { cur = { k: BLK.length, s: t[0], ids: [], before: prevE == null ? 0 : gap }; BLK.push(cur); }
       cur.ids.push(i); BLKOF[i] = cur.k; prevE = t[1]; prevT = (i in fixes ? fixes[i] : w.w).trim() + ((P.punctAdd || {})[i] || "");
@@ -2583,10 +2583,20 @@
       onlyIf(ctlOpts("motion","sunRiverMotion",[
         ["follow","follow","Flow from the distant bend toward the viewer."],
         ["reverse","reverse","Recede from the foreground toward the horizon."],
-        ["classic","left → right","Reveal words across a stationary section of the river."]]),riverMode),
+        ["classic","left → right","Reveal words across the river. Set text speed to add vertical drift."],
+        ["original","original","Float one timed caption group downstream in the original framing."]]),riverMode),
       onlyIf(ctlOpts("reading","sunRiverRead",[
         ["ahead","read ahead","Show upcoming words before the voice reaches them."],
-        ["spoken","as spoken","Keep each word hidden until its onset."]]),riverMode),
+        ["spoken","as spoken","Keep each word hidden until its onset."]]),()=>riverMode() && P.sunRiverMotion!=="original"),
+      onlyIf(row("exits",h("div",{class:"opts"},ctlTog("sunRiverExits","caption exits",
+        "Clear text on caption boundaries. Original stays within its timed caption.",1,0))),riverMode),
+      onlyIf(ctlOpts("clear by","sunRiverGroup",[
+        ["caption","caption","Follow phrase breaks, or paragraphs in page layout."],
+        ["line","line","Clear each wrapped line separately."],
+        ["paragraph","paragraph","Use transcript paragraphs. Original still replaces each phrase."]]),()=>riverMode() && +P.sunRiverExits===1),
+      onlyIf(ctlOpts("exit","sunRiverExit",[
+        ["cut","cut","Remove at the boundary."],["fade","fade","Fade smoothly."],
+        ["dissolve","dissolve","Break into pixels."],["evaporate","evaporate","Lift and disperse each letter."]]),()=>riverMode() && +P.sunRiverExits===1),
       onlyIf(h("div",{id:"riverMaterial"}),riverMode),
       riverControls(),
       ctlTiles("layout", "placement", PLACE), ctlTiles("shape", "aspect", SHAPE), sideRow,
@@ -2669,7 +2679,14 @@
         grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
         return grid;
       };
-      fmtSec.querySelector("#riverMaterial").append(fxGrid(card("sunRiverMaterial","water blend",
+      const textSpeed=lined(fxCard("sunRiverSpeed",{
+        label:"text speed",tip:"Only the writing moves. Positive follows the selected motion, negative reverses it, zero holds the line.",
+        min:-3,max:3,step:.05,value:1,format:x=>Number(x.toFixed(2))+"×",
+        set:(x,g)=>dialSet("sunRiverSpeed","text speed",x,x+"×",g)
+      }),"sunRiverSpeed");
+      const speedNow=textSpeed._eff;
+      textSpeed._eff=()=>speedNow()??(P.sunRiverMotion==="classic"?0:1);
+      fmtSec.querySelector("#riverMaterial").append(fxGrid(textSpeed,card("sunRiverMaterial","water blend",
         "At zero, only perspective affects the text. Raise it to inherit the river’s light, opacity, reflections and ripples.",0,1,.01)));
       const desertGrid = landscapeGrid(SUN.desertDials);
       const amazonOn = () => +P.sun === 3;
@@ -2712,6 +2729,9 @@
           card("sunFlow", "flow", "From a still evening to a molten one in a hard wind.", 0, 1, 0.01)), on),
         onlyIf(desertGrid, () => +P.sun === 2),
         onlyIf(ctlOpts("view", "sunView", [[0, "waterline"], [1, "canopy"], [2, "aerial"]]), amazonOn),
+        onlyIf(row("weather",h("div",{class:"opts"},ctlTog("sunStorm","heavy rain",
+          "Storm light, windblown sheets of rain, mist and river spray. Turn off to uncover the original scene.",1,0))),amazonOn),
+        onlyIf(landscapeGrid(SUN.weatherDials),()=>amazonOn() && !!+P.sunStorm),
         onlyIf(riverGrid, amazonOn),
         onlyIf(ctlOpts("palette", "sunPal", [["", "night's", "The palette the night dial chooses."]].concat(SUN.palettes.map((n) => [n, n]))), on),
         onlyIf(ctlOpts("words", "sunDepth", [["among", "among", "The nearest seed heads cross in front of the words."], ["front", "in front", "Nothing stands in front of the words."]]), on),

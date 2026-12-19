@@ -99,13 +99,20 @@
     ['sunSpeed','speed','Camera speed and day length. Shimmer follows the recording.',.01,3,true]
   ];
   KEYS.sunView = 1;
+  KEYS.sunStorm=0;
+  const weatherDials=[
+    ["sunRain","intensity","From clear skies to a tropical downpour.",0,1],
+    ["sunRainWind","squall","Direction and force of wind in the rain, crowns and vines.",-1,1],
+    ["sunRainMist","rain mist","The depth of rain curtains and spray over the water.",0,1]
+  ];
+  for(const [key] of weatherDials)KEYS[key]=root.VC.DEFAULTS[key];
   for (const [key] of desertDials.concat(riverDials)) KEYS[key] = root.VC.DEFAULTS[key];
   /* A: the dials' values at this moment where a line sets them (autoAt). A change that comes only from the lines leaves the
      scene's own cadence alone: the next drawing picks the new values up. */
   let SBASE = '';
   function styleFrom(P, A) {
     const v = {}; for (const [k, d] of Object.entries(KEYS)) v[k] = P[k] === undefined ? d : P[k];
-    const base = P.sun + ":" + P.sunText + JSON.stringify(v), soft = !!A && base === SBASE;
+    const base = P.sun + ":" + P.sunText + ":" + P.sunRiverMotion + JSON.stringify(v), soft = !!A && base === SBASE;
     if (A) Object.assign(v, A);
     const key = A ? base + JSON.stringify(A) : base; if (key === SKEY) return S; SKEY = key; SBASE = base;
     const s = Object.assign({}, DEF, macro(MACROS.sunTex, num(v.sunTex, .55)), macro(MACROS.sunNight, num(v.sunNight, .7)), macro(MACROS.sunFlow, num(v.sunFlow, .6)));
@@ -127,6 +134,9 @@
     }
     if (s.pix !== S.pix) want.resize = true;
     for (const [key,,, min, max] of desertDials.concat(riverDials)) s[key] = clamp(num(v[key], KEYS[key]), min, max);   // speed 0 (the old resting camera) reads as the slowest pace
+    s.sunStorm=+v.sunStorm===1;
+    s.originalRiver=P.sunRiverMotion==="original";
+    for(const [key,,,lo,hi] of weatherDials)s[key]=clamp(num(v[key],KEYS[key]),lo,hi);
     s.amazon = +P.sun === 3; s.riverMix=s.amazon && P.sunText==="river" ? clamp(num(v.sunRiverMaterial,.68)):1; s.sunView = Math.round(clamp(num(v.sunView,1),0,2)); s.desert = +P.sun >= 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
@@ -824,10 +834,10 @@ void main(){
      holds the first value before the first point and the last after the last. LINE_KEYS lists the dials that can have one. */
   const LINE_KEYS = [['sunTex', 'texture', 0, 1], ['sunNight', 'night', 0, 1], ['sunFlow', 'flow', 0, 1]].concat(desertDials.map(([k, l,, a, b, log]) => [k, l, a, b, !!log]));
   const riverLines = LINE_KEYS.slice(0,3).concat([
-    ["sunRiverMaterial","water blend",0,1],
+    ["sunRiverMaterial","water blend",0,1],["sunRiverSpeed","text speed",-3,3],
     ["sunMist","mist",0,2],["sunWordTex","on words",0,1],
     ["sunLit","lit",0,1],["sunContrast","contrast",1,7]
-  ],riverDials.map(([k,l,,a,b,log])=>[k,l,a,b,!!log]));
+  ],riverDials.concat(weatherDials).map(([k,l,,a,b,log])=>[k,l,a,b,!!log]));
   KEYS.sunRiverMaterial=.68;
   const linesFor = ground => +ground === 3 ? riverLines : LINE_KEYS;
   function linesOf(scene) {
@@ -851,7 +861,10 @@ void main(){
     const tv = videoTime(scene, t), out = {}; for (const k in L) out[k] = +lineAt(L[k], tv).toFixed(4); return out;
   }
   /* one dial's value at recording time t: its line's, or the look's */
-  function dialAt(scene, key, t) { const L = linesOf(scene); return L && L[key] ? lineAt(L[key], videoTime(scene, t)) : num(scene.P[key], KEYS[key]); }
+  function dialAt(scene, key, t) {
+    if(key==="sunRiverSpeed" && scene.P.sunRiverSpeed==null && !linesOf(scene)?.[key])
+      return scene.P.sunRiverMotion==="classic"?0:1;
+    const L = linesOf(scene); return L && L[key] ? lineAt(L[key], videoTime(scene, t)) : num(scene.P[key], KEYS[key]); }
   /* how far the desert has come by video time tv: the speed added up from the start, so a speed that changes along its line
      never moves the flight or the sun by a step. With no speed line this is speed x time. */
   function paceSum(scene, tv) {
@@ -1067,6 +1080,7 @@ void main(){
    const ctx={
      globalAlpha:1,lineWidth:1,lineJoin:'miter',lineCap:'butt',
      material:name=>layer=name,
+     transform(...m){tr+=' matrix('+m.map(n).join(' ')+')'},
      save(){stack.push([tr,this.globalAlpha,this.fillStyle,this.strokeStyle,this.lineWidth,this.lineJoin,this.lineCap])},
      restore(){[tr,this.globalAlpha,this.fillStyle,this.strokeStyle,this.lineWidth,this.lineJoin,this.lineCap]=stack.pop()},
      scale(x,y){tr+=` scale(${n(x)} ${n(y)})`},translate(x,y){tr+=` translate(${n(x)} ${n(y)})`},
@@ -1128,7 +1142,7 @@ void main(){
    ctx.save();ctx.setTransform(1,0,0,1,0,0);
    ctx.putImageData(image,x0,y0);ctx.restore();
  }
-function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
+function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false},touches=[]){
  const {sin,cos,pow,floor,abs,max,min,PI}=Math, tau=2*PI;
  const sat=x=>min(1,max(0,x)), ease=x=>sat(x)**2*(3-2*sat(x)), blend=(x,y,f)=>x+(y-x)*f;
  function rand(i,j=0){let k=Math.imul(i,374761393)+Math.imul(j+S.seed,668265263)|0;k=Math.imul(k^k>>>13,1274126177);return ((k^k>>>16)>>>0)/4294967296}
@@ -1147,6 +1161,19 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
  let alpha=1;
  function use(key){alpha=key?mat[key].opacity:1;if(g.material)g.material(key||'Atmosphere')}
  const night=ease(1-abs(p-3)),v=S.sunView, high=v===2, low=v===0;
+ // Weather uses edited video seconds, independent of the camera and river speed.
+ // A drop has the same position after a seek, in the editor and in an export.
+ const rain=S.sunStorm?sat(S.sunRain):0,rt=weatherTime;
+ const wind=rain?S.sunRainWind:0,bankMist=rain?rain*S.sunRainMist:0;
+ const gust=rain?(.74+.17*sin(rt*1.52)+.09*sin(rt*3.17+2)):0;
+ const slant=-wind*(.22+.24*gust);
+ const drift=-wind*(rt*.32-.027*cos(rt*1.52)-.008*cos(rt*3.17+2));
+ if(rain){
+   const wet=[[14,23,44],[129,160,172],[6,14,28],[8,47,55],[85,150,130],[12,40,59],[183,221,220]];
+   [zen,haze,ink,jade,lime,deep,gold].forEach((c,j)=>{
+     for(let a=0;a<3;a++)c[a]=blend(c[a],wet[j][a]*(1-.37*night)+.075*c[a],ease(rain));
+   });
+ }
  const growth=sat(S.sunGrowth+S.sunRise*progress), prism=S.sunGlass*ease(growth*1.25);
  const w=W*540/H, mid=w/2, h=low?274:high?-334:158, alt=low?12:high?404:69, focal=570;
  // All views follow the same station. Pull the aerial camera back to look at it.
@@ -1162,6 +1189,85 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
  function grad(y,b,...stops){let f=g.createLinearGradient(0,y,0,b);stops.forEach((c,j)=>f.addColorStop(j/(stops.length-1),css(c)));return f}
  function glow(x,y,r,c,a){if(!alpha||a<=0||x+r<0||x-r>w||y+r<0||y-r>540)return;let f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,css(c));f.addColorStop(1,'transparent');rect(f,a,x-r,y-r,2*r,2*r)}
  function flash(x,y,r,a){if(r<(preview?1.25:.45))return;glow(x,y,r*2,gold,a*.36);poly('#ffffeb',a,x-r,y,x-.12*r,y-.12*r,x,y-1.55*r,x+.12*r,y-.12*r,x+r,y,x+.12*r,y+.12*r,x,y+1.55*r,x-.12*r,y+.12*r)}
+ // Distant strata catch light along a single opening in the storm front.
+ function cloudDeck(){
+   if(high)return;
+   const gap=mid+w*.13*sin(.17*rt+1);
+   glow(gap,h*.98,h*1.35,[187,222,212],rain*.55);
+   for(let j=0;j<7;j++){
+     const front=h*(.88-.104*j),z=drift*(13+6*j);
+     const c=mix([80,110,130],[7,15,33],j/6);
+     const field=grad(0,front+h*.12,[6,13,26],c);
+     g.beginPath();g.moveTo(-5,-4);
+     for(let x=-5;x<=w+6;x+=4){
+       const X=x-z+j*191;
+       let ridge=.074*sin(X*.012+j)+.038*sin(X*.026-j)+.017*cos(X*.056)+.009*sin(X*.14+j);
+       ridge+=.049*cos(X*.0062+rt*.13)-.1*Math.exp(-((x-gap)**2)/(w*w*.031));
+       g.lineTo(x,front+h*ridge);
+     }
+     g.lineTo(w+6,-4);g.closePath();
+     g.fillStyle=field;g.globalAlpha=rain*alpha*(.44+.045*j);g.fill();
+   }
+ }
+ // Soft curtains at different depths, swept by the same air as the rain.
+ function curtain(y,r,amount,count){
+   if(!amount)return;
+   g.save();
+   for(let j=0;j<count;j++){
+     const phase=rand(j,962)*tau,xx=(j+.5)*w/count+r*.38*sin(rt*.24+phase)+r*.22*sin(rt*.49+phase*3);
+     g.save();g.translate(xx,y+.22*r*cos(phase+rt*.46));g.scale(1.62,.66);
+     glow(0,0,r*(.82+.3*rand(j,971)),[151,190,200],amount*(.55+.43*cos(phase+rt*.52)**2));
+     g.restore();
+   }
+   g.restore();
+ }
+ // One stroked path per depth band. Subdivide density using a stable prefix
+ // so automating the rain never changes the trajectories of existing drops.
+ function downpour(layer){
+   const speed=[355,575,865,1240][layer],reach=[12,22,39,75][layer];
+   const count=floor(w*[1.76,1.07,.56,.18][layer]*(.25+.75*rain));
+   const period=540+2*reach,span=w+2*reach;
+   const tilt=slant*(high?.64:1),distance=speed*rt;
+   g.beginPath();
+   for(let j=0;j<count;j++){
+     const id=j+layer*6000;
+     const v=.76+rand(id,901)*.49;
+     const cycle=(distance*v+rand(id,902)*period)/period;
+     const y=(cycle-floor(cycle))*period-reach;
+     const lane=rand(id,903)+floor(cycle)*.618033989;
+     const u=lane+(drift*speed*.18+tilt*y)/span;
+     const x=(u-floor(u))*span-reach;
+     const len=reach*(.34+.66*rand(id,904))*(high?.55:1);
+     const slope=tilt+.036*(rand(id,905)-.5);
+     g.moveTo(x,y);g.lineTo(x+len*slope,y+len);
+   }
+   g.strokeStyle=layer===3?'#dfede9':'#b8d7e1';
+   g.lineWidth=[.48,.63,.86,1.3][layer];
+   g.globalAlpha=rain*[.21,.24,.245,.215][layer]*(.8+.2*gust);
+   g.stroke();
+ }
+ function rainSurface(){
+   const top=max(rows[0].y,0);
+   // Tiny broken crests and bounced droplets, dispersed along the water.
+   // Draw before the banks, so roots and overhangs naturally obscure them.
+   g.beginPath();
+   for(let j=0;j<floor(1.8*w*rain);j++){
+     const time=rt*(2.8+1.25*rand(j,925))+rand(j,926);
+     const age=time-floor(time),id=j+floor(time)*3613;
+     const q=rand(id,927),y=top+q*(540-top),bank=channel(y);
+     if(bank.width<4)continue;
+     const x=bank.x+(rand(id,928)-.5)*bank.width;
+     const R=(.38+q*2.2)*(.38+rand(id,929));
+     const z=R*(.15+age*1.9)*(1-age);
+     g.moveTo(x-z,y);g.lineTo(x+z,y-.12*z);
+     if(age<.35 && q>.25){
+       const b=R*age*3;
+       g.moveTo(x-b,y-b*1.6);g.lineTo(x-b*.52,y-b*.47);
+       g.moveTo(x+b,y-b*1.2);g.lineTo(x+b*.72,y-b*.78);
+     }
+   }
+   g.globalAlpha=.48*alpha*rain;g.lineWidth=.77;g.strokeStyle='#c6ebef';g.stroke();
+ }
  const sun=css(gold),mist=css(haze),shadow=css(ink);
  use('Sky');
  rect(grad(0,h,mix(zen,deep,mat.Sky.reflect),haze),1,0,0,w,540);
@@ -1170,18 +1276,19 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
    poly(sun,mat.Sky.crystal*.21,x,y,x+130,y-3,x+56,y-23);
  }
  if(!high){
- for(let j=0;j<130;j++)rect(sun,night*rand(j,13),rand(j)*w,rand(j,1)*h,1.2,1.2);
- glow(sx,sy,185,gold,.64);g.globalAlpha=.96*alpha;g.fillStyle=sun;g.beginPath();g.arc(sx,sy,24-11*night,0,tau);g.fill();
- for(let j=0;j<44;j++){let x=(rand(j,2)*(w+450)+t*(.6+rand(j,8)))%(w+450)-290,y=h*rand(j,4),b=30+240*rand(j,9);poly(mist,.18,x,y,x+.3*b,y-1,x+.5*b,y-6*rand(j,6),x+b,y-2,x+b*.53,y+2)}
+ for(let j=0;j<130;j++)rect(sun,(1-rain)*night*rand(j,13),rand(j)*w,rand(j,1)*h,1.2,1.2);
+ glow(sx,sy,185,gold,.64*(1-rain));g.globalAlpha=.96*alpha*(1-ease(rain*1.25));g.fillStyle=sun;g.beginPath();g.arc(sx,sy,24-11*night,0,tau);g.fill();
+ for(let j=0;j<44;j++){let x=(rand(j,2)*(w+450)+t*(.6+rand(j,8)))%(w+450)-290,y=h*rand(j,4),b=30+240*rand(j,9);poly(mist,.18*(1-rain),x,y,x+.3*b,y-1,x+.5*b,y-6*rand(j,6),x+b,y-2,x+b*.53,y+2)}
  }
+ if(rain)cloudDeck();
  use('Water');
- const mirror=mat.Water.reflect;
+ const mirror=mat.Water.reflect*(1-.48*rain);
  rect(grad(h,540,haze,mix(deep,haze,.68*mirror),mix(deep,zen,mirror)),1,0,h,w,540-h);
  // Ground samples, ordered back to front. Draw the reflected grove first.
  const rows=[], far=high?765:870, step=12;
  for(let n=floor((Z+far)/step);n*step-Z>(high?146:low?3:19);n--){
  let z=n*step,d=z-Z,k=focal/d,x=center(d),y=Y(d),b=width(z)*k;
- let fog=sat(.98*ease((d/far-.08)/.84)*(.7+.3*S.mist)), trees=[];
+ let fog=sat(.98*ease((d/far-.08)/.84)*(.7+.3*S.mist)+bankMist*.54*ease(d/far)), trees=[];
  for(let side of [-1,1]){
  let edge=x+side*b;
  for(let j=0;j<min(100,5+max(0,side*((side>0?w:0)-edge))/(13*k));j++){
@@ -1510,6 +1617,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
  poly(ice[j%5],waterGlass*(.07+.42*r),X-l,y,X+l,y-1,X+.33*l,y-l*(high?.6:.18));
  flash(X,y,waterGlass*r*S.sunGlint*min(7,l*.52),.95)}
  }
+ if(rain && alpha)rainSurface();
  // Refract only pixels already in the channel. A constant-colour patch stays
  // constant. Reuse the same displacement for the floating type and its echo.
  const wakes=[];
@@ -1597,6 +1705,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
  poly(ice[n&3],mat.Bank.crystal*.64,E,prev.y,e,y,e+s*k*15,y);
  }}prev=row;
  }
+ if(rain){use(null);if(g.material)g.material("HeavyRain");downpour(0)}
  for(const {x,y,k,b,fog,trees,d,n} of rows){
  const ground=css(mix(ink,haze,fog)),fringe=css(mix(jade,haze,fog));
  for(const {X,top,size:B,id,ht,j,side,kind} of trees){
@@ -1631,6 +1740,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
      bendY=push*(.55*p.vy*cos(phase)+.21*sin(phase*1.7));
      lag=push*(p.vx+.26*p.vy)*sin(phase)*1.6;
    }
+ }
+ if(rain && wind){
+   const push=slant*rain*min(68,B)*(.35+.22*sin(rt*3.4+X*.011+n*.18));
+   bendX+=push;lag+=push*.83;
  }
  if(bendX||bendY){
    g.save();g.translate(X,y);
@@ -1725,9 +1838,17 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
  }
  }
  use('Sky');
- if(!high)glow(sx,sy,240,gold,.24);
+ if(!high)glow(sx,sy,240,gold,.24*(1-rain));
  use(null);
  const vign=g.createRadialGradient(mid,240,w*.14,mid,240,max(w*.64,330));vign.addColorStop(0,'transparent');vign.addColorStop(1,shadow);rect(vign,.43*mat.Sky.opacity,0,0,w,540);
+ if(rain){
+   if(g.material)g.material('HeavyRain');
+   rect(grad(0,540,[5,10,26],[17,33,52],[3,14,27]),rain*.41,0,0,w,540);
+   curtain(high?185:h+7,high?195:129,bankMist*.59,6);
+   downpour(1);
+   curtain(high?320:h+76,104,bankMist*.26,5);
+   downpour(2);downpour(3);
+ }
  g.restore();
  // Both the caption layer and its reflection use this frame's camera.
  function channel(y){
@@ -1735,14 +1856,14 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
    const left=max(0,cx-half),right=min(w,cx+half);
    return {x:(left+right)/2,width:max(0,right-left)};
  }
- const ribbon=riverRibbon(rows,w,mat.Leaf.opacity);
- const water={active:!!touches.length,ribbon:()=>ribbon,wake,flow,mirror,view:v,opacity:mat.Water.opacity,glass:mat.Water.crystal};
+ const ribbon=riverRibbon(rows,w,mat.Leaf.opacity,S.originalRiver);
+ const water={rain,weatherTime,active:!!touches.length,ribbon:()=>ribbon,wake,flow,mirror,view:v,opacity:mat.Water.opacity,glass:mat.Water.crystal};
  return {water,L1:[sx*H/540,sy*H/540,630,...unit(gold),1-.65*night],L2:[W*.5,-240,1600,...unit(haze),.95],swc:[W*.5,max(0,h)*H/540],mist:unit(haze),mistA:.18*S.mist,horizon:max(0,h)*H/540,halo:.1}
 }
 
   function riverProgress(scene,t) {
     const end=Math.max(.001,videoTime(scene,scene.duration || 180));
-    const tv=videoTime(scene,t), result={progress:clamp(tv/end),route:paceSum(scene,end)};
+    const tv=videoTime(scene,t), result={progress:clamp(tv/end),route:paceSum(scene,end),weatherTime:tv};
     // Integrate flow against distance. Multiplying elapsed time by the
     // instantaneous flow reverses the current whenever the dial falls.
     const lines=S.amazon && linesOf(scene);
@@ -1866,8 +1987,12 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     ink.lineWidth = size * (.008 + .01 * mv('line')); ink.lineJoin = 'round'; ink.strokeStyle = '#fff'; ink.stroke(pth);
   }
   /* the context the engine draws the cel letters through: gT in every respect but fillText */
+  function maskInk(fill,ink,path){
+    ink.save();ink.setTransform(fill.getTransform());ink.clip(path,'evenodd');
+    return ()=>ink.restore();
+  }
   const CELX = new Proxy(gT, {
-    get(o, k) { if (k === 'fillText') return celText; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; },
+    get(o, k) { if(k==='riverInkMask')return path=>maskInk(gT,gI,path); if (k === 'fillText') return celText; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; },
     set(o, k, v) { o[k] = v; return true; } });
 
   /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */
@@ -1876,16 +2001,50 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
   // Temple's tmRib / tmWarp, using the same straight segments as the bank
   // polygons. Share one distance per pair of vertices. Walking each bank
   // independently would join different depths on the inside of a bend.
-  function riverRibbon(rows,width,canopy=0) {
+  function riverRibbon(rows,width,canopy=0,bounded=false) {
     const rail=[];
-    // Project in unbounded picture space. Canvas clipping is the last
-    // operation. A bank leaving the viewport must not flatten the grid.
-    for(const {x,b,y} of rows){
-      const prev=rail[rail.length-1],left=x-b,right=x+b;
-      if(prev && y-prev.y<1e-7)continue;
-      const arc=prev?prev.arc+Math.hypot(x-(prev.left+prev.right)/2,y-prev.y):0;
-      rail.push({left,right,y,arc});
-      if(y>=540)break;
+    // Original follows a single phrase inside the visible channel.
+    if(bounded){
+      // Split at viewport crossings before measuring. At water level both
+      // banks can be far offscreen, which would flatten the visible letters.
+      function add(l,r,y){
+        const left=clamp(l,0,width),right=clamp(r,0,width);
+        const prev=rail[rail.length-1];
+        if(prev && y-prev.y<1e-7)return;
+        // Limit foreshortening as a bank sweeps sideways across a shallow view.
+        const arc=prev ? prev.arc+Math.min(1.3*(y-prev.y),.5*(Math.hypot(left-prev.left,y-prev.y)+
+          Math.hypot(right-prev.right,y-prev.y))) : 0;
+        rail.push({left,right,y,arc});
+      }
+      let prev;
+      for(const {x,b,y} of rows){
+        const left=x-b,right=x+b;
+        if(prev){
+          const cuts=[];
+          for(const [a,z] of [[prev.left,left],[prev.right,right]]){
+            for(const edge of [0,width]){
+              const f=(edge-a)/(z-a);
+              if(f>0 && f<1)cuts.push(f);
+            }
+          }
+          for(const f of cuts.sort((a,b)=>a-b)){
+            add(prev.left+(left-prev.left)*f,prev.right+(right-prev.right)*f,prev.y+(y-prev.y)*f);
+          }
+        }
+        add(left,right,y);
+        if(y>=540)break;
+        prev={left,right,y};
+      }
+    }else{
+      // Project in unbounded picture space. Canvas clipping is the last
+      // operation. A bank leaving the viewport must not flatten the grid.
+      for(const {x,b,y} of rows){
+        const prev=rail[rail.length-1],left=x-b,right=x+b;
+        if(prev && y-prev.y<1e-7)continue;
+        const arc=prev?prev.arc+Math.hypot(x-(prev.left+prev.right)/2,y-prev.y):0;
+        rail.push({left,right,y,arc});
+        if(y>=540)break;
+      }
     }
     // Forward projection for word bounds, inverse projection for scanlines.
     function at(key,value){
@@ -1939,11 +2098,11 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
         const b=at('y',y);
         return {x:b.x,y,b:b.width/2};
       });
-      const visible=riverRibbon(clipped,width);
+      const visible=riverRibbon(clipped,width,0,bounded);
       visible.origin=origin;
       return visible;
     }
-    return {width,ys,origin,row:y=>at('y',y),along:arc=>at('arc',arc)};
+    return {width,ys,origin,bounded,row:y=>at('y',y),along:arc=>at('arc',arc)};
   }
   // Snapshot the clipped cross sections in normalized picture coordinates.
   // t stays attached to the original section, even after a fold in screen y.
@@ -1957,7 +2116,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
   function riverMesh(r,path){
     if(path){
       const w=r.width;
-      r=riverRibbon(path.base.map(([y,l,h])=>({y:y*540,x:(l+h)*w/2,b:(h-l)*w/2})),w);
+      r=riverRibbon(path.base.map(([y,l,h])=>({y:y*540,x:(l+h)*w/2,b:(h-l)*w/2})),w,0,r.bounded);
     }
     const start=r.ys[0],span=540-start,K=path?.knots;
     const edited=K?.some(k=>k.slice(1).some(Boolean));
@@ -1979,7 +2138,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
       // Cross sections turn with the course of the river. Sample both
       // rails at the resulting depths to keep their ends on the banks.
       const slope=(r.row(y+24).x-r.row(y-24).x)/48;
-      const tilt=span*.036*Math.sin(Math.PI*t)*Math.atan(slope);
+      const tilt=r.bounded?0:span*.036*Math.sin(Math.PI*t)*Math.atan(slope);
       const a=r.row(y+tilt),b=r.row(y-tilt);
       const l=a.x-a.width/2,h=b.x+b.width/2;
       if(!edited)return [l,y+tilt,h,y-tilt];
@@ -2055,6 +2214,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
   const fillCtx=pageFill.getContext('2d'),inkCtx=pageInk.getContext('2d');
   const pageCel=new Proxy(fillCtx,{
     get(o,k){
+      if(k==='riverInkMask')return path=>maskInk(fillCtx,inkCtx,path);
       if(k==='fillText')return (text,x,y)=>celText(text,x,y,fillCtx,inkCtx);
       const v=o[k];return typeof v==='function'?v.bind(o):v;
     },
@@ -2063,7 +2223,8 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
   function projectPage(ctx,scene,t,water,ink=null){
     const {P,riverPage:{lines,measure},W,H}=scene;
     const boxes=[],mesh=water.mesh,scale=ctx.canvas.height/540;
-    const mode=P.sunRiverMotion||'follow',classic=mode==='classic',reverse=mode==='reverse';
+    const mode=P.sunRiverMotion||'follow',speed=clamp(dialAt(scene,'sunRiverSpeed',t),-3,3);
+    const classic=mode==='classic'||speed===0,reverse=(mode==='reverse')!==(speed<0);
     const ahead=P.sunRiverRead!=='spoken',mix=clamp(S.riverMix??P.sunRiverMaterial??.68);
     const alpha=1-mix*(1-water.opacity);
     if(!lines.length || !alpha)return boxes;
@@ -2072,7 +2233,10 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     const now=videoTime(scene,t),start=at(current);
     const duration=Math.max(.1,current+1<lines.length?at(current+1)-start:videoTime(scene,row.end)-start);
     const scroll=current+(now-start)/duration;
-    const pitch=scene.pitchLH/measure*3.35;
+    // Scale travel in page depths per spoken line. The voice stays the
+    // reference, including at cuts. No accumulated offsets after seeking.
+    const natural=scene.pitchLH/measure*3.35;
+    const pitch=natural*(classic?1:Math.abs(speed));
     const fraction=clamp(P.width??.76,.01,1);
     const align=P.snap||((P.placement==='editorial'||P.placement==='ticker')?'left':P.align);
     // A point moves linearly in water depth. The perspective divide applies
@@ -2081,15 +2245,20 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     const depth=y=>1/(.09+.91*y);
     const surface=d=>(1/d-.09)/.91;
     const dir=reverse?-1:1;
-    const center=depth(focus);
+    const center=depth(focus)+(reverse?-1:1)*(pitch-natural)*.5;
     const group=P.placement==='page'?Math.max(1,scene.maxLines):row.count;
     const first=classic?(P.placement==='page'?Math.floor(current/group)*group:current-row.index)
-      :Math.max(0,Math.floor(scroll+(reverse?center-depth(0):1-center)/pitch)-1);
+      :Math.max(0,current-48,Math.floor(scroll+(reverse?center-depth(0):1-center)/pitch)-1);
     const last=classic?Math.min(lines.length,first+group)
-      :Math.min(lines.length,Math.ceil(scroll+(reverse?center-1:depth(0)-center)/pitch)+2);
-    const lineStep=classic?Math.min(pitch,1.85/group):pitch;
+      :Math.min(lines.length,current+49,Math.ceil(scroll+(reverse?center-1:depth(0)-center)/pitch)+2);
+    const lineStep=classic?Math.min(pitch,1.85/group):Math.min(natural,pitch);
+    let drift=0;
+    if(classic && speed){
+      const end=last<lines.length ? at(last) : videoTime(scene,lines[last-1].end);
+      drift=speed*(clamp((now-at(first))/Math.max(.1,end-at(first)))-.5)*lineStep;
+    }
     const lineDepth=i=>classic ? Math.max(1+group*lineStep/2,depth(P.position??.57))+
-      ((group-1)/2-(i-first))*lineStep : center+dir*(i-scroll)*pitch;
+      ((group-1)/2-(i-first))*lineStep-drift : center+dir*(i-scroll)*pitch;
     const ratio=Math.min(1.4,Math.max(.5,ctx.canvas.width/measure));
     const tw=Math.ceil(measure*ratio),th=Math.ceil(scene.pitchLH*1.55*ratio);
     for(const c of ink?[pageFill,pageInk]:[pageFill]){
@@ -2116,7 +2285,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
       if(!local.length)continue;
       function cross(v,reflection){
         const [a,b,c,e]=mesh.edge(v),y=mesh.start+mesh.span*v;
-        const drift=mix*((.85+water.glass)*Math.sin(y*.48+water.flow*1.4)+.7*Math.sin(y*.19-water.flow)
+        const drift=mix*((water.rain||0)*.86*Math.sin(y*1.16-12*(water.weatherTime||0))+(.85+water.glass)*Math.sin(y*.48+water.flow*1.4)+.7*Math.sin(y*.19-water.flow)
           +(reflection?3*Math.sin(y*.76+water.flow*2):0));
         const dx=(c-a)*fraction,dy=(e-b)*fraction;
         return [(a+c-dx)/2+drift,(b+e-dy)/2,dx,dy];
@@ -2199,7 +2368,9 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     // Use the whole phrase for framing, so the first word doesn't slide
     // sideways as the remaining words appear. Pauses removed by edits do not drift.
     const vt=videoTime(scene,t);
-    const age=valid ? clamp((vt-videoTime(scene,phrase.on))/Math.max(.35,videoTime(scene,phrase.off)-videoTime(scene,phrase.on))) : .5+.28*Math.sin(vt*.62);
+    const phase=valid ? clamp((vt-videoTime(scene,phrase.on))/Math.max(.35,videoTime(scene,phrase.off)-videoTime(scene,phrase.on))) : .5+.28*Math.sin(vt*.62);
+    const speed=dialAt(scene,'sunRiverSpeed',t);
+    const age=clamp(.5+speed*(phase-.5));
     const midX=(bounds.x0+bounds.x1)/2, midY=(bounds.y0+bounds.y1)/2;
     // Travel along a fraction of the actual visible reach, leaving room for
     // descenders and the reflection at the lower edge.
@@ -2217,7 +2388,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     const scaleAt=bank=>size*bank.width/reach.width;
     function shift(bank,reflection){
       const y=bank.y;
-      const wave=(.85+glass)*Math.sin(y*.48+flow*1.4)+.7*Math.sin(y*.19-flow);
+      const wave=(.85+glass)*Math.sin(y*.48+flow*1.4)+.7*Math.sin(y*.19-flow)+(water.rain||0)*.86*Math.sin(y*1.16-12*water.weatherTime);
       return wave+(reflection?3*Math.sin(y*.76+flow*2):0);
     }
     const mapped=boxes.map(b=>{
@@ -2349,7 +2520,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     if (S.desert) flight = S.amazon || render || jump ? tc : flight + (tc === previous ? dt : tc - previous);
     let u = pictureHour(scene, t), k = 0;
     if (turn) { turn.t += dt / TRANS_DUR; if (turn.t >= 1) turn = null; else { if (turn.t < .5) u = turn.from; k = Math.pow(Math.sin(Math.PI * turn.t), 1.3); } }
-    const step = liveRiver && trail.length ? 1/24 : Math.max(1, S.hold) / 24, clk = render ? tc : now;
+    const step = (liveRiver && trail.length) || (S.amazon && S.sunStorm && S.sunRain>0) ? 1/24 : Math.max(1, S.hold) / 24, clk = render ? tc : now;
     // flight is the video's time plus whatever the picture has drifted on while paused; the desert has come the speed's sum that far
     const far = S.desert ? paceSum(scene, tc) + (flight - tc) * S.sunSpeed : flight;
     const riverDirty=liveRiver && (tc!==previous || trail.length || R?.water?.active);
@@ -2426,7 +2597,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,preview=false},touches=[]){
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
-    hourAt, pictureHour, desertPhases, desertDials, riverDials, linesFor, LINE_KEYS, dialAt, autoAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
+    hourAt, pictureHour, desertPhases, desertDials, riverDials, weatherDials, linesFor, LINE_KEYS, dialAt, autoAt, hourPoints, PH_U, phaseOf: (u) => PHASES[nearPhase(u)], phaseIndex: nearPhase,
     ok: () => !!(gl || glInit()),
     keys: KEYS, palettes: Object.keys(PAL), letters: LETTERS, axes: Object.keys(AXES),
     words: () => ({ on: WORDS.boxes.length, rings: WORDS.rings.length }),
