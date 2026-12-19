@@ -709,7 +709,12 @@
       b.innerHTML = `<svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="${d < 0 ? "M10 3L3 11l7 8" : "M4 3l7 8-7 8"}"/></svg>`;
       b.addEventListener("click", (e) => { e.stopPropagation(); paraStep(d); }); for (const ev of ["pointerdown", "pointerup"]) b.addEventListener(ev, (e) => e.stopPropagation()); return b; };  // a press here is not a tap on the picture (play, pause, a word)
     const pv = arrow(-1), nx = arrow(1), lab = h("span", { class: "xhour", "aria-live": "polite" }); st.append(pv, nx, lab);
-    st.addEventListener("pointermove", (e) => { if (!SUNON()) return; const r = st.getBoundingClientRect(); if (r.width) SUN.stir((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); });
+    st.addEventListener("pointermove", (e) => {
+      if (!SUNON() || thumbOn || !e.isPrimary) return;
+      const r = st.getBoundingClientRect();
+      if (r.width && r.height) SUN.stir((e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height, +P.sun === 3);
+    });
+    for (const event of ["pointerleave", "pointercancel"]) st.addEventListener(event, () => SUN.leave?.());
     return { st, pv, nx, lab }; })();
   function sunLabel(wake) {
     if (!sunUI) return; const on = SUNON() && !thumbOn; sunUI.st.classList.toggle("xsun", on); if (!on) return;

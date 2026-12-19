@@ -670,10 +670,38 @@ void main(){
   }
   /* the cursor as moving air: it leans the grass, pushes the mist and, in a turn, the flames */
   const STIR = { inside: false, last: null, t: 0, v: [0, 0] }, WIND = { p: [.9, .5], v: [0, 0], c: 0 };
-  function stir(fx, fy) {
+  // Sample a short trail in picture heights. Rate-limit by time and distance
+  // so a high-polling mouse cannot accumulate hundreds of overlapping wakes.
+  const trail = [];
+  let anchor = null;
+  function leave() { anchor = null; STIR.last = null; STIR.inside = false; }
+  function traceRiver(x, y, now) {
+    if (!anchor || now - anchor.t > .24) { anchor = {x,y,t:now}; return; }
+    const dx = x-anchor.x, dy = y-anchor.y, distance = Math.hypot(dx,dy);
+    const elapsed = now-anchor.t;
+    if (distance < .001 || (elapsed < .04 && distance < .053)) return;
+    const strength = Math.min(1, distance / Math.max(.008, elapsed) / 1.65);
+    const steps = Math.min(8, Math.ceil(distance / .06));
+    for (let i=1; i<=steps; i++) {
+      const f = i/steps;
+      trail.push({x:anchor.x+dx*f, y:anchor.y+dy*f, t:now-elapsed*(1-f),
+        vx:dx/distance, vy:dy/distance, strength});
+    }
+    if (trail.length > 28) trail.splice(0,trail.length-28);
+    anchor = {x,y,t:now};
+  }
+  function riverTrail() {
+    const now = performance.now()/1000;
+    while (trail.length && now-trail[0].t >= 1.32) trail.shift();
+    return trail.map(p=>({x:p.x*540,y:p.y*540,age:now-p.t,
+      vx:p.vx,vy:p.vy,strength:p.strength}));
+  }
+  function stir(fx, fy, river = false) {
     const p = [fx * W / H, fy], n = performance.now() / 1000; STIR.inside = true;
     if (STIR.last && n - STIR.t < .25) { const dt = Math.max(.008, n - STIR.t); for (let i = 0; i < 2; i++) STIR.v[i] += ((p[i] - STIR.last[i]) / dt - STIR.v[i]) * .35; }
     else STIR.v[0] = STIR.v[1] = 0;
+    if (river) traceRiver(p[0],p[1],n);
+    else { anchor = null; trail.length = 0; }
     STIR.last = p; STIR.t = n;
   }
   function windTick() {
@@ -1031,7 +1059,7 @@ void main(){
    draw(ctx);
    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${defs.join('')}</defs>${out.join('')}</svg>`;
  }
-function amazon(g,W,H,t,u,S,{progress,route}){
+function amazon(g,W,H,t,u,S,{progress,route},touches=[]){
  const {sin,cos,pow,floor,abs,max,min,PI}=Math, tau=2*PI;
  const sat=x=>min(1,max(0,x)), ease=x=>sat(x)**2*(3-2*sat(x)), blend=(x,y,f)=>x+(y-x)*f;
  function rand(i,j=0){let k=Math.imul(i,374761393)+Math.imul(j+S.seed,668265263)|0;k=Math.imul(k^k>>>13,1274126177);return ((k^k>>>16)>>>0)/4294967296}
@@ -1199,6 +1227,33 @@ function amazon(g,W,H,t,u,S,{progress,route}){
  poly(ice[j%5],waterGlass*(.07+.42*r),X-l,y,X+l,y-1,X+.33*l,y-l*(high?.6:.18));
  flash(X,y,waterGlass*r*S.sunGlint*min(7,l*.52),.95)}
  }
+ // Project the cursor onto the channel. Paint before land so banks and
+ // overhanging foliage occlude the spreading wavefronts.
+ if(touches.length && alpha){
+   g.save();
+   g.beginPath();
+   for(const row of rows)g.lineTo(row.x-row.b,row.y);
+   for(let j=rows.length-1;j>=0;j--)g.lineTo(rows[j].x+rows[j].b,rows[j].y);
+   g.closePath();g.clip();
+   for(const p of touches){
+     if(p.y<=rows[0].y)continue;
+     const d=alt*focal/(p.y-h);
+     if(abs(p.x-center(d))>width(Z+d)*focal/d)continue;
+     const squash=high?.82:low?.24:.43;
+     for(let j=0;j<3;j++){
+       const age=p.age-j*.125;
+       if(age<0||age>=1.06)continue;
+       const radius=2+(33+74*p.strength)*pow(age,.74);
+       const x=p.x+p.vx*p.strength*age*14,y=p.y+age*(5+8*p.vy*p.strength);
+       const power=alpha*p.strength*(1-age)**2/(1+j*.48);
+       g.globalAlpha=power*.62;g.strokeStyle=shadow;g.lineWidth=1.3+2*p.strength;
+       g.beginPath();g.ellipse(x,y+1,radius,radius*squash,0,0,tau);g.stroke();
+       g.globalAlpha=power*(.7+.3*mirror);g.strokeStyle=sun;g.lineWidth=.65+1.55*p.strength;
+       g.beginPath();g.ellipse(x,y,radius,radius*squash,0,0,tau);g.stroke();
+     }
+   }
+   g.restore();
+ }
  // Reuse detailed crown silhouettes. The lighter upper lobes catch the same sun as the glass.
  if(amazon.seed!==S.seed){amazon.seed=S.seed;amazon.leaves=Array.from({length:16},(_,m)=>[0,1,2].map(a=>{
  let path=new Path2D();path.svg="";
@@ -1250,6 +1305,29 @@ function amazon(g,W,H,t,u,S,{progress,route}){
  flash(X,roof,tower.reflect*S.sunGlint*A*(1+6*pow(.5+.5*cos(t*1.9+id),9)),A)
  }
  use('Leaf');
+ // Local damped bend with a slightly delayed swing in the lianas.
+ // Keep the trunk rooted and the tower and strangler supports stationary.
+ let bendX=0,bendY=0,lag=0;
+ if(touches.length && B>6){
+   let best=0;
+   const reach=52+min(B,125);
+   for(const p of touches){
+     const dx=p.x-X,dy=p.y-top;
+     if(abs(dx)>reach||abs(dy)>reach||p.age>1)continue;
+     const weight=p.strength*sat(1-(dx*dx+dy*dy)/(reach*reach))**2*Math.exp(-3.9*p.age)*(1-p.age*p.age);
+     if(weight<=best)continue;
+     best=weight;
+     const phase=p.age*(13+5*r(405)),push=weight*min(26,B*.36);
+     bendX=push*(p.vx*cos(phase)+.28*p.vy*sin(phase));
+     bendY=push*(.55*p.vy*cos(phase)+.21*sin(phase*1.7));
+     lag=push*(p.vx+.26*p.vy)*sin(phase)*1.6;
+   }
+ }
+ if(bendX||bendY){
+   g.save();g.translate(X,y);
+   g.transform(1,0,-bendX/max(1,y-top),1-bendY/max(1,y-top),0,0);
+   g.translate(-X,-y);
+ }
  const leaf=mat.Leaf;
  rect(ground,fade,X-B*.135,top,B*.27,y-top);
  g.save();g.translate(X,top);g.scale(B,B*(high?1:.86)*(1+S.sunWild*(r(88)-.5)*.55));g.globalAlpha=fade*alpha;
@@ -1277,7 +1355,7 @@ function amazon(g,W,H,t,u,S,{progress,route}){
  const reach=B*1.32*S.sunVines, count=2+floor(4*r(98));
  for(let l=0;l<count;l++){
  const xx=X-side*B*(.34+.12*l), yy=top-B*.29;
- const length=reach*(.46+1.26*r(220+l)),swing=.09*B*sin(flow*.74+id+l);
+ const length=reach*(.46+1.26*r(220+l)),swing=.09*B*sin(flow*.74+id+l)+lag*(.7+.4*r(410+l));
  const dx=-side*B*.22;
  g.globalAlpha=alpha*fade*min(1,S.sunVines)*ease((B-14)/12);
  g.strokeStyle=css(mix(l%2?ink:jade,haze,vine.reflect));g.lineWidth=max(.7,B*.021);
@@ -1303,6 +1381,7 @@ function amazon(g,W,H,t,u,S,{progress,route}){
  poly('#edfffd',A,X-B,top,X,Q,X-B+.8,top);
  flash(X,Q,A*S.sunGlint*f*min(8,B),A);
  }
+ if(bendX||bendY)g.restore();
  use('Fig');
  strangler(X,top,y,B,id,side,ht,j,fade,false);
  }
@@ -1319,7 +1398,7 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     const end=Math.max(.001,videoTime(scene,scene.duration || 180));
     return {progress:clamp(videoTime(scene,t)/end),route:paceSum(scene,end)};
   }
-  function sceneFrame(u, k, flight, progress) {
+  function sceneFrame(u, k, flight, progress, liveRiver=false) {
     if (want.resize) resize();
     if (!S.desert && LAYKEY !== S.seed + ':' + W) layout();
     FR++; pid = 0; bseed = Math.floor(FR / (S.hold === 1 ? 2 : 1)); SCL = 1;
@@ -1329,7 +1408,7 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     if (S.desert) {
       gD.fillStyle = 'rgb(26,20,134)'; gD.fillRect(0,0,W,H);
       if(S.amazon)gA.clearRect(0,0,W,H);
-      R = S.amazon ? amazon(gA,W,H,flight,u,S,progress) : desert(gA, u, flight, flight*S.wind, gF);
+      R = S.amazon ? amazon(gA,W,H,flight,u,S,progress,liveRiver ? riverTrail() : []) : desert(gA, u, flight, flight*S.wind, gF);
     } else R = meadow(u);
     up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
     const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
@@ -1426,10 +1505,10 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     set(o, k, v) { o[k] = v; return true; } });
 
   /* any other canvas (the scrub's preview): the sky of that hour, flat, under the words */
-  function plain(ctx, scene, t, raw) {
+  function plain(ctx, scene, t, raw, liveRiver=false) {
     if (S.desert) {
       ctx.save(); ctx.scale(scene.W/W,scene.H/H);
-      { const tr = paceSum(scene, videoTime(scene, t)); if(S.amazon) ctx.clearRect(0,0,W,H); if(S.amazon) amazon(ctx,W,H,tr,pictureHour(scene,t),S,riverProgress(scene,t)); else desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
+      { const tr = paceSum(scene, videoTime(scene, t)); if(S.amazon) ctx.clearRect(0,0,W,H); if(S.amazon) amazon(ctx,W,H,tr,pictureHour(scene,t),S,riverProgress(scene,t),liveRiver ? riverTrail() : []); else desert(ctx, pictureHour(scene,t), tr, tr*S.wind); } ctx.restore();
       return raw(ctx,scene,t);
     }
     const u = hourAt(scene, t), K = skyNow(u), sw = scene.W, sh = scene.H, y0 = sh * Y0 / H;
@@ -1448,7 +1527,8 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     const cv = ctx.canvas, nW = Math.round(H * scene.W / scene.H);
     if (nW !== W) { W = nW; want.resize = true; LAYKEY = ''; }
     const main = cv.id === 'cv' || (typeof OffscreenCanvas !== 'undefined' && cv instanceof OffscreenCanvas);   // the studio's picture, or a render's frame
-    if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw);
+    const liveRiver = S.amazon && cv.id === 'cv' && typeof root.vcChunk !== 'function';
+    if (!main || (!gl && !glInit())) return plain(ctx, scene, t, raw, liveRiver);
     if (!Object.keys(CELS).length) bootCels();
     // The desert runs on the video's time (cuts and smoothed pauses left out), so playback or a render crossing a cut carries
     // the flight, the sun and the weather on from where they were; the meadow keeps the recording's time.
@@ -1460,10 +1540,10 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     if (S.desert) flight = S.amazon || render || jump ? tc : flight + (tc === previous ? dt : tc - previous);
     let u = pictureHour(scene, t), k = 0;
     if (turn) { turn.t += dt / TRANS_DUR; if (turn.t >= 1) turn = null; else { if (turn.t < .5) u = turn.from; k = Math.pow(Math.sin(Math.PI * turn.t), 1.3); } }
-    const step = Math.max(1, S.hold) / 24, clk = render ? tc : now;
+    const step = liveRiver && trail.length ? 1/24 : Math.max(1, S.hold) / 24, clk = render ? tc : now;
     // flight is the video's time plus whatever the picture has drifted on while paused; the desert has come the speed's sum that far
     const far = S.desert ? paceSum(scene, tc) + (flight - tc) * S.sunSpeed : flight;
-    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, far, riverProgress(scene,t)); lastScene = clk; want.scene = false; SUN.u = u; }
+    if (!R || want.resize || want.scene || (S.desert && jump) || turn || clk - lastScene >= step - 1e-6 || clk < lastScene) { sceneFrame(u, k, far, riverProgress(scene,t), liveRiver); lastScene = clk; want.scene = false; SUN.u = u; }
     // the words, at the picture's size up to 1920 wide, drawn by the engine with no ground and lit here
     const tw = Math.min(cv.width, 1920), th = Math.max(1, Math.round(tw * cv.height / cv.width)), q = tw / cv.width, T = ctx.getTransform();
     if (cT.width !== tw || cT.height !== th) { cT.width = tw; cT.height = th; }
@@ -1507,7 +1587,7 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     }
   }
   const SUN = {
-    draw, still, stir, PHASES,
+    draw, still, stir, leave, PHASES,
     amazonSVG(scene,t){
       const style=styleFrom(scene.P,autoAt(scene,t));
       return riverSVG(scene.W,scene.H,g=>amazon(g,scene.W,scene.H,paceSum(scene,videoTime(scene,t)),
@@ -1515,7 +1595,7 @@ function amazon(g,W,H,t,u,S,{progress,route}){
     },
     u: 0,
     /* the meadow is alive: true when its next drawing is due (the studio draws a paused frame then) */
-    due() { return !R || performance.now() / 1000 - lastScene >= Math.max(1, S.hold) / 24; },
+    due() { return !R || performance.now() / 1000 - lastScene >= (S.amazon && trail.length ? 1 : Math.max(1, S.hold)) / 24; },
     /* a turn: flames close over the picture and it comes back at the hour of wherever playback now is */
     turn() { turn = { t: 0, from: SUN.u }; },
     turning: () => !!turn,
