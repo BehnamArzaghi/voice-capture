@@ -573,7 +573,7 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
      other knobs drop as before"). The knob turns its face toward the hand as a ball does, so the eye moves over the sphere;
      the iris goes the same way inside it. On a phone with the knobs out it sits shut in the corner, a line across it. */
   let eyeBall = null, playBall = null;
-  const EYE = { born: null, c: 1, show: "eye", bl: null, wordAt: 0, gx: 0, gy: 0, open: 1, shut: 0, at: 0, ptr: null, last: "", r: null }, EYE_FORM = 3.6, DZ_T = 2.2, DZ_B = [0.15, 0.48, 1.3];
+  const EYE = { born: null, c: 1, show: "eye", bl: null, wordAt: 0, gx: 0, gy: 0, open: 1, shut: 0, at: 0, ptr: null, last: "", r: null }, EYE_FORM = 45, DZ_T = 2.2, DZ_N = 3, DZ_B = [0.15, 0.48, 1.3];
   function dizzy(dir) { EYE.dz = { t0: performance.now() / 1000, dir, a0: Math.atan2(EYE.gx, EYE.gy), k: 0 }; EYE.spins = (EYE.spins || 0) + 1; }
   function blink(to, dur) { EYE.bl = { t0: performance.now() / 1000, dur: CALM ? 0.01 : dur || 0.3, to }; EYE.n = (EYE.n || 0) + 1; }
   function eyeStep(now) { if (!eyeBall || !scene) return; if (stage.classList.contains("closed")) { EYE.born = null; EYE.show = "eye"; EYE.bl = null; EYE.dz = null; return; }
@@ -586,26 +586,31 @@ html.kbd #gob:focus-visible { outline: 2px solid #f6efe4; outline-offset: 4px; }
        slowly return to rest, blinking a few times and taking a quick shake/look side to side, like it's ... regaining its
        bearings"): the iris whirls round the eye, slower and nearer the middle over DZ_T s; then three blinks, a look to one
        side and the other between them, and it is the hand's again */
-    let quickLook = false, whirl = false;
+    /* 19 Dec 2026: "when transitioning between opening and closing the style knobs, on desktop do several full revolutions where
+       the eye looks fully backwards, rotating along the vertical plane, and analogously in the mobile transition several full
+       horizontal revolutions": in place of the whirl the eye rolls as a ball, DZ_N whole turns, fast and then slower: with the
+       knobs' way (down as they drop, back up as they leave; sideways on a phone). Its back is all white. On a phone it shuts
+       only once it has rolled. */
+    let quickLook = false, whirl = false; EYE.turn = null;
     if (EYE.dz) { const D = EYE.dz, u = now - D.t0;
-      if (u < DZ_T) { const q = 1 - u / DZ_T, a = D.a0 + D.dir * 18 * DZ_T / 3 * (1 - q * q * q), m = 0.85 * Math.pow(q, 1.3); EYE.gx = m * Math.sin(a); EYE.gy = m * Math.cos(a); whirl = true; }
+      if (u < DZ_T) { const q = 1 - u / DZ_T; EYE.turn = D.dir * 2 * Math.PI * DZ_N * (1 - q * q); EYE.gx = 0; EYE.gy = 0; whirl = true; }
       else { const w = u - DZ_T; tx = w > 0.7 && w < 0.92 ? -0.75 : w >= 0.92 && w < 1.14 ? 0.75 : 0; ty = 0; quickLook = true;
         if (D.k < DZ_B.length && w > DZ_B[D.k] && !EYE.bl) { blink("eye", 0.2); D.k++; }
         if (w > 1.7 && !EYE.bl) EYE.dz = null; } }
     if (!whirl) { const f = CALM ? 1 : 1 - Math.exp(-dt / (quickLook ? 0.045 : 0.09)); EYE.gx += (tx - EYE.gx) * f; EYE.gy += (ty - EYE.gy) * f; }
     let open = 1; if (EYE.bl) { const u = (now - EYE.bl.t0) / EYE.bl.dur; if (u >= 1) EYE.bl = null; else { open = Math.abs(Math.cos(Math.PI * u)); if (u >= 0.5 && EYE.bl.to && EYE.show !== EYE.bl.to) { EYE.show = EYE.bl.to; if (EYE.show === "word") EYE.wordAt = now; } } }
     if (!EYE.bl && EYE.show === "word" && now - EYE.wordAt > 1.6) blink("eye", 0.3);   // "then blinks again after a second or two": the eye comes back
-    const st = SMALL && styleOn() ? 1 : 0; EYE.shut += (st - EYE.shut) * (CALM ? 1 : 1 - Math.exp(-dt / 0.12)); if (Math.abs(st - EYE.shut) < 0.002) EYE.shut = st;
+    const st = SMALL && styleOn() && !whirl ? 1 : 0; EYE.shut += (st - EYE.shut) * (CALM ? 1 : 1 - Math.exp(-dt / 0.12)); if (Math.abs(st - EYE.shut) < 0.002) EYE.shut = st;
     EYE.open = open * (1 - EYE.shut);
-    const key = [EYE.gx.toFixed(3), EYE.gy.toFixed(3), EYE.open.toFixed(3), EYE.show, EYE.c.toFixed(3)].join();
+    const key = [EYE.gx.toFixed(3), EYE.gy.toFixed(3), EYE.open.toFixed(3), EYE.show, EYE.c.toFixed(3), EYE.turn == null ? "" : EYE.turn.toFixed(3)].join();
     if (key !== EYE.last) { EYE.last = key; const l2 = Math.hypot(EYE.gx, EYE.gy), li = Math.max(Math.abs(EYE.gx), Math.abs(EYE.gy)), k = li ? l2 / li : 0; eyeBall.set(0.5 + 0.5 * EYE.gx * k, 0.5 + 0.5 * EYE.gy * k); dirty = true; } }
-  const eyeWin = (g, r, time, info) => PS.eye(g, r, { open: EYE.open, lx: (info.x - 0.5) * 2, ly: (info.y - 0.5) * 2, word: EYE.show === "word",
+  const eyeWin = (g, r, time, info) => PS.eye(g, r, { open: EYE.open, lx: (info.x - 0.5) * 2, ly: (info.y - 0.5) * 2, word: EYE.show === "word", turn: EYE.turn, side: SMALL,
     drawWord: (q, rr) => PS.letters(q, modeOf(PS.WHEELS.letters.at[0]), "style", 0, 0, fit("style", rr), ST.font, specW(), 1) });
   for (const ev of ["pointermove", "pointerdown"]) window.addEventListener(ev, (e) => { EYE.ptr = { x: e.clientX, y: e.clientY, t: performance.now() / 1000, touch: e.pointerType === "touch", on: true }; }, { passive: true });
   window.addEventListener("pointerup", (e) => { if (EYE.ptr && e.pointerType === "touch") EYE.ptr.t = performance.now() / 1000; }, { passive: true });
   document.documentElement.addEventListener("pointerleave", () => { if (EYE.ptr) EYE.ptr.on = false; });
   /* it forms out of the clouds: the knob comes in through a cloud-like field of values, blob by blob, a little larger at first
-     and in the clouds' colour, and draws in to its own size and colour (EYE_FORM s) */
+     and in the clouds' colour, and draws in to its own size and colour (EYE_FORM s; 19 Dec 2026: "much slower, over about 45 seconds") */
   const FORM = { n: null, w: 0, c: {} };
   function cloudNoise(W, H) { let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647), oct = (n) => { const a = []; for (let i = 0; i < (n + 1) * (n + 1); i++) a.push(rnd()); return a; }, A = oct(4), B = oct(9);
     const at = (a, n, x, y) => { const X = x * n, Y = y * n, i = Math.min(n - 1, Math.floor(X)), j = Math.min(n - 1, Math.floor(Y)), u = X - i, v = Y - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v), q = (ii, jj) => a[jj * (n + 1) + ii]; return (q(i, j) * (1 - su) + q(i + 1, j) * su) * (1 - sv) + (q(i, j + 1) * (1 - su) + q(i + 1, j + 1) * su) * sv; };

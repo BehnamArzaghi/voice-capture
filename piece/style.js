@@ -379,17 +379,19 @@
     g.fillStyle = "rgba(14,8,24,.3)"; g.fillRect(-r, -r, 2 * r, 2 * r);                                                                                     // a shade deeper
     if (ah > 0.4) { g.save(); lens(ah); g.clip();
       if (o.word) { sky(g, -r, -r, 2 * r, 2 * r); if (o.drawWord) o.drawWord(g, r); }
-      else { const ix = (o.lx || 0) * r * 0.3, iy = -(o.ly || 0) * r * 0.22, ri = r * 0.46;
+      else { const ri = r * 0.46, ta = o.turn || 0, tc = Math.cos(ta), ts = Math.sin(ta);   // turn: the eye rolled by that angle as a ball (o.side: sideways), its iris going over the rim and round the back
+        const ix = o.turn != null && o.side ? r * 1.0 * ts : (o.lx || 0) * r * 0.3, iy = o.turn != null && !o.side ? r * 0.95 * ts : -(o.ly || 0) * r * 0.22;
         /* flat shapes, as a drawn eye has (Behnam, 18 Dec 2026, 4:44 PM: "slightly less... lifelike? A little bit more in a simplified,
            animated style"): one white, one iris colour, a large pupil, one round glint; no gradients, no lid shadow */
         /* the white is glass, as the knobs are (same day, 5:18 PM: "can the white of the eye actually be the same semi translucent/opaque
            as the rest of the knobs?"): the lids' colour is taken out of the opening and a thin white laid in */
         g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000"; g.fillRect(-r, -r, 2 * r, 2 * r); g.globalCompositeOperation = "source-over";
         g.fillStyle = "rgba(251,244,238,.3)"; g.fillRect(-r, -r, 2 * r, 2 * r);
-        g.fillStyle = mixHex(SKY[1], SKY[2], 0.3); g.beginPath(); g.arc(ix, iy, ri, 0, 2 * Math.PI); g.fill();
-        g.strokeStyle = "#1c1024"; g.lineWidth = Math.max(1.2, r * 0.07); g.stroke();
-        g.fillStyle = "#1c1024"; g.beginPath(); g.arc(ix, iy, ri * (o.pupil || 0.52), 0, 2 * Math.PI); g.fill();
-        g.fillStyle = "#ffffff"; g.beginPath(); g.arc(ix - ri * 0.34, iy - ri * 0.36, ri * 0.2, 0, 2 * Math.PI); g.fill(); }
+        if (tc > 0.02) { g.save(); g.translate(ix, iy); if (o.turn != null) g.scale(o.side ? tc : 1, o.side ? 1 : tc);   // seen from the side the iris is an ellipse; from behind there is none
+          g.fillStyle = mixHex(SKY[1], SKY[2], 0.3); g.beginPath(); g.arc(0, 0, ri, 0, 2 * Math.PI); g.fill();
+          g.strokeStyle = "#1c1024"; g.lineWidth = Math.max(1.2, r * 0.07); g.stroke();
+          g.fillStyle = "#1c1024"; g.beginPath(); g.arc(0, 0, ri * (o.pupil || 0.52), 0, 2 * Math.PI); g.fill();
+          g.fillStyle = "#ffffff"; g.beginPath(); g.arc(-ri * 0.34, -ri * 0.36, ri * 0.2, 0, 2 * Math.PI); g.fill(); g.restore(); } }
       g.restore(); }
     g.save(); g.lineCap = "round"; g.strokeStyle = "#fff4e4"; const h = Math.max(ah, 0.01);
     g.lineWidth = Math.max(1.4, r * 0.1); g.lineJoin = "round"; g.beginPath(); g.moveTo(-aw, 0); g.quadraticCurveTo(0, -2 * h, aw, 0); g.quadraticCurveTo(0, 2 * h, -aw, 0); g.closePath(); g.stroke(); g.restore();   // one even line round the eye
