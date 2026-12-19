@@ -137,7 +137,7 @@
     s.sunStorm=+v.sunStorm===1;
     s.originalRiver=P.sunRiverMotion==="original";
     for(const [key,,,lo,hi] of weatherDials)s[key]=clamp(num(v[key],KEYS[key]),lo,hi);
-    s.amazon = +P.sun === 3; s.riverMix=s.amazon && P.sunText==="river" ? clamp(num(v.sunRiverMaterial,.68)):1; s.sunView = Math.round(clamp(num(v.sunView,1),0,2)); s.desert = +P.sun >= 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
+    s.amazon = +P.sun === 3; s.riverMix=s.amazon && P.sunText==="river" ? clamp(num(v.sunRiverMaterial,.68)):1; s.riverBend=clamp(num(v.sunRiverBend,1)); s.sunView = Math.round(clamp(num(v.sunView,1),0,2)); s.desert = +P.sun >= 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
   }
   const M = {}; const mv = (k) => (M[k] !== undefined ? M[k] : S[k]);
   function hash(i, j) {
@@ -834,11 +834,11 @@ void main(){
      holds the first value before the first point and the last after the last. LINE_KEYS lists the dials that can have one. */
   const LINE_KEYS = [['sunTex', 'texture', 0, 1], ['sunNight', 'night', 0, 1], ['sunFlow', 'flow', 0, 1]].concat(desertDials.map(([k, l,, a, b, log]) => [k, l, a, b, !!log]));
   const riverLines = LINE_KEYS.slice(0,3).concat([
-    ["sunRiverMaterial","water blend",0,1],["sunRiverSpeed","text speed",-3,3],
+    ["sunRiverMaterial","water blend",0,1],["sunRiverBend","river grid",0,1],["sunRiverSpeed","text speed",-3,3],
     ["sunMist","mist",0,2],["sunWordTex","on words",0,1],
     ["sunLit","lit",0,1],["sunContrast","contrast",1,7]
   ],riverDials.concat(weatherDials).map(([k,l,,a,b,log])=>[k,l,a,b,!!log]));
-  KEYS.sunRiverMaterial=.68;
+  KEYS.sunRiverMaterial=.68; KEYS.sunRiverBend=1;
   const linesFor = ground => +ground === 3 ? riverLines : LINE_KEYS;
   function linesOf(scene) {
     if (scene._sunA !== undefined) return scene._sunA;
@@ -2376,11 +2376,21 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     const dir=reverse?-1:1;
     const center=depth(focus)+(reverse?-1:1)*(pitch-natural)*.5;
     const group=P.placement==='page'?Math.max(1,scene.maxLines):row.count;
-    const first=classic?(P.placement==='page'?Math.floor(current/group)*group:current-row.index)
-      :Math.max(0,Math.floor(scroll+(reverse?center-depth(0):1-center)/pitch)-1);
-    const last=classic?Math.min(lines.length,first+group)
-      :Math.min(lines.length,first+98,Math.ceil(scroll+(reverse?center-1:depth(0)-center)/pitch)+2);
     const lineStep=classic?Math.min(pitch,1.85/group):Math.min(natural,pitch);
+    // The river grid dial (sunRiverBend): 1 is the full mapping onto the water, 0 a flat page, and between them every
+    // point lies that share of the way from the one to the other. The flat page is the water's mapping made straight
+    // about the reading position: as wide as the text's ribbon there, upright, its lines evenly spaced and in their true
+    // proportions. A flat page reaches below the near edge of the water (depth under 1), so the lines in sight do too.
+    const bend=clamp(S.riverBend??1);
+    const anchor=classic?Math.max(1+group*lineStep/2,depth(P.position??.57)):depth(focus);
+    const [fa,fb,fc,fe]=mesh.edge(clamp(surface(anchor)));
+    const flatW=Math.max(1,Math.hypot(fc-fa,fe-fb)*fraction),flatX=(fa+fc)/2,flatY=(fb+fe)/2;
+    const flatK=flatW*scene.pitchLH/measure/lineStep;
+    const near=bend<1?Math.min(1,anchor-(560-flatY)/flatK):1;
+    const first=classic?(P.placement==='page'?Math.floor(current/group)*group:current-row.index)
+      :Math.max(0,Math.floor(scroll+(reverse?center-depth(0):near-center)/pitch)-1);
+    const last=classic?Math.min(lines.length,first+group)
+      :Math.min(lines.length,first+98,Math.ceil(scroll+(reverse?center-near:depth(0)-center)/pitch)+2);
     let drift=0;
     if(classic && speed){
       const end=last<lines.length ? at(last) : videoTime(scene,lines[last-1].end);
@@ -2393,13 +2403,15 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     const rows=[];
     for(let i=first;i<last;i++){
       const L=lines[i],d=lineDepth(i);
-      if(!L || (!ahead && t<L.start) || d+lineStep<1 || d-lineStep>depth(0))continue;
-      const top=clamp(surface(Math.max(1,d+.8*lineStep))),bottom=clamp(surface(Math.max(1,d-.8*lineStep)));
-      if((bottom-top)*mesh.span*scale<.55)continue;
+      if(!L || (!ahead && t<L.start) || d+lineStep<near || d-lineStep>depth(0))continue;
+      // The line's own stretch of depth, far end first, cut at the far end of the reach and the near edge.
+      const far=Math.min(depth(0),d+.8*lineStep),close=Math.max(near,d-.8*lineStep);
+      if(far<=close)continue;
+      if(bend===1 && (clamp(surface(close))-clamp(surface(far)))*mesh.span*scale<.55)continue;
       const origin=L.line.words[0].x,length=L.line.width;
       const fit=Math.min(1,measure/length);
       const offset=(measure-length*fit)*(align==='left'?0:align==='right'?1:.5);
-      rows.push({L,d,top,bottom,origin,fit,offset});
+      rows.push({L,d,far,close,origin,fit,offset});
     }
     // The text's cross section at v: its left end, and the vector to its right end, in 540 units of height.
     function cross(v,reflection){
@@ -2409,17 +2421,24 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
       const dx=(c-a)*fraction,dy=(e-b)*fraction;
       return [(a+c-dx)/2+drift,(b+e-dy)/2,dx,dy];
     }
-    return {rows,cross,mesh,scale,mix,alpha,water,depth,surface,lineStep,measure,ratio,tw,th,baseline,
-      preview:ahead?.58:0,pitch:scene.pitchLH,mirror:mix && water.mirror ? alpha*mix*water.mirror*.42 : 0};
+    // The same at a depth, with the river grid dial applied. Past the near edge the water's mapping runs straight on.
+    function section(at,reflection){
+      const R=cross(Math.max(0,surface(Math.max(1,at))),reflection);
+      if(at<1)R[1]+=(1-at)*mesh.span/.91;
+      if(bend===1)return R;
+      const F=[flatX-flatW/2,flatY+(anchor-at)*flatK,flatW,0];
+      return F.map((f,i)=>f+(R[i]-f)*bend);
+    }
+    return {rows,section,mesh,scale,mix,alpha,water,near,far:depth(0),bend,lineStep,measure,ratio,tw,th,baseline,
+      preview:ahead?.58:0,pitch:scene.pitchLH,mirror:mix && water.mirror ? alpha*mix*water.mirror*.42*bend : 0};
   }
   // The words' boxes on the water, in the scene's own units, for hover and coupling.
   function pageBoxes(F,item,local,boxes,scene){
-    const {cross,surface,lineStep,measure,mesh}=F,{d,origin,fit,offset}=item,H=scene.H;
+    const {section,lineStep,measure,mesh}=F,{d,origin,fit,offset}=item,H=scene.H;
     for(const b of local){
       let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
       for(let p=0;p<=6;p++){
-        const v=clamp(surface(Math.max(1,d-lineStep*((b.y+p*b.h/6)/scene.pitchLH+.325))));
-        const [x,y,dx,dy]=cross(v,false);
+        const [x,y,dx,dy]=section(clamp(d-lineStep*((b.y+p*b.h/6)/scene.pitchLH+.325),F.near,F.far),false);
         for(const pos of [b.x,b.x+b.w]){
           const u=(offset+(pos-origin)*fit)/measure;
           x0=Math.min(x0,x+u*dx);x1=Math.max(x1,x+u*dx);
@@ -2435,7 +2454,7 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
     const boxes=[],F=pageFrame(scene,t,water,ctx.canvas.width,ctx.canvas.height);
     RIVER.gpu=false;RIVER.typeset=RIVER.kept=0;RIVER.lines=0;RIVER.pictures++;
     if(!F)return boxes;
-    const {cross,mesh,scale,mix,alpha,depth,lineStep,ratio,tw,th,baseline}=F;
+    const {section,scale,mix,alpha,lineStep,ratio,tw,th,baseline}=F;
     for(const g of ink?[ctx,ink]:[ctx]){
       g.save();g.setTransform(1,0,0,1,0,0);
     }
@@ -2445,20 +2464,21 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
       if(!e)continue;
       RIVER.lines++;
       pageBoxes(F,item,e.local,boxes,scene);
-      const {d,top,bottom}=item;
+      const {d,far,close}=item;
       // Map adjacent source strips to affine patches between the two banks.
       // Their local basis includes shear, rotation and the perspective scale.
-      const sample=v=>baseline+((d-depth(v))/lineStep-.325)*scene.pitchLH*ratio;
-      const steps=Math.max(1,Math.ceil((bottom-top)*mesh.span*scale));
+      const sample=at=>baseline+((d-at)/lineStep-.325)*scene.pitchLH*ratio;
+      const height=s=>s[1]+s[3]/2;
+      const steps=clamp(Math.ceil(Math.abs(height(section(close,false))-height(section(far,false)))*scale),1,4000);
       function paint(reflection){
-        let prev=cross(top,reflection),sy=sample(top);
+        let prev=section(far,reflection),sy=sample(far);
         for(let n=1;n<=steps;n++){
-          const v=top+(bottom-top)*n/steps,next=cross(v,reflection),end=sample(v);
+          const v=far+(close-far)*n/steps,next=section(v,reflection),end=sample(v);
           const [x,y,u,w]=prev,dx=next[0]-x+(next[2]-u)/2,dy=next[1]-y+(next[3]-w)/2;
           const source=reflection?baseline*2+.22*scene.pitchLH*ratio-end:sy;
           const size=end-sy;
           if(size>0 && source<th && source+size>0 && (!reflection||sy>baseline+.11*scene.pitchLH*ratio)){
-            const opacity=reflection?alpha*mix*water.mirror*.42*clamp(1-(sy-baseline)/(th-baseline)):alpha;
+            const opacity=reflection?F.mirror*clamp(1-(sy-baseline)/(th-baseline)):alpha;
             const blit=(g,canvas)=>{
               g.setTransform(u*scale/tw,w*scale/tw,dx*scale,dy*scale,x*scale,y*scale);
               g.globalAlpha=opacity;
@@ -2470,19 +2490,19 @@ function amazon(g,W,H,t,u,S,{progress,route,flowTime,weatherTime=t,preview=false
           prev=next;sy=end;
         }
       }
-      if(mix && water.mirror)paint(true);
+      if(F.mirror)paint(true);
       paint(false);
     }
     lines2D.end();
     for(const g of ink?[ctx,ink]:[ctx]){
-      if(mix && water.wake){g.setTransform(scale,0,0,scale,0,0);refractWater(g,water.wake,mix)}
+      if(mix*F.bend && water.wake){g.setTransform(scale,0,0,scale,0,0);refractWater(g,water.wake,mix*F.bend)}
       g.restore();
     }
     return boxes;
   }
   /* The bending in the WebGL layer. Each kept line is a texture; its ribbon is a mesh whose rows are cross sections of the
-     water about one unit (of 540) apart, so the banks' corners and the water's waves bend it as the strips did. The
-     perspective along the line is worked out per pixel from the row's v, the reflection is the same mesh reading the line
+     water about one unit (of 540) apart, so the banks' corners and the water's waves bend it as the strips did. Each
+     point carries its depth along the water, from which a pixel finds its row of the line; the reflection is the same mesh reading the line
      upside down, and a pointer's wake moves the mesh's points. The result is the words' texture for the lighting pass,
      with no canvas read back or uploaded whole. */
   const RVS=`#version 300 es
@@ -2493,7 +2513,7 @@ precision highp float;
 in vec2 uv; out vec4 o;
 uniform sampler2D uLine; uniform float uD,uStep,uBase,uPitch,uAlpha,uReflect;
 void main(){
-  float sy=uBase+((uD-1./(.09+.91*uv.y))/uStep-.325)*uPitch, a=uAlpha;
+  float sy=uBase+((uD-uv.y)/uStep-.325)*uPitch, a=uAlpha;   // uv.y: the depth along the water
   if(uReflect>.5){
     if(sy<=uBase+.11*uPitch)discard;
     a*=clamp(1.-(sy-uBase)/(1.-uBase),0.,1.);
@@ -2566,21 +2586,22 @@ void main(){
     for(const fbo of cel?[rfbI,rfb]:[rfb]){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.clear(gl.COLOR_BUFFER_BIT)}
     const done=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,null);return boxes};
     if(!F)return done();
-    const {cross,mesh,mix,water:{wake}}=F,cols=wake && mix?16:1;
+    const {section,mix,water:{wake}}=F,stirred=wake?mix*F.bend:0,cols=stirred?16:1;
     // Typeset what needs it, then lay every line's two meshes (reflection, text) into one buffer.
     linesGL.begin();
     const draws=[];let nv=0,ni=0;
     function grid(item,reflection){
-      const rows=clamp(Math.ceil((item.bottom-item.top)*mesh.span),2,240);
+      const a=section(item.far,false),z=section(item.close,false);
+      const rows=clamp(Math.ceil(Math.abs(z[1]+z[3]/2-a[1]-a[3]/2)),2,240);
       const count=(rows+1)*(cols+1),tris=rows*cols*6;
       if((nv+count)*4>rverts.length){const big=new Float32Array(Math.max(rverts.length*2,(nv+count)*4));big.set(rverts);rverts=big}
       if(ni+tris>rindex.length){const big=new Uint32Array(Math.max(rindex.length*2,ni+tris));big.set(rindex);rindex=big}
       const base=nv,first=ni;
       for(let j=0;j<=rows;j++){
-        const v=item.top+(item.bottom-item.top)*j/rows,[x,y,dx,dy]=cross(v,reflection);
+        const v=item.far+(item.close-item.far)*j/rows,[x,y,dx,dy]=section(v,reflection);
         for(let c=0;c<=cols;c++){
           const u=c/cols;let px=x+u*dx,py=y+u*dy;
-          if(cols>1){const [wx,wy]=wakeAt(wake,px,py,mix);px+=wx;py+=wy}
+          if(cols>1){const [wx,wy]=wakeAt(wake,px,py,stirred);px+=wx;py+=wy}
           rverts.set([px,py,u,v],nv*4);nv++;
         }
       }

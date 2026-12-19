@@ -58,7 +58,7 @@
     sunDust: .35, sunClouds: .5, sunGlow: 1, sunRelief: 1, sunVariety: .7, sunSpan: 1,
     sunRipples: 1, sunHeight: 1, sunSpeed: 1,
     sunStorm: 0, sunRain: .92, sunRainWind: .58, sunRainMist: .72, sunRiverSpeed: null, sunRiverExits: 0, sunRiverGroup: "caption", sunRiverExit: "fade",
-    sunText: "screen", sunRiverMotion: "follow", sunRiverRead: "ahead", sunRiverMaterial: .68, sunRiverPath: null, sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
+    sunText: "screen", sunRiverMotion: "follow", sunRiverRead: "ahead", sunRiverMaterial: .68, sunRiverBend: 1, sunRiverPath: null, sunView: 1, sunCity: .82, sunSetback: 1, sunGardens: .8, sunQuays: .85, sunVines: 1, sunCanopy: 1, sunLayers: 1, sunWild: 1, sunGrowth: 0, sunRise: 1, sunGlass: .85, sunGlint: 1, sunTowers: 1, sunDensity: .62, sunChannel: 1,
     sunFigCover: 0.52, sunFigAge: 0.47, sunFigRate: 0.52,
     sunFigRoots: 0.52, sunFigGirth: 1, sunFigWrap: 1.65,
     sunFigReach: 1.7, sunSkyAlpha: 1, sunSkyReflect: 0.04,

@@ -2436,6 +2436,23 @@ async def t_river(p, base):
             for at in (.2, .6):
                 r = await pg.evaluate(DRAW, {"at": at, "n": 8})
                 C(r["lines"] >= 1 and r["boxes"] >= 1 and r["check"][1] == 0 and (r["gpu"] or not gl), f"river {name}: {label} at {int(at * 100)}% draws its lines" + ("" if "cel" in label else ", kept ones true to a fresh typesetting"), r)
+        # the river grid dial: 1 the full mapping, 0 a flat page (every line the same size), between them part of the way
+        await pg.evaluate("setP({sunLetters: 'drawn', sunRiverMotion: 'follow', sunRiverRead: 'ahead'})"); await pg.wait_for_timeout(500)
+        SPREAD = """() => { const sc = window.__studio.scene, cv = document.getElementById('cv'), ctx = cv.getContext('2d'), k = cv.width / sc.W;
+          let boxes; for (let i = 0; i < 2; i++) { ctx.setTransform(k, 0, 0, k, 0, 0); boxes = VC.draw(ctx, sc, sc.words[Math.floor(sc.words.length / 3)].s + i / 60); }
+          const h = boxes.filter(b => b.y > 0 && b.y + b.h < sc.H).map(b => b.h); return { n: h.length, spread: Math.max(...h) / Math.min(...h), gpu: SUN.river().gpu, check: SUN.riverCheck(sc, sc.words[Math.floor(sc.words.length / 3)].s + 1 / 60) }; }"""
+        sp = {}
+        for v in (1, .5, 0):
+            await pg.evaluate("(v) => setP({sunRiverBend: v})", v); await pg.wait_for_timeout(500)
+            sp[v] = await pg.evaluate(SPREAD); await pg.wait_for_timeout(250)
+            if v != 1: await pg.screenshot(path=f"{H.OUT}/river_grid{int(v * 100)}_{name}.png")
+        C(sp[0]["n"] >= 4 and sp[0]["spread"] < 1.25 and sp[1]["spread"] > 2 and sp[0]["spread"] < sp[.5]["spread"] < sp[1]["spread"], f"river {name}: the river grid dial runs from a flat page (lines of one size) to the full mapping", {k: round(x["spread"], 2) for k, x in sp.items()})
+        C(all(x["check"][1] == 0 and (x["gpu"] or not gl) for x in sp.values()), f"river {name}: at every setting of the dial the kept lines stay true", sp)
+        if not mob:
+            await pg.evaluate("document.querySelectorAll('#txctl details').forEach(d => d.open = true)"); await pg.wait_for_timeout(300)
+            m = await pg.evaluate("(() => { const m = document.querySelector('#riverMaterial'); return m ? [m.hidden, m.textContent.slice(0, 200), [...m.querySelectorAll('.fxc')].map(c => [c.hidden, c.getAttribute('aria-label') || c.dataset.k || c.className])] : null; })()")
+            C(m and "river grid100%" in m[1] and len(m[2]) == 3 and not any(c[0] for c in m[2]), f"river {name}: the river grid dial sits with text speed and water blend", m)
+        await pg.evaluate("setP({sunRiverBend: 1})")
         await pg.evaluate("setP({sunLetters: 'drawn', sunRiverMotion: 'original'})"); await pg.wait_for_timeout(700)
         o = await pg.evaluate("(() => { const sc = window.__studio.scene, cv = document.getElementById('cv'), ctx = cv.getContext('2d'), k = cv.width / sc.W; ctx.setTransform(k, 0, 0, k, 0, 0); return { page: !!sc.riverPage, boxes: VC.draw(ctx, sc, sc.words[40].s + .1).length }; })()")
         C(not o["page"] and o["boxes"] >= 1, f"river {name}: original keeps its own drawing", o)
