@@ -2428,7 +2428,19 @@
     // format
     const sideRow = ctlTiles("snap", "snap", SIDES); $$("[data-k=snap]", sideRow).forEach((b) => { b._eff = () => alignNow(); });
     sideRow.lastChild.append(gridTog());
+    // Swap only the landscape settings. Keep both versions, including any
+    // hand-edited points, while leaving the transcript and audio untouched.
+    const arrangementButton = pick(h("button", {type:"button", id:"riverSwap"}), () => {
+      const a = P.sunArrangement;
+      if (!a) return;
+      const before = {};
+      for (const k of Object.keys(a.before)) if (k.startsWith("sun") && k !== "sunArrangement") before[k] = P[k];
+      const patch = Object.fromEntries(Object.keys(before).map(k => [k, a.before[k]]));
+      patch.sunArrangement = {name:a.name,active:!a.active,before};
+      look(patch, a.active ? "previous landscape" : a.name);
+    });
     const fmtSec = sec("format", "format", "Where the captions sit, how much shows at once, and the picture's shape. With the grid on, the box on the picture can be dragged, and sized by its edges and corners.",
+      onlyIf(row("version", h("div", {class:"opts"}, arrangementButton)), () => !!P.sunArrangement),
       onlyIf(ctlOpts("text", "sunText", [
         ["screen", "screen", "Keep captions in the usual layout."],
         ["river", "river", "Float each phrase downstream. The channel bends the type and its reflection follows the water."]]),
@@ -2584,6 +2596,11 @@
   }
   function ctlSync0(noUI) {
     const host = $("#txctl"); if (!host || !host.firstChild) return;
+    const swap = host.querySelector("#riverSwap");
+    if (swap && P.sunArrangement) {
+      swap.textContent = P.sunArrangement.active ? "previous landscape" : P.sunArrangement.name;
+      swap.dataset.tip = "Switch landscapes. Both sets of automation points are kept.";
+    }
     const title = host.querySelector("[data-sec=sunset] summary .nm");
     if (title) title.textContent = +P.sun === 3 ? "Amazon Mirage" : +P.sun === 2 ? "Infinite Desert" : "sunset";
     $$("[data-k]", host).forEach((el) => {

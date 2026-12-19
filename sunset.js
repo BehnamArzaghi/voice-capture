@@ -111,6 +111,17 @@
     s.wind *= num(v.sunWind, 1); s.mist = num(v.sunMist, 1); s.life = num(v.sunLife, 1); s.seed = num(v.sunSeed, 492) | 0;
     s.wordTex = num(v.sunWordTex, 0); s.couple = clamp(num(v.sunCouple, 0), 0, 1); s.lit = num(v.sunLit, 1); s.contrast = num(v.sunContrast, 3); s.depth = v.sunDepth === 'front' ? 'front' : 'among';
     s.letters = LETTERS.includes(v.sunLetters) ? v.sunLetters : 'drawn'; s.texDial = clamp(num(v.sunTex, .55)); s.flowDial = clamp(num(v.sunFlow, .6)); s.nightDial = clamp(num(v.sunNight, .7));
+    // Interpolate both the vector colours and shader tints through Night's
+    // palette stops so a slow automation curve never swaps the whole sky.
+    if (+P.sun === 3 && !v.sunPal && A && A.sunNight != null) {
+      const stops = MACROS.sunNight;
+      let i = 0;
+      while (i < stops.length-2 && s.nightDial > stops[i+1][0]) i++;
+      const [a, x] = stops[i], [b, y] = stops[i+1], f = (s.nightDial-a)/(b-a);
+      const left = PAL[x.palette], right = PAL[y.palette];
+      s.riverPalette = {sat:lerp(left.sat,right.sat,f)};
+      for (const k of ["amb","ts","tl"]) s.riverPalette[k] = left[k].map((v,j)=>lerp(v,right[k][j],f));
+    }
     if (s.pix !== S.pix) want.resize = true;
     for (const [key,,, min, max] of desertDials.concat(riverDials)) s[key] = clamp(num(v[key], KEYS[key]), min, max);   // speed 0 (the old resting camera) reads as the slowest pace
     s.amazon = +P.sun === 3; s.sunView = Math.round(clamp(num(v.sunView,1),0,2)); s.desert = +P.sun >= 2; S = s; if (!soft) { want.scene = true; LAYKEY = ''; } return S;
@@ -632,6 +643,10 @@ void main(){
     return (scene._sunP = pts);
   }
   function hourAt(scene, t) {
+    if (+scene.P.sun === 3 && scene.cuts?.length) {
+      const points=scene._riverHours || (scene._riverHours=hourPoints(scene).map(([x,y])=>[videoTime(scene,x),y]));
+      return lineAt(points,videoTime(scene,t));
+    }
     const p = hourPoints(scene); if (t <= p[0][0]) return p[0][1];
     for (let i = 1; i < p.length; i++) if (t <= p[i][0]) { const [t0, u0] = p[i - 1], [t1, u1] = p[i]; return t1 > t0 ? lerp(u0, u1, (t - t0) / (t1 - t0)) : u1; }
     return p[p.length - 1][1];
@@ -798,7 +813,10 @@ void main(){
      A dial with points follows straight lines between them, measured in the video's time so a cut never makes a step, and
      holds the first value before the first point and the last after the last. LINE_KEYS lists the dials that can have one. */
   const LINE_KEYS = [['sunTex', 'texture', 0, 1], ['sunNight', 'night', 0, 1], ['sunFlow', 'flow', 0, 1]].concat(desertDials.map(([k, l,, a, b, log]) => [k, l, a, b, !!log]));
-  const riverLines = LINE_KEYS.slice(0,3).concat(riverDials.map(([k,l,,a,b,log])=>[k,l,a,b,!!log]));
+  const riverLines = LINE_KEYS.slice(0,3).concat([
+    ["sunMist","mist",0,2],["sunWordTex","on words",0,1],
+    ["sunLit","lit",0,1],["sunContrast","contrast",1,7]
+  ],riverDials.map(([k,l,,a,b,log])=>[k,l,a,b,!!log]));
   const linesFor = ground => +ground === 3 ? riverLines : LINE_KEYS;
   function linesOf(scene) {
     if (scene._sunA !== undefined) return scene._sunA;
@@ -1059,13 +1077,13 @@ void main(){
    draw(ctx);
    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${defs.join('')}</defs>${out.join('')}</svg>`;
  }
-function amazon(g,W,H,t,u,S,{progress,route},touches=[]){
+function amazon(g,W,H,t,u,S,{progress,route,flowTime},touches=[]){
  const {sin,cos,pow,floor,abs,max,min,PI}=Math, tau=2*PI;
  const sat=x=>min(1,max(0,x)), ease=x=>sat(x)**2*(3-2*sat(x)), blend=(x,y,f)=>x+(y-x)*f;
  function rand(i,j=0){let k=Math.imul(i,374761393)+Math.imul(j+S.seed,668265263)|0;k=Math.imul(k^k>>>13,1274126177);return ((k^k>>>16)>>>0)/4294967296}
  const mix=(a,b,f)=>a.map((c,i)=>blend(c,b[i],f)), css=c=>'rgb('+c.map(Math.round).join(',')+')', unit=c=>c.map(x=>x/255);
  const colors=['524279 ffa580 072837 15605a a6bf65 134253 fff2ab','197994 ffe7af 062932 117357 b7d457 086872 fff9cd','453169 ff8153 141836 185456 c69849 253659 ffdb80','060d29 536296 040e23 10314a 448388 101b40 bbeaff'].map(s=>s.split(' ').map(h=>h.match(/../g).map(x=>parseInt(x,16))));
- const palette=PAL[S.palette]||PAL.wake, flow=t*(.12+1.47*S.flowDial);
+ const palette=S.riverPalette||PAL[S.palette]||PAL.wake, flow=flowTime ?? t*(.12+1.47*S.flowDial);
  function tint(c){
    const l=.21*c[0]+.72*c[1]+.07*c[2];
    return c.map((v,i)=>min(255,max(0,(l+(v-l)*palette.sat)*blend(palette.ts[i],palette.tl[i],l/255))));
@@ -1405,7 +1423,20 @@ function amazon(g,W,H,t,u,S,{progress,route},touches=[]){
 
   function riverProgress(scene,t) {
     const end=Math.max(.001,videoTime(scene,scene.duration || 180));
-    return {progress:clamp(videoTime(scene,t)/end),route:paceSum(scene,end)};
+    const tv=videoTime(scene,t), result={progress:clamp(tv/end),route:paceSum(scene,end)};
+    // Integrate flow against distance. Multiplying elapsed time by the
+    // instantaneous flow reverses the current whenever the dial falls.
+    const lines=S.amazon && linesOf(scene);
+    if (lines && lines.sunFlow) {
+      const knots=[0,...new Set([...lines.sunFlow,...(lines.sunSpeed||[])].map(p=>p[0]).filter(x=>x>0&&x<tv)),tv].sort((a,b)=>a-b);
+      const velocity=x=>(.12+1.47*lineAt(lines.sunFlow,x))*(lines.sunSpeed?lineAt(lines.sunSpeed,x):S.sunSpeed);
+      result.flowTime=0;
+      for(let i=1;i<knots.length;i++){
+        const a=knots[i-1],b=knots[i];
+        result.flowTime+=(b-a)*(velocity(a)+4*velocity((a+b)/2)+velocity(b))/6;
+      }
+    }
+    return result;
   }
   function sceneFrame(u, k, flight, progress, liveRiver=false) {
     if (want.resize) resize();
@@ -1420,7 +1451,7 @@ function amazon(g,W,H,t,u,S,{progress,route},touches=[]){
       R = S.amazon ? amazon(gA,W,H,flight,u,S,progress,liveRiver ? riverTrail() : []) : desert(gA, u, flight, flight*S.wind, gF);
     } else R = meadow(u);
     up(0, TX.A, cA); up(1, TX.D, cD); up(4, TX.F, cF);
-    const pal = PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
+    const pal = S.riverPalette || PAL[S.palette] || PAL.umber, pi = nearPhase(u), kind = S.swirlKind === 'auto' ? AUTO_KIND[pi % 5] : Math.max(0, KINDS.indexOf(S.swirlKind));
     const hue = HUES[S.swirlHue === 'auto' ? AUTO_HUE[pi % 5] : S.swirlHue] || HUES.fire, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6);
     gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, RW, RH);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);                       // the scene cannot be read while it is drawn into
@@ -1445,7 +1476,7 @@ function amazon(g,W,H,t,u,S,{progress,route},touches=[]){
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TX.scene);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, TX.F);
     gl.useProgram(comp); gl.viewport(0, 0, tw, th);
-    const pal = PAL[S.palette] || PAL.umber, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6), a = pal.amb.map((x) => x / mv('shadow'));
+    const pal = S.riverPalette || PAL[S.palette] || PAL.umber, l1 = warmOf(R.L1.slice(3, 6)), l2 = R.L2.slice(3, 6), a = pal.amb.map((x) => x / mv('shadow'));
     gl.uniform1f(UCo('AR'), W / H); gl.uniform1f(UCo('uDesert'), S.desert ? 1 : 0);
     gl.uniform3f(UCo('uL1'), R.L1[0] / H, R.L1[1] / H, R.L1[2] / H); gl.uniform4f(UCo('uL1c'), l1[0], l1[1], l1[2], R.L1[6]);
     gl.uniform3f(UCo('uL2'), R.L2[0] / H, R.L2[1] / H, R.L2[2] / H); gl.uniform4f(UCo('uL2c'), l2[0], l2[1], l2[2], R.L2[6]);
